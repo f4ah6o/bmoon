@@ -54,6 +54,22 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
+fn split_lines_raw(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let buf = StringBuilder()
+  for ch in s {
+    if ch == '\n' {
+      out.push(buf.to_string())
+      buf.reset()
+    } else if ch != '\r' {
+      buf.write_char(ch)
+    }
+  }
+  out.push(buf.to_string())
+  out
+}
+
+///|
 fn main {
   let dir = js_env("BMOON_CORPUS_DIR")
   if dir.length() == 0 {
@@ -88,7 +104,7 @@ fn main {
       total_errors = total_errors + parsed.errors.length()
       for err in parsed.errors {
         if printed_errors < 50 {
-          let lines = split_lines(src)
+          let lines = split_lines_raw(src)
           let line_text = if err.span.line >= 1 &&
             err.span.line <= lines.length() {
             lines[err.span.line - 1]

@@ -658,7 +658,11 @@ fn Parser::parse_item(self : Parser) -> Item? {
       Some({ attrs, vis, kind: ModItem("namespace"), span: start_span })
     }
     _ => {
-      self.push_error("unexpected top-level token", tok.span)
+      let detail = match tok.kind {
+        Ident(s) => " '" + s + "'"
+        _ => ""
+      }
+      self.push_error("unexpected top-level token" + detail, tok.span)
       let _ = self.advance()
       self.skip_until_stmt_end()
       None
