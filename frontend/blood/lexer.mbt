@@ -15,7 +15,7 @@ fn is_digit(c : Char) -> Bool {
 
 ///|
 fn chars_to_string(chars : Array[Char], start : Int, end : Int) -> String {
-  let buf = StringBuilder::new()
+  let buf = StringBuilder()
   for i = start; i < end; i = i + 1 {
     buf.write_char(chars[i])
   }
@@ -94,7 +94,7 @@ pub fn tokenize(
     if c == '"' {
       i = i + 1
       col = col + 1
-      let buf = StringBuilder::new()
+      let buf = StringBuilder()
       while i < n && chars[i] != '"' {
         if chars[i] == '\\' && i + 1 < n {
           buf.write_char(chars[i])
