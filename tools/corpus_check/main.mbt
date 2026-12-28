@@ -88,8 +88,15 @@ fn main {
       total_errors = total_errors + parsed.errors.length()
       for err in parsed.errors {
         if printed_errors < 50 {
+          let lines = split_lines(src)
+          let line_text = if err.span.line >= 1 &&
+            err.span.line <= lines.length() {
+            lines[err.span.line - 1]
+          } else {
+            ""
+          }
           println(
-            "PARSE_ERR \{path}:\{err.span.line}:\{err.span.col}: \{err.message}",
+            "PARSE_ERR \{path}:\{err.span.line}:\{err.span.col}: \{err.message} | \{line_text}",
           )
           printed_errors = printed_errors + 1
         }

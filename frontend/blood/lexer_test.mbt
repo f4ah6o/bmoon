@@ -77,3 +77,18 @@ test "parse blood dotted method declarations" {
   assert_eq(parsed.items[0].kind, FnItem("Runtime.eval"))
   assert_eq(parsed.items[1].kind, FnItem("Vec.push_item"))
 }
+
+///|
+test "parse blood error and service declarations" {
+  let src =
+    #|namespace js
+    #|pub error Throw { v: Value }
+    #|pub service Clock {
+    #|    fn now_ns() -> u64
+    #|}
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  assert_eq(parsed.items.length(), 2)
+  assert_eq(parsed.items[0].kind, ErrorItem("Throw"))
+  assert_eq(parsed.items[1].kind, ServiceItem("Clock"))
+}

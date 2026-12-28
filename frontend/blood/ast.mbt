@@ -27,6 +27,8 @@ pub(all) enum ItemKind {
   ImplItem(String)
   EffectItem(String)
   HandlerItem(String)
+  ErrorItem(String)
+  ServiceItem(String)
   TestItem(String)
   UseItem(String)
   ModItem(String)

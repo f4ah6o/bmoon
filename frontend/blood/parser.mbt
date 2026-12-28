@@ -558,6 +558,46 @@ fn Parser::parse_item(self : Parser) -> Item? {
       }
       Some({ attrs, vis, kind: HandlerItem(name), span: start_span })
     }
+    Ident("error") => {
+      let _ = self.advance()
+      let name = match self.peek().kind {
+        Ident(n) => {
+          let _ = self.advance()
+          n
+        }
+        _ => {
+          self.push_error("expected error name", self.peek().span)
+          "<anon>"
+        }
+      }
+      self.skip_angles_if_present()
+      self.skip_newlines()
+      if self.peek().kind == LBrace {
+        let _ = self.consume_balanced(LBrace, RBrace, "error body")
+      } else if self.peek().kind == LParen {
+        let _ = self.consume_balanced(LParen, RParen, "error tuple body")
+      }
+      Some({ attrs, vis, kind: ErrorItem(name), span: start_span })
+    }
+    Ident("service") => {
+      let _ = self.advance()
+      let name = match self.peek().kind {
+        Ident(n) => {
+          let _ = self.advance()
+          n
+        }
+        _ => {
+          self.push_error("expected service name", self.peek().span)
+          "<anon>"
+        }
+      }
+      self.skip_angles_if_present()
+      self.skip_newlines()
+      if self.peek().kind == LBrace {
+        let _ = self.consume_balanced(LBrace, RBrace, "service body")
+      }
+      Some({ attrs, vis, kind: ServiceItem(name), span: start_span })
+    }
     Ident("test") => {
       let _ = self.advance()
       let name = match self.peek().kind {
