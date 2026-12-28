@@ -64,3 +64,16 @@ test "parse blood-browser style module" {
   assert_eq(parsed.items[2].kind, EnumItem("Kind"))
   assert_eq(parsed.items[3].kind, ConstItem("MAX"))
 }
+
+///|
+test "parse blood dotted method declarations" {
+  let src =
+    #|namespace js
+    #|pub fn Runtime.eval(mut self, src: str) -> i32 { 0 }
+    #|priv fn Vec<T>.push_item<U>(mut self, v: U) { () }
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  assert_eq(parsed.items.length(), 2)
+  assert_eq(parsed.items[0].kind, FnItem("Runtime.eval"))
+  assert_eq(parsed.items[1].kind, FnItem("Vec.push_item"))
+}

@@ -1,5 +1,5 @@
 ///|
-struct Parser {
+priv struct Parser {
   tokens : Array[Token]
   mut pos : Int
   errors : Array[ParseError]
@@ -339,17 +339,35 @@ fn Parser::parse_item(self : Parser) -> Item? {
   match tok.kind {
     Ident("fn") => {
       let _ = self.advance()
-      let name = match self.peek().kind {
+      let name_buf = StringBuilder()
+      match self.peek().kind {
         Ident(n) => {
+          name_buf.write_string(n)
           let _ = self.advance()
-          n
         }
         _ => {
           self.push_error("expected function name after 'fn'", self.peek().span)
-          "<anon>"
+          name_buf.write_string("<anon>")
         }
       }
       self.skip_angles_if_present()
+      // Blood method syntax: `fn Receiver.method_name(...)` or `fn Receiver<T>.method<U>(...)`
+      while self.peek().kind == Dot || self.peek().kind == ColonColon {
+        let _ = self.advance()
+        name_buf.write_char('.')
+        match self.peek().kind {
+          Ident(m) => {
+            name_buf.write_string(m)
+            let _ = self.advance()
+          }
+          _ => {
+            self.push_error("expected method name after '.'", self.peek().span)
+            break
+          }
+        }
+        self.skip_angles_if_present()
+      }
+      let name = name_buf.to_string()
       if self.peek().kind == LParen {
         let _ = self.consume_balanced(LParen, RParen, "function parameters")
       } else {
