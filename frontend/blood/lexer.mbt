@@ -14,11 +14,135 @@ fn is_digit(c : Char) -> Bool {
 }
 
 ///|
+fn is_hex_digit(c : Char) -> Bool {
+  is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+///|
+fn is_bin_digit(c : Char) -> Bool {
+  c == '0' || c == '1'
+}
+
+///|
+fn is_oct_digit(c : Char) -> Bool {
+  c >= '0' && c <= '7'
+}
+
+///|
 fn chars_to_string(chars : Array[Char], start : Int, end : Int) -> String {
   let buf = StringBuilder()
   for i = start; i < end; i = i + 1 {
     buf.write_char(chars[i])
   }
+  buf.to_string()
+}
+
+///|
+/// Scan a double-quoted string body starting right after the opening `"`.
+/// Handles escapes and nested `${...}` interpolation blocks (including nested
+/// strings and braces inside `${...}`).
+fn scan_quoted_string(
+  chars : Array[Char],
+  n : Int,
+  i_ref : Ref[Int],
+  line_ref : Ref[Int],
+  col_ref : Ref[Int],
+  allow_interp : Bool,
+) -> String {
+  let buf = StringBuilder()
+  let mut i = i_ref.val
+  let mut line = line_ref.val
+  let mut col = col_ref.val
+  while i < n && chars[i] != '"' {
+    let ch = chars[i]
+    if ch == '\\' && i + 1 < n {
+      buf.write_char(ch)
+      buf.write_char(chars[i + 1])
+      if chars[i + 1] == '\n' {
+        line = line + 1
+        col = 1
+      } else {
+        col = col + 2
+      }
+      i = i + 2
+    } else if allow_interp && ch == '$' && i + 1 < n && chars[i + 1] == '{' {
+      buf.write_char('$')
+      buf.write_char('{')
+      i = i + 2
+      col = col + 2
+      let mut depth = 1
+      while i < n && depth > 0 {
+        let ic = chars[i]
+        if ic == '"' {
+          buf.write_char('"')
+          i = i + 1
+          col = col + 1
+          let sub_i : Ref[Int] = { val: i }
+          let sub_line : Ref[Int] = { val: line }
+          let sub_col : Ref[Int] = { val: col }
+          let inner = scan_quoted_string(
+            chars, n, sub_i, sub_line, sub_col, true,
+          )
+          buf.write_string(inner)
+          buf.write_char('"')
+          i = sub_i.val
+          line = sub_line.val
+          col = sub_col.val
+        } else if ic == '\'' {
+          buf.write_char('\'')
+          i = i + 1
+          col = col + 1
+          while i < n && chars[i] != '\'' {
+            if chars[i] == '\\' && i + 1 < n {
+              buf.write_char(chars[i])
+              buf.write_char(chars[i + 1])
+              i = i + 2
+              col = col + 2
+            } else {
+              buf.write_char(chars[i])
+              i = i + 1
+              col = col + 1
+            }
+          }
+          if i < n && chars[i] == '\'' {
+            buf.write_char('\'')
+            i = i + 1
+            col = col + 1
+          }
+        } else {
+          if ic == '{' {
+            depth = depth + 1
+          } else if ic == '}' {
+            depth = depth - 1
+          }
+          if ic == '\n' {
+            line = line + 1
+            col = 1
+          } else {
+            col = col + 1
+          }
+          buf.write_char(ic)
+          i = i + 1
+        }
+      }
+    } else {
+      if ch == '\n' {
+        line = line + 1
+        col = 1
+      } else {
+        col = col + 1
+      }
+      buf.write_char(ch)
+      i = i + 1
+    }
+  }
+  if i < n && chars[i] == '"' {
+    i = i + 1
+    col = col + 1
+  }
+  i_ref.val = i
+  line_ref.val = line
+  col_ref.val = col
   buf.to_string()
 }
 
@@ -52,7 +176,7 @@ pub fn tokenize(
       col = 1
       continue
     }
-    // Line comment
+    // Line comment (including /// doc comments)
     if c == '/' && i + 1 < n && chars[i + 1] == '/' {
       i = i + 2
       col = col + 2
@@ -90,34 +214,136 @@ pub fn tokenize(
     let start = i
     let start_line = line
     let start_col = col
-    // String literal
+    // Byte string literal: b"..."
+    if c == 'b' && i + 1 < n && chars[i + 1] == '"' {
+      let i_ref : Ref[Int] = { val: i + 2 }
+      let line_ref : Ref[Int] = { val: line }
+      let col_ref : Ref[Int] = { val: col + 2 }
+      let content = scan_quoted_string(
+        chars, n, i_ref, line_ref, col_ref, false,
+      )
+      i = i_ref.val
+      line = line_ref.val
+      col = col_ref.val
+      tokens.push({
+        kind: ByteStringLit(content),
+        span: { start, end: i, line: start_line, col: start_col },
+      })
+      continue
+    }
+    // Raw string literal: r"..." or r#"..."#
+    if c == 'r' && i + 1 < n && (chars[i + 1] == '"' || chars[i + 1] == '#') {
+      let mut j = i + 1
+      let mut hashes = 0
+      while j < n && chars[j] == '#' {
+        hashes = hashes + 1
+        j = j + 1
+      }
+      if j < n && chars[j] == '"' {
+        j = j + 1
+        let buf = StringBuilder()
+        let mut cur_line = line
+        let mut cur_col = col + (j - i)
+        while j < n {
+          if chars[j] == '"' {
+            let mut matched = 0
+            while matched < hashes &&
+              j + 1 + matched < n &&
+              chars[j + 1 + matched] == '#' {
+              matched = matched + 1
+            }
+            if matched == hashes {
+              j = j + 1 + hashes
+              cur_col = cur_col + 1 + hashes
+              break
+            }
+          }
+          if chars[j] == '\n' {
+            cur_line = cur_line + 1
+            cur_col = 1
+          } else {
+            cur_col = cur_col + 1
+          }
+          buf.write_char(chars[j])
+          j = j + 1
+        }
+        i = j
+        line = cur_line
+        col = cur_col
+        tokens.push({
+          kind: StringLit(buf.to_string()),
+          span: { start, end: i, line: start_line, col: start_col },
+        })
+        continue
+      }
+    }
+    // Triple-quoted multiline string literal: """..."""
+    if c == '"' && i + 2 < n && chars[i + 1] == '"' && chars[i + 2] == '"' {
+      i = i + 3
+      col = col + 3
+      let buf = StringBuilder()
+      while i < n {
+        if chars[i] == '"' &&
+          i + 2 < n &&
+          chars[i + 1] == '"' &&
+          chars[i + 2] == '"' {
+          i = i + 3
+          col = col + 3
+          break
+        }
+        if chars[i] == '\n' {
+          line = line + 1
+          col = 1
+        } else {
+          col = col + 1
+        }
+        buf.write_char(chars[i])
+        i = i + 1
+      }
+      tokens.push({
+        kind: StringLit(buf.to_string()),
+        span: { start, end: i, line: start_line, col: start_col },
+      })
+      continue
+    }
+    // Regular string literal (with ${...} interpolation support)
     if c == '"' {
+      let i_ref : Ref[Int] = { val: i + 1 }
+      let line_ref : Ref[Int] = { val: line }
+      let col_ref : Ref[Int] = { val: col + 1 }
+      let content = scan_quoted_string(chars, n, i_ref, line_ref, col_ref, true)
+      i = i_ref.val
+      line = line_ref.val
+      col = col_ref.val
+      tokens.push({
+        kind: StringLit(content),
+        span: { start, end: i, line: start_line, col: start_col },
+      })
+      continue
+    }
+    // Char literal: 'a', '\n', '\x00', '\u{1234}'
+    if c == '\'' {
       i = i + 1
       col = col + 1
       let buf = StringBuilder()
-      while i < n && chars[i] != '"' {
+      while i < n && chars[i] != '\'' && chars[i] != '\n' {
         if chars[i] == '\\' && i + 1 < n {
           buf.write_char(chars[i])
           buf.write_char(chars[i + 1])
           i = i + 2
           col = col + 2
         } else {
-          if chars[i] == '\n' {
-            line = line + 1
-            col = 1
-          } else {
-            col = col + 1
-          }
           buf.write_char(chars[i])
           i = i + 1
+          col = col + 1
         }
       }
-      if i < n && chars[i] == '"' {
+      if i < n && chars[i] == '\'' {
         i = i + 1
         col = col + 1
       }
       tokens.push({
-        kind: StringLit(buf.to_string()),
+        kind: CharLit(buf.to_string()),
         span: { start, end: i, line: start_line, col: start_col },
       })
       continue
@@ -137,22 +363,76 @@ pub fn tokenize(
       })
       continue
     }
-    // Number literal
+    // Number literal (decimal, 0x, 0b, 0o, float with exponent, optional type suffix)
     if is_digit(c) {
       let mut is_float = false
-      i = i + 1
-      col = col + 1
-      while i < n && (is_digit(chars[i]) || chars[i] == '_') {
-        i = i + 1
-        col = col + 1
-      }
-      if i + 1 < n && chars[i] == '.' && is_digit(chars[i + 1]) {
-        is_float = true
+      if c == '0' && i + 1 < n && (chars[i + 1] == 'x' || chars[i + 1] == 'X') {
+        i = i + 2
+        col = col + 2
+        while i < n && (is_hex_digit(chars[i]) || chars[i] == '_') {
+          i = i + 1
+          col = col + 1
+        }
+      } else if c == '0' &&
+        i + 1 < n &&
+        (chars[i + 1] == 'b' || chars[i + 1] == 'B') {
+        i = i + 2
+        col = col + 2
+        while i < n && (is_bin_digit(chars[i]) || chars[i] == '_') {
+          i = i + 1
+          col = col + 1
+        }
+      } else if c == '0' &&
+        i + 1 < n &&
+        (chars[i + 1] == 'o' || chars[i + 1] == 'O') {
+        i = i + 2
+        col = col + 2
+        while i < n && (is_oct_digit(chars[i]) || chars[i] == '_') {
+          i = i + 1
+          col = col + 1
+        }
+      } else {
         i = i + 1
         col = col + 1
         while i < n && (is_digit(chars[i]) || chars[i] == '_') {
           i = i + 1
           col = col + 1
+        }
+        if i + 1 < n && chars[i] == '.' && is_digit(chars[i + 1]) {
+          is_float = true
+          i = i + 1
+          col = col + 1
+          while i < n && (is_digit(chars[i]) || chars[i] == '_') {
+            i = i + 1
+            col = col + 1
+          }
+        }
+        if i < n && (chars[i] == 'e' || chars[i] == 'E') {
+          let mut exp_i = i + 1
+          if exp_i < n && (chars[exp_i] == '+' || chars[exp_i] == '-') {
+            exp_i = exp_i + 1
+          }
+          if exp_i < n && is_digit(chars[exp_i]) {
+            is_float = true
+            col = col + (exp_i - i)
+            i = exp_i
+            while i < n && (is_digit(chars[i]) || chars[i] == '_') {
+              i = i + 1
+              col = col + 1
+            }
+          }
+        }
+      }
+      // Optional numeric type suffix (e.g. u8, u64, i32, f64)
+      if i < n && is_ident_start(chars[i]) {
+        let suf_start = i
+        while i < n && is_ident_continue(chars[i]) {
+          i = i + 1
+          col = col + 1
+        }
+        let suf = chars_to_string(chars, suf_start, i)
+        if suf == "f32" || suf == "f64" {
+          is_float = true
         }
       }
       let text = chars_to_string(chars, start, i)
@@ -162,6 +442,30 @@ pub fn tokenize(
         span: { start, end: i, line: start_line, col: start_col },
       })
       continue
+    }
+    // Three-character operators
+    if i + 2 < n {
+      let c1 = chars[i + 1]
+      let c2 = chars[i + 2]
+      let three : TokenKind? = match (c, c1, c2) {
+        ('.', '.', '=') => Some(DotDotEq)
+        ('.', '.', '.') => Some(DotDotDot)
+        ('<', '<', '=') => Some(ShlEq)
+        ('>', '>', '=') => Some(ShrEq)
+        _ => None
+      }
+      match three {
+        Some(kind) => {
+          i = i + 3
+          col = col + 3
+          tokens.push({
+            kind,
+            span: { start, end: i, line: start_line, col: start_col },
+          })
+          continue
+        }
+        None => ()
+      }
     }
     // Two-character operators
     if i + 1 < n {
@@ -174,6 +478,20 @@ pub fn tokenize(
         ('<', '=') => Some(Le)
         ('>', '=') => Some(Ge)
         ('?', '?') => Some(QuestionQuestion)
+        ('&', '&') => Some(AmpAmp)
+        ('|', '|') => Some(PipePipe)
+        ('.', '.') => Some(DotDot)
+        (':', ':') => Some(ColonColon)
+        ('<', '<') => Some(Shl)
+        ('>', '>') => Some(Shr)
+        ('+', '=') => Some(PlusEq)
+        ('-', '=') => Some(MinusEq)
+        ('*', '=') => Some(StarEq)
+        ('/', '=') => Some(SlashEq)
+        ('%', '=') => Some(PercentEq)
+        ('&', '=') => Some(AmpEq)
+        ('|', '=') => Some(PipeEq)
+        ('^', '=') => Some(CaretEq)
         _ => None
       }
       match two {
@@ -204,6 +522,7 @@ pub fn tokenize(
       ';' => Semi
       '.' => Dot
       '=' => Eq
+      '!' => Bang
       '<' => Lt
       '>' => Gt
       '+' => Plus
@@ -211,8 +530,14 @@ pub fn tokenize(
       '*' => Star
       '/' => Slash
       '%' => Percent
+      '&' => Amp
+      '|' => Pipe
+      '^' => Caret
+      '~' => Tilde
       '?' => Question
       '@' => At
+      '#' => Hash
+      '$' => Dollar
       _ => Unknown(c.to_string())
     }
     tokens.push({
