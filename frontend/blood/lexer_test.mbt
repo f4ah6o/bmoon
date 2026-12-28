@@ -92,3 +92,17 @@ test "parse blood error and service declarations" {
   assert_eq(parsed.items[0].kind, ErrorItem("Throw"))
   assert_eq(parsed.items[1].kind, ServiceItem("Clock"))
 }
+
+///|
+test "parse blood linear struct declaration" {
+  let src =
+    #|namespace js
+    #|pub linear struct Runtime {
+    #|    gc_ns: u64
+    #|}
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  assert_eq(parsed.items.length(), 1)
+  assert_eq(parsed.items[0].kind, StructItem("Runtime"))
+  assert_eq(parsed.items[0].vis, Pub)
+}

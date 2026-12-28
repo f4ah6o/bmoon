@@ -313,10 +313,10 @@ fn Parser::parse_item(self : Parser) -> Item? {
     }
     _ => ()
   }
-  // Optional async / unsafe / extern qualifiers
+  // Optional async / unsafe / linear / affine / extern qualifiers
   while true {
     match self.peek().kind {
-      Ident("async") | Ident("unsafe") => {
+      Ident("async") | Ident("unsafe") | Ident("linear") | Ident("affine") => {
         let _ = self.advance()
       }
       Ident("extern") => {
