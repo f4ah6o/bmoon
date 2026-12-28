@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  BLOOD_BROWSER_COMMIT: b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb
+
 jobs:
   check:
     name: check (${{ matrix.os }})
@@ -35,100 +38,34 @@ jobs:
       - name: moon test (all targets)
         run: moon test --target all
 
-  stage0-inventory:
-    name: stage0 blood-browser inventory
+  stage1-corpus:
+    name: stage1 blood-browser JS engine parse ratchet
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Clone context-dot-dev/blood-browser
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned context-dot-dev/blood-browser
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/context-dot-dev/blood-browser.git /tmp/blood-browser
-          echo "=== HEAD ==="
+          git init /tmp/blood-browser
+          git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
+          git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
+          git -C /tmp/blood-browser checkout FETCH_HEAD
           git -C /tmp/blood-browser log -1 --format="%H %ci %s"
 
-      - name: Inventory repository structure and JS engine files
+      - name: Run bmoon Stage 1 lexer & parser on pkg/engine/js
+        env:
+          BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
+          BMOON_CORPUS_STRICT: "1"
         run: |
           set -euo pipefail
-          mkdir -p /tmp/inventory
-          {
-            echo "commit: $(git -C /tmp/blood-browser rev-parse HEAD)"
-            echo "date: $(git -C /tmp/blood-browser log -1 --format='%ci')"
-            echo ""
-            echo "=== Top-level entries ==="
-            ls -la /tmp/blood-browser
-            echo ""
-            echo "=== Directory tree (depth 3) ==="
-            find /tmp/blood-browser -maxdepth 3 -not -path '*/.git*' | sort
-            echo ""
-            echo "=== All .blood files with line counts ==="
-            find /tmp/blood-browser -name '*.blood' -not -path '*/.git*' | sort | while read -r f; do
-              lines=$(wc -l < "$f")
-              rel="${f#/tmp/blood-browser/}"
-              printf "%6d  %s\n" "$lines" "$rel"
-            done
-          } | tee /tmp/inventory/summary.txt
-
-      - name: Extract JS engine syntax & import survey
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os, re, json
-          from collections import Counter
-
-          root = "/tmp/blood-browser"
-          blood_files = []
-          for dirpath, _, filenames in os.walk(root):
-              if ".git" in dirpath.split(os.sep):
-                  continue
-              for fn in sorted(filenames):
-                  if fn.endswith(".blood"):
-                      full = os.path.join(dirpath, fn)
-                      rel = os.path.relpath(full, root)
-                      blood_files.append((rel, full))
-
-          js_files = [(rel, full) for rel, full in blood_files if "js" in rel.lower().split(os.sep) or "js" in os.path.basename(rel).lower()]
-          target_files = js_files if js_files else blood_files
-
-          kw_counter = Counter()
-          imports = Counter()
-          attrs = Counter()
-          samples = {}
-
-          for rel, full in target_files:
-              with open(full, "r", encoding="utf-8", errors="replace") as f:
-                  text = f.read()
-              for m in re.finditer(r'\b(fn|pub|let|mut|move|struct|enum|trait|impl|for|in|if|else|while|loop|match|return|break|continue|needs|fails|try|catch|provide|namespace|use|import|mod|type|const|static|extern|unsafe|async|await|defer|effect|handler|perform|resume|with|as|where|true|false|null|nil|none|some|self|Self)\b', text):
-                  kw_counter[m.group(1)] += 1
-              for line in text.splitlines():
-                  s = line.strip()
-                  if s.startswith(("import ", "use ", "namespace ", "mod ", "package ")):
-                      imports[s] += 1
-                  for am in re.finditer(r'@[A-Za-z_][A-Za-z0-9_]*', line):
-                      attrs[am.group(0)] += 1
-              if len(samples) < 5:
-                  samples[rel] = "\n".join(text.splitlines()[:80])
-
-          report = {
-              "total_blood_files": len(blood_files),
-              "js_matched_files": [rel for rel, _ in js_files],
-              "keywords": kw_counter.most_common(60),
-              "top_imports": imports.most_common(80),
-              "attributes": attrs.most_common(40),
-          }
-          with open("/tmp/inventory/js_survey.json", "w", encoding="utf-8") as f:
-              json.dump(report, f, indent=2, ensure_ascii=False)
-          with open("/tmp/inventory/samples.txt", "w", encoding="utf-8") as f:
-              for rel, snippet in samples.items():
-                  f.write(f"===== {rel} =====\n{snippet}\n\n")
-
-          print("=== JS Survey ===")
-          print(json.dumps(report, indent=2, ensure_ascii=False))
-          PY
-
-      - name: Upload Stage 0 inventory artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage0-blood-browser-inventory
-          path: /tmp/inventory/
-          retention-days: 14
+          moon run tools/corpus_check --target js
