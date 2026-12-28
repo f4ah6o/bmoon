@@ -1,6 +1,6 @@
 ///|
 test "pipeline smoke test" {
-  let toks = tokenize_blood("fn main() -> i32 { 0 }")
+  let toks = @bmoon.tokenize_blood("fn main() -> i32 { 0 }")
   assert_true(toks.length() > 0)
   let m : @ir.Module = {
     name: "smoke",
@@ -14,6 +14,6 @@ test "pipeline smoke test" {
       },
     ],
   }
-  let code = emit_moonbit(m)
+  let code = @bmoon.emit_moonbit(m)
   assert_true(code.contains("pub fn main_entry() -> Int"))
 }
