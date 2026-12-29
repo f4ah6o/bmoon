@@ -245,7 +245,15 @@ fn Parser::parse_for_stmt(
 
 ///|
 fn Parser::parse_pattern(self : Parser) -> Pattern {
-  let first = self.parse_single_pattern()
+  self.parse_pattern_with_opts(true)
+}
+
+///|
+fn Parser::parse_pattern_with_opts(
+  self : Parser,
+  allow_struct_pat : Bool,
+) -> Pattern {
+  let first = self.parse_single_pattern(allow_struct_pat)
   if self.peek().kind != Pipe {
     return first
   }
@@ -253,13 +261,16 @@ fn Parser::parse_pattern(self : Parser) -> Pattern {
   while self.peek().kind == Pipe {
     let _ = self.advance()
     self.skip_newlines()
-    alts.push(self.parse_single_pattern())
+    alts.push(self.parse_single_pattern(allow_struct_pat))
   }
   Or(alts)
 }
 
 ///|
-fn Parser::parse_single_pattern(self : Parser) -> Pattern {
+fn Parser::parse_single_pattern(
+  self : Parser,
+  allow_struct_pat : Bool,
+) -> Pattern {
   self.skip_newlines()
   let tok = self.peek()
   match tok.kind {
@@ -304,7 +315,7 @@ fn Parser::parse_single_pattern(self : Parser) -> Pattern {
           "<err>"
         }
       }
-      self.parse_variant_pattern_tail([name], true)
+      self.parse_variant_pattern_tail([name], true, allow_struct_pat)
     }
     LParen => {
       let open_tok = self.advance()
@@ -372,8 +383,9 @@ fn Parser::parse_single_pattern(self : Parser) -> Pattern {
     }
     Ident(_) => {
       let path = self.parse_dotted_path()
-      if self.peek().kind == LParen || self.peek().kind == LBrace {
-        self.parse_variant_pattern_tail(path, false)
+      if self.peek().kind == LParen ||
+        (allow_struct_pat && self.peek().kind == LBrace) {
+        self.parse_variant_pattern_tail(path, false, allow_struct_pat)
       } else if self.peek().kind == DotDot || self.peek().kind == DotDotEq {
         let mut expr : Expr = Ident(path[0], tok.span)
         for i = 1; i < path.length(); i = i + 1 {
@@ -430,6 +442,7 @@ fn Parser::parse_variant_pattern_tail(
   self : Parser,
   path : Array[String],
   shorthand : Bool,
+  allow_struct_pat : Bool,
 ) -> Pattern {
   let args : Array[Pattern] = []
   let fields : Array[(String, Pattern)] = []
@@ -458,7 +471,7 @@ fn Parser::parse_variant_pattern_tail(
         break
       }
     }
-  } else if self.peek().kind == LBrace {
+  } else if allow_struct_pat && self.peek().kind == LBrace {
     let open_tok = self.advance()
     while true {
       self.skip_newlines()
@@ -649,7 +662,7 @@ fn Parser::parse_binary_expr(
     // Allow `expr is Pattern` at comparison precedence (4)
     if self.peek().kind == Ident("is") && min_prec <= 4 {
       let is_tok = self.advance()
-      let pat = self.parse_pattern()
+      let pat = self.parse_pattern_with_opts(allow_struct_lit)
       left = IsPattern(left, pat, is_tok.span)
       continue
     }
