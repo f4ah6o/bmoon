@@ -499,12 +499,6 @@ pub(all) enum Base64Mode {
 }
 
 ///|
-pub fn[B : ToByteArray, M] enc_base64_str(b : B, _mode : M) -> String {
-  let _ = b.to_byte_array()
-  ""
-}
-
-///|
 pub fn str_byte(s : String, i : Int) -> Byte {
   bytes_of_str(s)[i]
 }
@@ -1348,31 +1342,6 @@ pub fn[B : ByteMutBuf, T : BloodNum] bytes_store_u32_le_slice(
 pub fn[B : ToByteArray] crypto_sha256(b : B) -> Array[Byte] {
   let _ = b.to_byte_array()
   Array::make(32, b'\x00')
-}
-
-///|
-pub fn[B : ToByteArray, M] enc_base64_decode_vec(
-  b : B,
-  _mode : M,
-) -> Array[Byte] raise Malformed {
-  let bs = b.to_byte_array()
-  if bs.length() < 0 {
-    raise Malformed(at=0UL)
-  }
-  []
-}
-
-///|
-pub fn[B : ToByteArray, T : BloodNum] deflate_inflate_raw(
-  b : B,
-  max_out : T,
-) -> Array[Byte] raise Malformed {
-  let bs = b.to_byte_array()
-  let _ = max_out.blood_to_i32()
-  if bs.length() < 0 {
-    raise Malformed(at=0UL)
-  }
-  []
 }
 
 ///|
