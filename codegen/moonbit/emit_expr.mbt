@@ -5409,8 +5409,10 @@ fn emit_expr(
             emit_pattern(buf, arm.pat.unwrap(), ctx)
           }
           Some(PatIdent(ename, _)) => {
-            has_catch_all = true
-            arm_vars[ename] = @ir.Named("__bmoon_catch_err__", [])
+            if !starts_with_upper(ename) {
+              has_catch_all = true
+              arm_vars[ename] = @ir.Named("__bmoon_catch_err__", [])
+            }
             emit_pattern(buf, arm.pat.unwrap(), ctx)
           }
           Some(p) => {
