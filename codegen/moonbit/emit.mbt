@@ -3,6 +3,7 @@ priv struct EmitCtx {
   error_types : Map[String, Bool]
   struct_defs : Map[String, @ir.StructDef]
   enum_defs : Map[String, Bool]
+  type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
@@ -423,6 +424,57 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 }
 
 ///|
+fn is_eq_derivable_type(
+  ty : @ir.TypeRef,
+  unit_enums : Map[String, Bool],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str => true
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      unit_enums.contains(q)
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_plain_eq_struct(
+  s : @ir.StructDef,
+  unit_enums : Map[String, Bool],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if s.type_params.length() > 0 {
+    return false
+  }
+  for f in s.fields {
+    if !is_eq_derivable_type(f.ty, unit_enums, pkg_imports) {
+      return false
+    }
+  }
+  for t in s.tuple_fields {
+    if !is_eq_derivable_type(t, unit_enums, pkg_imports) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
@@ -446,6 +498,12 @@ fn build_emit_ctx(
   let enum_defs : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
+  }
+  let type_aliases : Map[String, @ir.TypeRef] = Map([])
+  for ta in m.type_aliases {
+    if ta.type_params.length() == 0 {
+      type_aliases[ta.name] = ta.target
+    }
   }
   let renamed_consts : Map[String, String] = Map([])
   for c in m.consts {
@@ -487,12 +545,33 @@ fn build_emit_ctx(
   for c in m.consts {
     if c.ty != @ir.Infer {
       var_types[c.name] = c.ty
+    } else {
+      match c.value {
+        Some(@ir.IntLit(s)) =>
+          if s.has_suffix("u64") {
+            var_types[c.name] = @ir.U64
+          } else if s.has_suffix("i64") {
+            var_types[c.name] = @ir.I64
+          } else if s.has_suffix("u32") {
+            var_types[c.name] = @ir.U32
+          } else if s.has_suffix("u16") {
+            var_types[c.name] = @ir.U16
+          } else if s.has_suffix("u8") {
+            var_types[c.name] = @ir.U8
+          }
+        Some(@ir.FloatLit(s)) =>
+          var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
+        Some(@ir.StringLit(_)) => var_types[c.name] = @ir.Str
+        Some(@ir.BoolLit(_)) => var_types[c.name] = @ir.Bool
+        _ => ()
+      }
     }
   }
   let ctx : EmitCtx = {
     error_types,
     struct_defs,
     enum_defs,
+    type_aliases,
     renamed_consts,
     pkg_renamed_consts,
     ref_params: Map([]),
@@ -762,6 +841,12 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string(emit_type_with_imports(ta.target, pkg_imports))
     buf.write_char('\n')
   }
+  let unit_enums : Map[String, Bool] = Map([])
+  for e in m.enums {
+    if is_unit_only_enum(e) {
+      unit_enums[e.name] = true
+    }
+  }
   // Structs (or suberror if used in `fails` clauses)
   for s in m.structs {
     if ctx.error_types.contains(s.name) && s.type_params.length() == 0 {
@@ -776,6 +861,9 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
+    if is_plain_eq_struct(s, unit_enums, pkg_imports) {
+      buf.write_string("#derive(Eq)\n")
+    }
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
     buf.write_string(escape_type_name(s.name))

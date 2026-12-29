@@ -634,6 +634,32 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
 }
 
 ///|
+pub fn[T : Hash + Eq] set_insert(s : Set[T], x : T) -> Bool {
+  if s.contains(x) {
+    false
+  } else {
+    s.add(x)
+    true
+  }
+}
+
+///|
+pub fn[T : ToByteArray] bytes_is_valid_utf8(b : T) -> Bool {
+  let bs = b.to_byte_array()
+  let n = bs.length().to_uint64()
+  let mut i = 0UL
+  try {
+    while i < n {
+      let step = bytes_utf8_step(bs, i)
+      i = i + step
+    }
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
 pub fn[T] array_append_copy(dst : Array[T], src : Array[T]) -> Unit {
   for x in src {
     dst.push(x)

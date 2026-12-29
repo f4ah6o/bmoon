@@ -209,6 +209,20 @@ fn emit_typed_int_lit(s : String, hint : @ir.TypeRef) -> String {
 }
 
 ///|
+fn resolve_alias_type(ty : @ir.TypeRef, ctx : EmitCtx) -> @ir.TypeRef {
+  match ty {
+    @ir.Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, ctx.pkg_imports, Map([]))
+      match ctx.type_aliases.get(q) {
+        Some(t) => t
+        None => ty
+      }
+    }
+    _ => ty
+  }
+}
+
+///|
 fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
   match e {
     IntLit(s) =>
@@ -328,6 +342,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               return @ir.Named("std.bigint.BigInt", [])
             "base.own" =>
               if args.length() == 1 {
+                return infer_expr_type(args[0].value, ctx)
+              }
+            "std.num.min" | "std.num.max" | "std.num.clamp" =>
+              if args.length() >= 1 {
                 return infer_expr_type(args[0].value, ctx)
               }
             "std.f64.from_bits" | "std.f64.fma" | "std.num.parse_f64_bytes" =>
@@ -1418,6 +1436,18 @@ fn emit_block_stmts_impl(
                 emit_stmt(buf, stmt, indent, blk_ctx)
               }
             }
+            If(cond, tb, Some(BlockExpr(eblk))) => {
+              emit_indent(buf, indent)
+              buf.write_string("if ")
+              emit_operand_expr(buf, cond, indent, blk_ctx)
+              buf.write_string(" {\n")
+              emit_unit_block_stmts(buf, tb, indent + 1, blk_ctx)
+              emit_indent(buf, indent)
+              buf.write_string("} else {\n")
+              emit_unit_block_stmts(buf, eblk, indent + 1, blk_ctx)
+              emit_indent(buf, indent)
+              buf.write_string("}\n")
+            }
             _ => emit_stmt(buf, stmt, indent, blk_ctx)
           }
         } else {
@@ -1527,6 +1557,17 @@ fn emit_stmt(
       match init_opt {
         Some(init) => {
           buf.write_string(" = ")
+          match (ty, init) {
+            (@ir.Named("Set", _), @ir.ArrayLit(es)) if es.length() == 0 => {
+              buf.write_string("Set::new()\n")
+              return
+            }
+            (@ir.Named("Map", _), @ir.ArrayLit(es)) if es.length() == 0 => {
+              buf.write_string("Map::new()\n")
+              return
+            }
+            _ => ()
+          }
           let init_ty = infer_expr_type(init, ctx)
           let is_ext_bytes = match ir_expr_chain_parts(init) {
             Some(parts) => join_dot(parts).has_prefix("js.regexp.data.")
@@ -2229,8 +2270,8 @@ fn emit_expr(
         buf.write_char(' ')
         emit_operand_expr(buf, rhs, indent, ctx)
       } else {
-        let lt = infer_expr_type(lhs, ctx)
-        let rt = infer_expr_type(rhs, ctx)
+        let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
+        let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
         let is_cmp = op == "==" ||
           op == "!=" ||
           op == "<" ||
@@ -2435,6 +2476,36 @@ fn emit_expr(
             buf.write_string("@runtime.array_append_copy(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "is_valid_utf8" && args.length() == 0 {
+            buf.write_string("@runtime.bytes_is_valid_utf8(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "insert" && args.length() == 1 {
+            buf.write_string("@runtime.set_insert(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "insert" && args.length() == 2 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".set(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "lookup" && args.length() == 1 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".get(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_char(')')
             return
@@ -3414,19 +3485,21 @@ fn emit_expr(
       emit_expr(buf, inner, indent, ctx)
     }
     Propagate(inner) =>
-      if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors {
-        buf.write_string("(match ")
-        emit_expr(buf, inner, indent, ctx)
-        buf.write_string(" { Some(_v) => _v; None => return None })")
-      } else {
-        match infer_expr_type(inner, ctx) {
-          @ir.Option(_) => {
+      match infer_expr_type(inner, ctx) {
+        @ir.Option(_) => {
+          buf.write_string("(match ")
+          emit_expr(buf, inner, indent, ctx)
+          buf.write_string(" { Some(_v) => _v; None => return None })")
+        }
+        @ir.Infer =>
+          if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Some(_v) => _v; None => return None })")
+          } else {
+            emit_expr(buf, inner, indent, ctx)
           }
-          _ => emit_expr(buf, inner, indent, ctx)
-        }
+        _ => emit_expr(buf, inner, indent, ctx)
       }
     Assert(inner) => {
       let cond_buf = StringBuilder()
