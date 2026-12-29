@@ -398,7 +398,7 @@ pub impl BitOr for SimdU8x16 with lor(self, other) {
 }
 
 ///|
-pub impl BitXor for SimdU8x16 with lxor(self, other) {
+pub impl BitXOr for SimdU8x16 with lxor(self, other) {
   SimdU8x16::{
     lanes: FixedArray::makei(16, fn(i) {
       (self.lanes[i].to_int() ^ other.lanes[i].to_int()).to_byte()
