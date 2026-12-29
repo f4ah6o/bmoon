@@ -112,10 +112,9 @@ fn escape_ident(name : String) -> String {
 
 ///|
 fn escape_type_name(name : String) -> String {
-  if name == "Error" {
-    "Error_"
-  } else {
-    name
+  match name {
+    "Error" | "Unit" => name + "_"
+    _ => name
   }
 }
 
