@@ -100,4 +100,12 @@ jobs:
             awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 600
             exit 1
           }
-          timeout 120 moon test generated/js --target native
+          timeout 120 moon test generated/js --target native 2>&1 | tee /tmp/js_test.log || {
+            set +e +o pipefail
+            FAIL_LINE=$(grep -oE 'generated/js/module\.mbt:[0-9]+' /tmp/js_test.log | tail -n 1 | cut -d: -f2)
+            if [ -n "$FAIL_LINE" ]; then
+              echo "=== Failing test context around line $FAIL_LINE ==="
+              nl -ba generated/js/module.mbt | sed -n "$((FAIL_LINE > 5 ? FAIL_LINE - 5 : 1)),$((FAIL_LINE + 55))p"
+            fi
+            exit 1
+          }
