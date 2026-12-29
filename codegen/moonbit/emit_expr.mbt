@@ -155,6 +155,12 @@ fn sanitize_mbt_str_lit(s : String) -> String {
         buf.write_char(next)
       }
       i = i + 2
+    } else if chars[i].to_int() == 0x2028 {
+      buf.write_string("\\u{2028}")
+      i = i + 1
+    } else if chars[i].to_int() == 0x2029 {
+      buf.write_string("\\u{2029}")
+      i = i + 1
     } else {
       buf.write_char(chars[i])
       i = i + 1
@@ -1258,6 +1264,100 @@ fn emit_block_stmts_with_hint(
 }
 
 ///|
+fn emit_unit_expr(
+  buf : StringBuilder,
+  e : @ir.Expr,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
+  match e {
+    Call(_, _, _) => {
+      let rt = infer_expr_type(e, ctx)
+      if rt != @ir.Infer && rt != @ir.Unit && rt != @ir.Never {
+        buf.write_string("ignore(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+      } else {
+        emit_expr(buf, e, indent, ctx)
+      }
+    }
+    Propagate(inner) => {
+      let rt = infer_expr_type(e, ctx)
+      if rt != @ir.Infer && rt != @ir.Unit && rt != @ir.Never {
+        buf.write_string("ignore(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+      } else {
+        emit_expr(buf, inner, indent, ctx)
+      }
+    }
+    BlockExpr(blk) => {
+      buf.write_string("{\n")
+      emit_unit_block_stmts(buf, blk, indent + 1, ctx)
+      emit_indent(buf, indent)
+      buf.write_char('}')
+    }
+    If(cond, tb, eb_opt) => {
+      buf.write_string("if ")
+      emit_operand_expr(buf, cond, indent, ctx)
+      buf.write_string(" {\n")
+      emit_unit_block_stmts(buf, tb, indent + 1, ctx)
+      emit_indent(buf, indent)
+      buf.write_char('}')
+      match eb_opt {
+        Some(eb) => {
+          buf.write_string(" else ")
+          emit_unit_expr(buf, eb, indent, ctx)
+        }
+        None => ()
+      }
+    }
+    IfLet(pat, scrut, tb, eb_opt) => {
+      buf.write_string("match ")
+      emit_expr(buf, scrut, indent, ctx)
+      buf.write_string(" {\n")
+      emit_indent(buf, indent + 1)
+      emit_pattern(buf, pat, ctx)
+      buf.write_string(" => {\n")
+      emit_unit_block_stmts(buf, tb, indent + 2, ctx)
+      emit_indent(buf, indent + 1)
+      buf.write_string("}\n")
+      emit_indent(buf, indent + 1)
+      buf.write_string("_ => ")
+      match eb_opt {
+        Some(eb) => emit_unit_expr(buf, eb, indent + 1, ctx)
+        None => buf.write_string("()")
+      }
+      buf.write_char('\n')
+      emit_indent(buf, indent)
+      buf.write_char('}')
+    }
+    Match(scrut, arms) => {
+      buf.write_string("match ")
+      emit_expr(buf, scrut, indent, ctx)
+      buf.write_string(" {\n")
+      for arm in arms {
+        emit_indent(buf, indent + 1)
+        emit_pattern(buf, arm.pat, ctx)
+        match arm.guard_expr {
+          Some(g) => {
+            buf.write_string(" if ")
+            emit_expr(buf, g, indent + 1, ctx)
+          }
+          None => ()
+        }
+        buf.write_string(" => ")
+        emit_unit_expr(buf, arm.body, indent + 1, ctx)
+        buf.write_char('\n')
+      }
+      emit_indent(buf, indent)
+      buf.write_char('}')
+    }
+    _ => emit_expr(buf, e, indent, ctx)
+  }
+}
+
+///|
 fn emit_unit_block_stmts(
   buf : StringBuilder,
   blk : @ir.Block,
@@ -1424,32 +1524,9 @@ fn emit_block_stmts_impl(
       }
       ExprStmt(e) =>
         if idx < n - 1 || is_unit {
-          match e {
-            Call(_, _, _) => {
-              let rt = infer_expr_type(e, blk_ctx)
-              if rt != @ir.Infer && rt != @ir.Unit && rt != @ir.Never {
-                emit_indent(buf, indent)
-                buf.write_string("ignore(")
-                emit_expr(buf, e, indent, blk_ctx)
-                buf.write_string(")\n")
-              } else {
-                emit_stmt(buf, stmt, indent, blk_ctx)
-              }
-            }
-            If(cond, tb, Some(BlockExpr(eblk))) => {
-              emit_indent(buf, indent)
-              buf.write_string("if ")
-              emit_operand_expr(buf, cond, indent, blk_ctx)
-              buf.write_string(" {\n")
-              emit_unit_block_stmts(buf, tb, indent + 1, blk_ctx)
-              emit_indent(buf, indent)
-              buf.write_string("} else {\n")
-              emit_unit_block_stmts(buf, eblk, indent + 1, blk_ctx)
-              emit_indent(buf, indent)
-              buf.write_string("}\n")
-            }
-            _ => emit_stmt(buf, stmt, indent, blk_ctx)
-          }
+          emit_indent(buf, indent)
+          emit_unit_expr(buf, e, indent, blk_ctx)
+          buf.write_char('\n')
         } else {
           emit_stmt(buf, stmt, indent, blk_ctx)
         }
@@ -3453,10 +3530,25 @@ fn emit_expr(
       let mut has_catch_all = false
       for arm in arms {
         emit_indent(buf, indent + 1)
+        let arm_vars : Map[String, @ir.TypeRef] = Map([])
+        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
         match arm.pat {
           Some(PatWildcard) | Some(PatIdent(_, _)) => {
             has_catch_all = true
             emit_pattern(buf, arm.pat.unwrap(), ctx)
+          }
+          Some(PatVariant(_, vname, _, fields, _) as p) => {
+            for fpair in fields {
+              match fpair.1 {
+                PatIdent(bname, _) =>
+                  match ctx.error_field_types.get(vname + "." + fpair.0) {
+                    Some(ft) => arm_vars[bname] = ft
+                    None => ()
+                  }
+                _ => ()
+              }
+            }
+            emit_pattern(buf, p, ctx)
           }
           Some(p) => emit_pattern(buf, p, ctx)
           None => {
@@ -3465,7 +3557,8 @@ fn emit_expr(
           }
         }
         buf.write_string(" => ")
-        emit_expr(buf, arm.body, indent + 1, ctx)
+        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+        emit_expr(buf, arm.body, indent + 1, arm_ctx)
         buf.write_char('\n')
       }
       if !has_catch_all {

@@ -638,7 +638,7 @@ pub fn[T : Hash + Eq] set_insert(s : Set[T], x : T) -> Bool {
   if s.contains(x) {
     false
   } else {
-    s.add(x)
+    s.insert(x)
     true
   }
 }

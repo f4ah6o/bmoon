@@ -1,6 +1,7 @@
 ///|
 priv struct EmitCtx {
   error_types : Map[String, Bool]
+  error_field_types : Map[String, @ir.TypeRef]
   struct_defs : Map[String, @ir.StructDef]
   enum_defs : Map[String, Bool]
   type_aliases : Map[String, @ir.TypeRef]
@@ -481,8 +482,19 @@ fn build_emit_ctx(
   pkg_renamed_consts : Map[String, String],
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
+  let error_field_types : Map[String, @ir.TypeRef] = Map([])
   for e in m.errors {
     error_types[e.name] = true
+    for fd in e.fields {
+      error_field_types[e.name + "." + fd.name] = fd.ty
+    }
+  }
+  for s in m.structs {
+    if error_types.contains(s.name) {
+      for fd in s.fields {
+        error_field_types[s.name + "." + fd.name] = fd.ty
+      }
+    }
   }
   for f in m.functions {
     for err in f.errors {
@@ -569,6 +581,7 @@ fn build_emit_ctx(
   }
   let ctx : EmitCtx = {
     error_types,
+    error_field_types,
     struct_defs,
     enum_defs,
     type_aliases,
@@ -1131,11 +1144,17 @@ pub fn emit_module_with_imports_and_consts(
   for t in m.tests {
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
-      buf.write_string("test \"")
-      buf.write_string(t.name)
-      buf.write_string("\" {\n")
-      emit_block_stmts(buf, t.body, 1, ctx)
-      buf.write_string("}\n")
+      if block_uses_var(t.body, "js") && !ctx.pkg_imports.contains("js") {
+        buf.write_string("// skipped integration test requiring root module 'js': ")
+        buf.write_string(t.name)
+        buf.write_char('\n')
+      } else {
+        buf.write_string("test \"")
+        buf.write_string(t.name)
+        buf.write_string("\" {\n")
+        emit_unit_block_stmts(buf, t.body, 1, ctx)
+        buf.write_string("}\n")
+      }
     } else {
       buf.write_string("// parameterized test: ")
       buf.write_string(t.name)

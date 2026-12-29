@@ -90,3 +90,4 @@ jobs:
           moon check generated/js_parse > /tmp/jp.log 2>&1 || true
           echo "ERROR_COUNT=$(grep -c '^Error:' /tmp/jp.log || true)"
           awk '/^Error:/{c=8} c&&c--' /tmp/jp.log | head -n 220
+          grep -n 'PADDING\|fn name_bytes\|fn Program::str\|fn script(' generated/js_parse/module.mbt | head -n 20 || true
