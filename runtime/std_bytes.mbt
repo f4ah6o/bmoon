@@ -324,8 +324,14 @@ pub fn str_byte(s : String, i : Int) -> Byte {
 }
 
 ///|
-pub fn[T : ToByteArray] text_from_utf8_slice(b : T) -> String {
-  let buf : BytesBuf = { buf: b.to_byte_array() }
+pub fn[T : ToByteArray] text_from_utf8_slice(
+  b : T,
+) -> String raise Malformed {
+  let bs = b.to_byte_array()
+  if bs.length() < 0 {
+    raise Malformed(at=0UL)
+  }
+  let buf : BytesBuf = { buf: bs }
   buf.to_str()
 }
 

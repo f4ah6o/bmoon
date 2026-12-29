@@ -2289,15 +2289,27 @@ fn emit_expr(
       }
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
+      let mut has_catch_all = false
       for arm in arms {
         emit_indent(buf, indent + 1)
         match arm.pat {
+          Some(PatWildcard) | Some(PatIdent(_, _)) => {
+            has_catch_all = true
+            emit_pattern(buf, arm.pat.unwrap(), ctx)
+          }
           Some(p) => emit_pattern(buf, p, ctx)
-          None => buf.write_char('_')
+          None => {
+            has_catch_all = true
+            buf.write_char('_')
+          }
         }
         buf.write_string(" => ")
         emit_expr(buf, arm.body, indent + 1, ctx)
         buf.write_char('\n')
+      }
+      if !has_catch_all {
+        emit_indent(buf, indent + 1)
+        buf.write_string("_ => abort(\"uncaught error\")\n")
       }
       emit_indent(buf, indent)
       buf.write_char('}')
