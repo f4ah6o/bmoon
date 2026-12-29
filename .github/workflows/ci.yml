@@ -85,4 +85,9 @@ jobs:
           moon check generated/js_date
           moon test generated/js_date --target js
           moon check generated/js_regexp
+          sed -n '2920,2945p' generated/js_regexp/module.mbt
+          echo "=== TEST 4552 ==="
+          sed -n '4550,4565p' generated/js_regexp/module.mbt
+          echo "=== TEST 4629 ==="
+          sed -n '4628,4655p' generated/js_regexp/module.mbt
           moon test generated/js_regexp --target js
