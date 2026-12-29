@@ -345,8 +345,8 @@ jobs:
             fi
             grep -v 'Warning:' "${log}" | tail -n 60 || true
           }
-          run_moon moon test -v --target native --release
-          run_moon moon test -v --target wasm-gc --release
+          run_moon moon test -v . --target native --release
+          run_moon moon test -v . --target wasm-gc --release
 
       - name: Build native standalone bmoon-js CLI and verify zero external JS runtime dependency
         working-directory: packages/bmoon_js
@@ -358,8 +358,13 @@ jobs:
             tail -n 60 /tmp/cli_build.log
             exit 1
           fi
-          BIN="_build/native/release/build/cmd/bmoon_js/bmoon_js.exe"
-          test -x "${BIN}"
+          BIN=$(find _build/native/release/build -maxdepth 5 -type f \( -name 'bmoon_js.exe' -o -name 'bmoon_js' \) | head -n 1 || true)
+          if [ -z "${BIN}" ] || [ ! -x "${BIN}" ]; then
+            echo "ERROR: bmoon_js native binary not found under _build/native/release/build"
+            find _build/native/release/build -maxdepth 5 -ls || true
+            exit 1
+          fi
+          echo "Found CLI binary: ${BIN}"
           ls -lh "${BIN}"
           echo "=== Dynamic library dependencies (ldd) ==="
           ldd "${BIN}"
