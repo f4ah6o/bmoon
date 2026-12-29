@@ -102,6 +102,8 @@ jobs:
             grep -A 6 'Error: \[3002\]' /tmp/js_check.log | head -n 40
             echo "=== Sample: 4051/4056 duplicates ==="
             grep -A 5 -E 'Error: \[(4051|4056)\]' /tmp/js_check.log | head -n 50
+            echo "=== Debug: Runtime::poll & fn index ==="
+            grep -nE 'fn Runtime::poll|fn index\(' generated/js/module.mbt | head -n 10
             echo "=== Sample: 4014 type mismatches ==="
             grep -A 8 'Error: \[4014\]' /tmp/js_check.log | head -n 55
             exit 1

@@ -801,6 +801,24 @@ pub(all) enum Ordering {
 }
 
 ///|
+pub fn[T : ToByteArray] num_parse_u64_bytes(b : T) -> UInt64 raise Malformed {
+  let s = text_from_utf8_slice(b)
+  match num_parse_u64(s) {
+    Some(v) => v
+    None => raise Malformed(at=0UL)
+  }
+}
+
+///|
+pub fn[T : ToByteArray] num_parse_i64_bytes(b : T) -> Int64 raise Malformed {
+  let s = text_from_utf8_slice(b)
+  match num_parse_i64(s) {
+    Some(v) => v
+    None => raise Malformed(at=0UL)
+  }
+}
+
+///|
 pub fn base_to_u32(x : Int) -> UInt {
   x.reinterpret_as_uint()
 }

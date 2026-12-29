@@ -118,6 +118,561 @@ fn split_csv(s : String) -> Array[String] {
 }
 
 ///|
+fn rename_ty(ty : @ir.TypeRef, tmap : Map[String, String]) -> @ir.TypeRef {
+  match ty {
+    Array(e) => Array(rename_ty(e, tmap))
+    FixedArray(e, n) => FixedArray(rename_ty(e, tmap), n)
+    Tuple(es) => Tuple(es.map(fn(x) { rename_ty(x, tmap) }))
+    Option(e) => Option(rename_ty(e, tmap))
+    Ref(e) => Ref(rename_ty(e, tmap))
+    Fn(ps, r, effs, errs) =>
+      Fn(
+        ps.map(fn(x) { rename_ty(x, tmap) }),
+        rename_ty(r, tmap),
+        effs,
+        errs.map(fn(e) {
+          match tmap.get(e) {
+            Some(ne) => ne
+            None => e
+          }
+        }),
+      )
+    Named(n, args) => {
+      let nn = match tmap.get(n) {
+        Some(x) => x
+        None => n
+      }
+      Named(nn, args.map(fn(x) { rename_ty(x, tmap) }))
+    }
+    _ => ty
+  }
+}
+
+///|
+fn rename_pat(
+  p : @ir.Pattern,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+  locals : Map[String, Bool],
+) -> @ir.Pattern {
+  match p {
+    PatLiteral(e) => PatLiteral(rename_expr(e, tmap, vmap, locals))
+    PatVariant(en, vn, args, fields, rest) => {
+      let nen = match tmap.get(en) {
+        Some(x) => x
+        None => en
+      }
+      let nvn = if en.length() == 0 {
+        match tmap.get(vn) {
+          Some(x) => x
+          None => vn
+        }
+      } else {
+        vn
+      }
+      PatVariant(
+        nen,
+        nvn,
+        args.map(fn(a) { rename_pat(a, tmap, vmap, locals) }),
+        fields.map(fn(f) { (f.0, rename_pat(f.1, tmap, vmap, locals)) }),
+        rest,
+      )
+    }
+    PatTuple(ps) => PatTuple(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
+    PatArray(ps) => PatArray(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
+    PatRange(s, e, inc) =>
+      PatRange(
+        s.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        e.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        inc,
+      )
+    PatOr(ps) => PatOr(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
+    _ => p
+  }
+}
+
+///|
+fn collect_pat_locals(p : @ir.Pattern, out : Map[String, Bool]) -> Unit {
+  match p {
+    PatIdent(n, _) => out[n] = true
+    PatVariant(_, _, args, fields, _) => {
+      for a in args {
+        collect_pat_locals(a, out)
+      }
+      for f in fields {
+        collect_pat_locals(f.1, out)
+      }
+    }
+    PatTuple(ps) | PatArray(ps) | PatOr(ps) =>
+      for x in ps {
+        collect_pat_locals(x, out)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn collect_block_locals(b : @ir.Block, out : Map[String, Bool]) -> Unit {
+  for s in b.stmts {
+    match s {
+      Let(p, _, _, _, eb) => {
+        collect_pat_locals(p, out)
+        match eb {
+          Some(blk) => collect_block_locals(blk, out)
+          None => ()
+        }
+      }
+      TryFinally(body, _) => collect_block_locals(body, out)
+      While(_, _, body) | Loop(_, body) => collect_block_locals(body, out)
+      WhileLet(_, p, _, body) | For(_, p, _, body) => {
+        collect_pat_locals(p, out)
+        collect_block_locals(body, out)
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn rename_expr(
+  e : @ir.Expr,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+  locals : Map[String, Bool],
+) -> @ir.Expr {
+  match e {
+    Var(n) =>
+      if !locals.contains(n) {
+        match vmap.get(n) {
+          Some(nn) => Var(nn)
+          None =>
+            match tmap.get(n) {
+              Some(nt) => Var(nt)
+              None => e
+            }
+        }
+      } else {
+        e
+      }
+    EnumCtor(en, vn) => {
+      let nen = match tmap.get(en) {
+        Some(x) => x
+        None => en
+      }
+      let nvn = if en.length() == 0 {
+        match tmap.get(vn) {
+          Some(x) => x
+          None => vn
+        }
+      } else {
+        vn
+      }
+      EnumCtor(nen, nvn)
+    }
+    StringInterp(parts) =>
+      StringInterp(
+        parts.map(fn(p) {
+          match p {
+            InterpLit(_) => p
+            InterpExpr(x) => InterpExpr(rename_expr(x, tmap, vmap, locals))
+          }
+        }),
+      )
+    Unary(op, x) => Unary(op, rename_expr(x, tmap, vmap, locals))
+    Binary(op, a, b) =>
+      Binary(
+        op,
+        rename_expr(a, tmap, vmap, locals),
+        rename_expr(b, tmap, vmap, locals),
+      )
+    Call(callee, targs, args) =>
+      Call(
+        rename_expr(callee, tmap, vmap, locals),
+        targs.map(fn(t) { rename_ty(t, tmap) }),
+        args.map(fn(a) {
+          { ..a, value: rename_expr(a.value, tmap, vmap, locals) }
+        }),
+      )
+    Field(recv, fname) => Field(rename_expr(recv, tmap, vmap, locals), fname)
+    Index(a, b) =>
+      Index(
+        rename_expr(a, tmap, vmap, locals),
+        rename_expr(b, tmap, vmap, locals),
+      )
+    Cast(x, ty) => Cast(rename_expr(x, tmap, vmap, locals), rename_ty(ty, tmap))
+    IsPattern(x, p) =>
+      IsPattern(
+        rename_expr(x, tmap, vmap, locals),
+        rename_pat(p, tmap, vmap, locals),
+      )
+    TupleExpr(es) =>
+      TupleExpr(es.map(fn(x) { rename_expr(x, tmap, vmap, locals) }))
+    ArrayLit(es) =>
+      ArrayLit(es.map(fn(x) { rename_expr(x, tmap, vmap, locals) }))
+    ArrayRepeat(a, b) =>
+      ArrayRepeat(
+        rename_expr(a, tmap, vmap, locals),
+        rename_expr(b, tmap, vmap, locals),
+      )
+    ListComp(body, pat, iter, g) =>
+      ListComp(
+        rename_expr(body, tmap, vmap, locals),
+        rename_pat(pat, tmap, vmap, locals),
+        rename_expr(iter, tmap, vmap, locals),
+        g.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+      )
+    StructLit(n, fields, spread) => {
+      let nn = match tmap.get(n) {
+        Some(x) => x
+        None => n
+      }
+      StructLit(
+        nn,
+        fields.map(fn(f) {
+          (f.0, f.1.map(fn(x) { rename_expr(x, tmap, vmap, locals) }))
+        }),
+        spread.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+      )
+    }
+    BlockExpr(blk) => BlockExpr(rename_block(blk, tmap, vmap, locals))
+    If(c, tb, eb) =>
+      If(
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(tb, tmap, vmap, locals),
+        eb.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+      )
+    IfLet(p, c, tb, eb) =>
+      IfLet(
+        rename_pat(p, tmap, vmap, locals),
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(tb, tmap, vmap, locals),
+        eb.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+      )
+    Match(s, arms) =>
+      Match(
+        rename_expr(s, tmap, vmap, locals),
+        arms.map(fn(a) {
+          {
+            pat: rename_pat(a.pat, tmap, vmap, locals),
+            guard_expr: a.guard_expr.map(fn(x) {
+              rename_expr(x, tmap, vmap, locals)
+            }),
+            body: rename_expr(a.body, tmap, vmap, locals),
+          }
+        }),
+      )
+    TryCatch(blk, arms) =>
+      TryCatch(
+        rename_block(blk, tmap, vmap, locals),
+        arms.map(fn(a) {
+          {
+            pat: a.pat.map(fn(p) { rename_pat(p, tmap, vmap, locals) }),
+            body: rename_expr(a.body, tmap, vmap, locals),
+          }
+        }),
+      )
+    TryResult(x) => TryResult(rename_expr(x, tmap, vmap, locals))
+    Raise(x) => Raise(rename_expr(x, tmap, vmap, locals))
+    Propagate(x) => Propagate(rename_expr(x, tmap, vmap, locals))
+    Assert(x) => Assert(rename_expr(x, tmap, vmap, locals))
+    WithContext(es, blk) =>
+      WithContext(
+        es.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        rename_block(blk, tmap, vmap, locals),
+      )
+    Perform(x) => Perform(rename_expr(x, tmap, vmap, locals))
+    Resume(x) => Resume(x.map(fn(e) { rename_expr(e, tmap, vmap, locals) }))
+    Closure(ps, ret, body) => {
+      let c_locals : Map[String, Bool] = Map([])
+      locals.each(fn(k, v) { c_locals[k] = v })
+      for p in ps {
+        c_locals[p.name] = true
+      }
+      Closure(
+        ps.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
+        rename_ty(ret, tmap),
+        rename_expr(body, tmap, vmap, c_locals),
+      )
+    }
+    Range(s, e, inc) =>
+      Range(
+        s.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        e.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        inc,
+      )
+    ReturnExpr(x) =>
+      ReturnExpr(x.map(fn(e) { rename_expr(e, tmap, vmap, locals) }))
+    BreakExpr(l, x) =>
+      BreakExpr(l, x.map(fn(e) { rename_expr(e, tmap, vmap, locals) }))
+    WhileExpr(l, c, b) =>
+      WhileExpr(
+        l,
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(b, tmap, vmap, locals),
+      )
+    ForExpr(l, p, c, b) =>
+      ForExpr(
+        l,
+        rename_pat(p, tmap, vmap, locals),
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(b, tmap, vmap, locals),
+      )
+    LoopExpr(l, b) => LoopExpr(l, rename_block(b, tmap, vmap, locals))
+    _ => e
+  }
+}
+
+///|
+fn rename_stmt(
+  s : @ir.Stmt,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+  locals : Map[String, Bool],
+) -> @ir.Stmt {
+  match s {
+    Let(p, is_mut, ty, init_opt, else_opt) =>
+      Let(
+        rename_pat(p, tmap, vmap, locals),
+        is_mut,
+        rename_ty(ty, tmap),
+        init_opt.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
+        else_opt.map(fn(b) { rename_block(b, tmap, vmap, locals) }),
+      )
+    TryFinally(body, defers) =>
+      TryFinally(
+        rename_block(body, tmap, vmap, locals),
+        defers.map(fn(d) { rename_expr(d, tmap, vmap, locals) }),
+      )
+    Assign(op, lhs, rhs) =>
+      Assign(
+        op,
+        rename_expr(lhs, tmap, vmap, locals),
+        rename_expr(rhs, tmap, vmap, locals),
+      )
+    Return(e_opt) =>
+      Return(e_opt.map(fn(x) { rename_expr(x, tmap, vmap, locals) }))
+    Break(l, e_opt) =>
+      Break(l, e_opt.map(fn(x) { rename_expr(x, tmap, vmap, locals) }))
+    Continue(_) => s
+    While(l, c, b) =>
+      While(
+        l,
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(b, tmap, vmap, locals),
+      )
+    WhileLet(l, p, c, b) =>
+      WhileLet(
+        l,
+        rename_pat(p, tmap, vmap, locals),
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(b, tmap, vmap, locals),
+      )
+    For(l, p, c, b) =>
+      For(
+        l,
+        rename_pat(p, tmap, vmap, locals),
+        rename_expr(c, tmap, vmap, locals),
+        rename_block(b, tmap, vmap, locals),
+      )
+    Loop(l, b) => Loop(l, rename_block(b, tmap, vmap, locals))
+    ExprStmt(e) => ExprStmt(rename_expr(e, tmap, vmap, locals))
+  }
+}
+
+///|
+fn rename_block(
+  b : @ir.Block,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+  locals : Map[String, Bool],
+) -> @ir.Block {
+  { stmts: b.stmts.map(fn(s) { rename_stmt(s, tmap, vmap, locals) }) }
+}
+
+///|
+fn rename_func(
+  f : @ir.Func,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+) -> @ir.Func {
+  let locals : Map[String, Bool] = Map([])
+  for p in f.params {
+    locals[p.name] = true
+  }
+  match f.body {
+    Some(blk) => collect_block_locals(blk, locals)
+    None => ()
+  }
+  let nrecv = match f.receiver {
+    Some(r) =>
+      match tmap.get(r) {
+        Some(nr) => Some(nr)
+        None => Some(r)
+      }
+    None => None
+  }
+  let nname = match f.receiver {
+    None =>
+      match vmap.get(f.name) {
+        Some(nn) => nn
+        None => f.name
+      }
+    Some(_) => f.name
+  }
+  {
+    ..f,
+    name: nname,
+    receiver: nrecv,
+    params: f.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
+    ret_type: rename_ty(f.ret_type, tmap),
+    errors: f.errors.map(fn(e) {
+      match tmap.get(e) {
+        Some(ne) => ne
+        None => e
+      }
+    }),
+    body: f.body.map(fn(b) { rename_block(b, tmap, vmap, locals) }),
+  }
+}
+
+///|
+fn rename_ir_module(
+  m : @ir.Module,
+  tmap : Map[String, String],
+  vmap : Map[String, String],
+) -> @ir.Module {
+  let empty_locals : Map[String, Bool] = Map([])
+  {
+    ..m,
+    structs: m.structs.map(fn(s) {
+      {
+        ..s,
+        name: match tmap.get(s.name) {
+          Some(nn) => nn
+          None => s.name
+        },
+        fields: s.fields.map(fn(fd) {
+          {
+            ..fd,
+            ty: rename_ty(fd.ty, tmap),
+            default_val: fd.default_val.map(fn(dv) {
+              rename_expr(dv, tmap, vmap, empty_locals)
+            }),
+          }
+        }),
+        tuple_fields: s.tuple_fields.map(fn(t) { rename_ty(t, tmap) }),
+      }
+    }),
+    enums: m.enums.map(fn(e) {
+      {
+        ..e,
+        name: match tmap.get(e.name) {
+          Some(nn) => nn
+          None => e.name
+        },
+        variants: e.variants.map(fn(v) {
+          {
+            ..v,
+            tuple_fields: v.tuple_fields.map(fn(t) { rename_ty(t, tmap) }),
+            record_fields: v.record_fields.map(fn(fd) {
+              {
+                ..fd,
+                ty: rename_ty(fd.ty, tmap),
+                default_val: fd.default_val.map(fn(dv) {
+                  rename_expr(dv, tmap, vmap, empty_locals)
+                }),
+              }
+            }),
+          }
+        }),
+      }
+    }),
+    errors: m.errors.map(fn(e) {
+      {
+        ..e,
+        name: match tmap.get(e.name) {
+          Some(nn) => nn
+          None => e.name
+        },
+        fields: e.fields.map(fn(fd) {
+          { ..fd, ty: rename_ty(fd.ty, tmap) }
+        }),
+        tuple_fields: e.tuple_fields.map(fn(t) { rename_ty(t, tmap) }),
+      }
+    }),
+    type_aliases: m.type_aliases.map(fn(ta) {
+      {
+        ..ta,
+        name: match tmap.get(ta.name) {
+          Some(nn) => nn
+          None => ta.name
+        },
+        target: rename_ty(ta.target, tmap),
+      }
+    }),
+    consts: m.consts.map(fn(c) {
+      {
+        ..c,
+        name: match vmap.get(c.name) {
+          Some(nn) => nn
+          None => c.name
+        },
+        ty: rename_ty(c.ty, tmap),
+        value: c.value.map(fn(v) { rename_expr(v, tmap, vmap, empty_locals) }),
+      }
+    }),
+    impls: m.impls.map(fn(imp) {
+      {
+        ..imp,
+        target_ty: rename_ty(imp.target_ty, tmap),
+        methods: imp.methods.map(fn(f) { rename_func(f, tmap, vmap) }),
+      }
+    }),
+    functions: m.functions.map(fn(f) { rename_func(f, tmap, vmap) }),
+    tests: m.tests.map(fn(t) {
+      let t_locals : Map[String, Bool] = Map([])
+      for p in t.params {
+        t_locals[p.name] = true
+      }
+      collect_block_locals(t.body, t_locals)
+      {
+        ..t,
+        params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
+        body: rename_block(t.body, tmap, vmap, t_locals),
+      }
+    }),
+  }
+}
+
+///|
+fn collect_module_names(
+  m : @ir.Module,
+  types : Map[String, Bool],
+  vals : Map[String, Bool],
+) -> Unit {
+  for s in m.structs {
+    types[s.name] = true
+  }
+  for e in m.enums {
+    types[e.name] = true
+  }
+  for e in m.errors {
+    types[e.name] = true
+  }
+  for ta in m.type_aliases {
+    types[ta.name] = true
+  }
+  for c in m.consts {
+    vals[c.name] = true
+  }
+  for f in m.functions {
+    if f.receiver == None {
+      vals[f.name] = true
+    }
+  }
+}
+
+///|
 fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
   let merged_names : Map[String, Bool] = Map([])
   for m in mods {
@@ -299,16 +854,86 @@ fn main {
         None => m
       }
     } else if m.name == "js" {
-      let scc : Array[@ir.Module] = []
+      let js_types : Map[String, Bool] = Map([])
+      let js_vals : Map[String, Bool] = Map([])
+      collect_module_names(m, js_types, js_vals)
+      let scc : Array[@ir.Module] = [m]
       match mod_by_name.get("js.sym") {
-        Some(sm) => scc.push(sm)
+        Some(sm) => {
+          let sym_tmap : Map[String, String] = Map([])
+          let sym_vmap : Map[String, String] = Map([])
+          for s in sm.structs {
+            if js_types.contains(s.name) {
+              sym_tmap[s.name] = "Sym_" + s.name
+            }
+          }
+          for e in sm.enums {
+            if js_types.contains(e.name) {
+              sym_tmap[e.name] = "Sym_" + e.name
+            }
+          }
+          for e in sm.errors {
+            if js_types.contains(e.name) {
+              sym_tmap[e.name] = "Sym_" + e.name
+            }
+          }
+          for ta in sm.type_aliases {
+            if js_types.contains(ta.name) {
+              sym_tmap[ta.name] = "Sym_" + ta.name
+            }
+          }
+          for c in sm.consts {
+            sym_vmap[c.name] = "sym_" + c.name
+          }
+          for f in sm.functions {
+            if f.receiver == None {
+              sym_vmap[f.name] = "sym_" + f.name
+            }
+          }
+          let rsm = rename_ir_module(sm, sym_tmap, sym_vmap)
+          collect_module_names(rsm, js_types, js_vals)
+          scc.push(rsm)
+        }
         None => ()
       }
       match mod_by_name.get("js.wasm") {
-        Some(wm) => scc.push(wm)
+        Some(wm) => {
+          let wasm_tmap : Map[String, String] = Map([])
+          let wasm_vmap : Map[String, String] = Map([])
+          for s in wm.structs {
+            if js_types.contains(s.name) {
+              wasm_tmap[s.name] = "Wasm_" + s.name
+            }
+          }
+          for e in wm.enums {
+            if js_types.contains(e.name) {
+              wasm_tmap[e.name] = "Wasm_" + e.name
+            }
+          }
+          for e in wm.errors {
+            if js_types.contains(e.name) {
+              wasm_tmap[e.name] = "Wasm_" + e.name
+            }
+          }
+          for ta in wm.type_aliases {
+            if js_types.contains(ta.name) {
+              wasm_tmap[ta.name] = "Wasm_" + ta.name
+            }
+          }
+          for c in wm.consts {
+            if js_vals.contains(c.name) {
+              wasm_vmap[c.name] = "wasm_" + c.name
+            }
+          }
+          for f in wm.functions {
+            if f.receiver == None && js_vals.contains(f.name) {
+              wasm_vmap[f.name] = "wasm_" + f.name
+            }
+          }
+          scc.push(rename_ir_module(wm, wasm_tmap, wasm_vmap))
+        }
         None => ()
       }
-      scc.push(m)
       merge_ir_modules("js", scc)
     } else {
       m

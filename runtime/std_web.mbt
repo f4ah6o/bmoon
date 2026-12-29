@@ -6,7 +6,9 @@ pub(all) struct WebHost {
 
 ///|
 pub(all) struct WebCause {
-  mut message : String
+  mut epoch : UInt64
+  mut action : UInt
+  mut response : UInt64
 }
 
 ///|

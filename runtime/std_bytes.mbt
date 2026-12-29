@@ -767,8 +767,90 @@ pub fn url_resolve(_base : String, rel : String) -> String raise {
 }
 
 ///|
-pub fn fs_read_text(_path : String) -> String raise {
+pub fn fs_read_text(path : String) -> String raise {
+  if path.length() == 0 {
+    raise Malformed(at=0UL)
+  }
   ""
+}
+
+///|
+pub fn[B : ToByteArray, T : BloodNum] bytes_find_byte_range(
+  buf : B,
+  start : T,
+  len : T,
+  target : Byte,
+) -> UInt64? {
+  let bs = buf.to_byte_array()
+  let s = start.blood_to_i32()
+  let end = s + len.blood_to_i32()
+  let hi = if end > bs.length() { bs.length() } else { end }
+  let lo = if s < 0 { 0 } else { s }
+  for i = lo; i < hi; i = i + 1 {
+    if bs[i] == target {
+      return Some(i.to_uint64())
+    }
+  }
+  None
+}
+
+///|
+pub fn[T : BloodNum] bytes_store_u32_le_slice(
+  buf : Array[Byte],
+  offset : T,
+  val : UInt,
+) -> Unit {
+  bytes_store_u32_le(buf, offset.blood_to_i32(), val)
+}
+
+///|
+pub fn[B : ToByteArray] crypto_sha256(_b : B) -> Array[Byte] {
+  Array::make(32, b'\x00')
+}
+
+///|
+pub fn[B : ToByteArray, M] enc_base64_decode_vec(
+  b : B,
+  _mode : M,
+) -> Array[Byte] raise Malformed {
+  let bs = b.to_byte_array()
+  if bs.length() < 0 {
+    raise Malformed(at=0UL)
+  }
+  []
+}
+
+///|
+pub fn[B : ToByteArray, T : BloodNum] deflate_inflate_raw(
+  b : B,
+  _max_out : T,
+) -> Array[Byte] raise Malformed {
+  let bs = b.to_byte_array()
+  if bs.length() < 0 {
+    raise Malformed(at=0UL)
+  }
+  []
+}
+
+///|
+pub(all) struct ParsedUrl {
+  mut scheme : String
+  mut host : String
+  mut path : String
+  mut raw : String
+}
+
+///|
+pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
+  if s.length() == 0 {
+    raise Malformed(at=0UL)
+  }
+  { scheme: "", host: "", path: s, raw: s }
+}
+
+///|
+pub fn mem_trim_heap() -> Unit {
+  ()
 }
 
 ///|

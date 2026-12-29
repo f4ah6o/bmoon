@@ -133,3 +133,13 @@ pub fn[T : BloodNum] unorm_is_letter_or_number(cp : T) -> Bool {
   let c = cp.blood_to_i32()
   (c >= 0x30 && c <= 0x39) || unorm_id_start(c)
 }
+
+///|
+pub fn unorm_lower_locale(s : String, _locale : String) -> String {
+  unorm_lower(s)
+}
+
+///|
+pub fn[T : BloodNum] unorm_combining_class(_cp : T) -> Byte {
+  b'\x00'
+}

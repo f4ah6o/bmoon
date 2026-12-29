@@ -90,6 +90,16 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.text.ascii_lower_str" => Some("@runtime.text_ascii_lower")
     "std.text.decode_char" => Some("@runtime.text_decode_char")
     "std.bytes.starts_with" => Some("@runtime.bytes_starts_with_any")
+    "std.bytes.is_valid_utf8" => Some("@runtime.bytes_is_valid_utf8")
+    "std.bytes.find_byte" => Some("@runtime.bytes_find_byte_range")
+    "std.bytes.store_u32_le_slice" => Some("@runtime.bytes_store_u32_le_slice")
+    "std.crypto.sha256" => Some("@runtime.crypto_sha256")
+    "std.enc.base64_decode_vec" => Some("@runtime.enc_base64_decode_vec")
+    "std.compress.deflate.inflate_raw" => Some("@runtime.deflate_inflate_raw")
+    "std.url.parse" => Some("@runtime.url_parse")
+    "std.mem.trim_heap" => Some("@runtime.mem_trim_heap")
+    "std.num.parse_u64" => Some("@runtime.num_parse_u64_bytes")
+    "std.num.parse_i64" => Some("@runtime.num_parse_i64_bytes")
     "std.perf.now_ns" => Some("@runtime.perf_now_ns")
     "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
     "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
@@ -101,12 +111,14 @@ fn rewrite_std_callee(path : String) -> String? {
     "unorm.id_start" => Some("@runtime.unorm_id_start")
     "unorm.id_continue" => Some("@runtime.unorm_id_continue")
     "unorm.lower" => Some("@runtime.unorm_lower")
+    "unorm.lower_locale" => Some("@runtime.unorm_lower_locale")
     "unorm.upper" => Some("@runtime.unorm_upper")
     "unorm.nfc" => Some("@runtime.unorm_nfc")
     "unorm.nfd" => Some("@runtime.unorm_nfd")
     "unorm.nfkc" => Some("@runtime.unorm_nfkc")
     "unorm.nfkd" => Some("@runtime.unorm_nfkd")
     "unorm.is_letter_or_number" => Some("@runtime.unorm_is_letter_or_number")
+    "unorm.combining_class" => Some("@runtime.unorm_combining_class")
     "std.text.decimal_len" => Some("@runtime.text_decimal_len")
     "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
@@ -381,9 +393,16 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
           match join_dot(parts) {
             "std.text.decimal_len"
             | "std.f64.to_bits"
+            | "std.num.parse_u64"
             | "std.perf.now_ns"
             | "std.perf.rss_bytes"
             | "std.perf.heap_bytes" => return @ir.U64
+            "std.num.parse_i64" => return @ir.I64
+            "std.bytes.find_byte" => return @ir.Option(@ir.U64)
+            "std.crypto.sha256"
+            | "std.enc.base64_decode_vec"
+            | "std.compress.deflate.inflate_raw" => return @ir.Array(@ir.U8)
+            "unorm.combining_class" => return @ir.U8
             "std.u64.mul_wide" => return @ir.Named("U64Wide", [])
             "std.text.from_utf8_slice"
             | "std.text.from_utf8"
@@ -407,7 +426,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "unorm.id_start"
             | "unorm.id_continue"
             | "unorm.is_letter_or_number"
-            | "std.bytes.starts_with" => return @ir.Bool
+            | "std.bytes.starts_with"
+            | "std.bytes.is_valid_utf8" => return @ir.Bool
             "std.time.days_from_civil" => return @ir.I64
             "std.time.civil_from_days" => return @ir.Named("std.time.Date", [])
             "std.time.is_leap" => return @ir.Bool
@@ -491,8 +511,13 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "count_ones"
             | "to_u64"
             | "to_u64_wrapping"
-            | "bit_len"
-            | "to_bits" => @ir.U64
+            | "bit_len" => @ir.U64
+            "to_bits" =>
+              if infer_expr_type(recv, ctx) == @ir.F32 {
+                @ir.U32
+              } else {
+                @ir.U64
+              }
             "find" => @ir.Option(@ir.U64)
             "to_i64" => @ir.I64
             "to_u32" => @ir.U32
@@ -2502,7 +2527,20 @@ fn emit_expr(
         buf.write_char(')')
       } else {
         buf.write_string(op)
-        emit_operand_expr(buf, inner, indent, ctx)
+        match inner {
+          Var(_)
+          | IntLit(_)
+          | FloatLit(_)
+          | BoolLit(_)
+          | Field(_, _)
+          | Call(_, _, _)
+          | Index(_, _) => emit_expr(buf, inner, indent, ctx)
+          _ => {
+            buf.write_char('(')
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_char(')')
+          }
+        }
       }
     }
     Binary(op, lhs, rhs) => {
@@ -2799,7 +2837,7 @@ fn emit_expr(
             return
           }
           if dotted == "Vec.with_capacity" && args.length() == 1 {
-            buf.write_string("Array::new(capacity=(")
+            buf.write_string("Array(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return
@@ -2809,7 +2847,7 @@ fn emit_expr(
             return
           }
           if dotted == "Map.with_capacity" && args.length() == 1 {
-            buf.write_string("Map::new(capacity=(")
+            buf.write_string("Map([], capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return
@@ -2819,7 +2857,7 @@ fn emit_expr(
             return
           }
           if dotted == "Set.with_capacity" && args.length() == 1 {
-            buf.write_string("Set::new(capacity=(")
+            buf.write_string("Set([], capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return
@@ -2846,9 +2884,27 @@ fn emit_expr(
       match callee {
         Field(recv, meth) => {
           if (meth == "len" || meth == "cap") && args.length() == 0 {
-            buf.write_string("@runtime.len(")
-            emit_expr(buf, recv, indent, ctx)
-            buf.write_char(')')
+            let has_user_method = match infer_expr_type(recv, ctx) {
+              @ir.Named(tname, _) => {
+                let local_t = rewrite_pkg_qualified(
+                  tname,
+                  ctx.pkg_imports,
+                  Map([]),
+                )
+                ctx.fn_param_types.contains(local_t + "::" + meth)
+              }
+              _ => false
+            }
+            if !has_user_method {
+              buf.write_string("@runtime.len(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+          }
+          if meth == "chars" && args.length() == 0 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_array()")
             return
           }
           if meth == "append_copy" && args.length() == 1 {
@@ -2946,8 +3002,16 @@ fn emit_expr(
             return
           }
           if meth == "to_bits" && args.length() == 0 {
-            emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".reinterpret_as_uint64()")
+            match infer_expr_type(recv, ctx) {
+              @ir.F32 => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".reinterpret_as_uint()")
+              }
+              _ => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".reinterpret_as_uint64()")
+              }
+            }
             return
           }
           if meth == "copysign" && args.length() == 1 {
@@ -3521,6 +3585,12 @@ fn emit_expr(
             }
             None => ()
           }
+          if dotted.has_prefix("js.sym.") && ctx.pkg_imports.contains("js.sym") {
+            let rest = str_slice(dotted, 7, dotted.length())
+            buf.write_string("sym_")
+            buf.write_string(escape_ident(rest))
+            return
+          }
           let q = rewrite_pkg_qualified(
             dotted,
             ctx.pkg_imports,
@@ -3534,8 +3604,16 @@ fn emit_expr(
         None => ()
       }
       match recv {
+        Var("sym") if ctx.pkg_imports.contains("js.sym") &&
+          (starts_with_upper(name) || !ctx.var_types.contains("sym")) => {
+          buf.write_string("sym_")
+          buf.write_string(escape_ident(name))
+          return
+        }
         Var(tname) =>
-          if ctx.type_params.contains(tname) ||
+          if tname == "Option" ||
+            tname == "Result" ||
+            ctx.type_params.contains(tname) ||
             (starts_with_upper(tname) &&
             (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname))) {
             buf.write_string(tname)
@@ -3713,6 +3791,12 @@ fn emit_expr(
       }
       let struct_qname = if name == "std.time.Date" {
         "@runtime.TimeDate"
+      } else if name == "web.Cause" {
+        "@runtime.WebCause"
+      } else if name == "web.Host" {
+        "@runtime.WebHost"
+      } else if name == "web.SyncHook" {
+        "@runtime.WebSyncHook"
       } else {
         escape_type_name(rewrite_pkg_qualified(name, ctx.pkg_imports, Map([])))
       }
@@ -3761,25 +3845,44 @@ fn emit_expr(
       }
       match spread {
         None =>
-          match ctx.struct_defs.get(local_struct_name) {
-            Some(sd) =>
-              for fd in sd.fields {
-                if !provided.contains(fd.name) {
-                  match fd.default_val {
-                    Some(dv) => {
-                      if emitted_count > 0 {
-                        buf.write_string(", ")
+          if name == "web.Cause" {
+            let defaults : Array[(String, String)] = [
+              ("epoch", "0UL"),
+              ("action", "0U"),
+              ("response", "0UL"),
+            ]
+            for dp in defaults {
+              if !provided.contains(dp.0) {
+                if emitted_count > 0 {
+                  buf.write_string(", ")
+                }
+                buf.write_string(dp.0)
+                buf.write_string(": ")
+                buf.write_string(dp.1)
+                emitted_count = emitted_count + 1
+              }
+            }
+          } else {
+            match ctx.struct_defs.get(local_struct_name) {
+              Some(sd) =>
+                for fd in sd.fields {
+                  if !provided.contains(fd.name) {
+                    match fd.default_val {
+                      Some(dv) => {
+                        if emitted_count > 0 {
+                          buf.write_string(", ")
+                        }
+                        buf.write_string(escape_ident(fd.name))
+                        buf.write_string(": ")
+                        emit_expr(buf, dv, indent, ctx)
+                        emitted_count = emitted_count + 1
                       }
-                      buf.write_string(escape_ident(fd.name))
-                      buf.write_string(": ")
-                      emit_expr(buf, dv, indent, ctx)
-                      emitted_count = emitted_count + 1
+                      None => ()
                     }
-                    None => ()
                   }
                 }
-              }
-            None => ()
+              None => ()
+            }
           }
         Some(_) => ()
       }
