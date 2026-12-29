@@ -416,7 +416,7 @@ pub fn analyze_file(file : SourceFile) -> FileStats {
   let stmt_count : Ref[Int] = { val: 0 }
   let expr_count : Ref[Int] = { val: 0 }
   let fn_count : Ref[Int] = { val: 0 }
-  let seen : Map[String, Bool] = {}
+  let seen : Map[String, Bool] = Map([])
   let refs : Array[String] = []
   for item in file.items {
     walk_item(item, stmt_count, expr_count, fn_count, seen, refs)

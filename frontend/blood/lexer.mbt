@@ -436,7 +436,7 @@ pub fn tokenize(
         }
       }
       let text = chars_to_string(chars, start, i)
-      let kind = if is_float { FloatLit(text) } else { IntLit(text) }
+      let kind : TokenKind = if is_float { FloatLit(text) } else { IntLit(text) }
       tokens.push({
         kind,
         span: { start, end: i, line: start_line, col: start_col },

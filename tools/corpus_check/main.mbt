@@ -86,7 +86,7 @@ fn main {
   let mut total_exprs = 0
   let mut total_errors = 0
   let mut printed_errors = 0
-  let ext_counts : Map[String, Int] = {}
+  let ext_counts : Map[String, Int] = Map([])
   for path in files {
     let src = js_read_file(path)
     let toks = @blood.tokenize(src)
