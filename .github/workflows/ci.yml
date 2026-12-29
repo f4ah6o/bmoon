@@ -73,7 +73,7 @@ jobs:
           BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
         run: |
           set -euo pipefail
-          moon run tools/corpus_check --target js
+          moon run tools/corpus_check --target js | tee /tmp/corpus_check.log
 
       - name: Run codegen regression packages (defer/?, NotFound catch, cross-pkg defaults)
         run: |
@@ -86,19 +86,20 @@ jobs:
       - name: Stage 4A compile-check & test generated modules
         run: |
           set -euo pipefail
+          : > /tmp/gen_tests_all.log
           moon check generated/js_regexp_data
           moon check generated/js_json
-          moon test generated/js_json --target js
+          moon test generated/js_json --target js 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js_num
-          moon test generated/js_num --target js
+          moon test generated/js_num --target js 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js_big
-          moon test generated/js_big --target js
+          moon test generated/js_big --target js 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js_date
-          moon test generated/js_date --target js
+          moon test generated/js_date --target js 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js_regexp
-          moon test generated/js_regexp --target native
+          moon test generated/js_regexp --target native 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js_parse
-          moon test generated/js_parse --target native
+          moon test generated/js_parse --target native 2>&1 | tee -a /tmp/gen_tests_all.log
           moon check generated/js 2>&1 | tee /tmp/js_check.log || {
             set +e +o pipefail
             echo "=== Error code histogram ==="
@@ -135,3 +136,21 @@ jobs:
             fi
             exit 1
           }
+          cat /tmp/js_test.log >> /tmp/gen_tests_all.log
+          echo "=== Corpus Test Audit ==="
+          grep -E '^(CORPUS_SUMMARY|LOWER_SUMMARY|SKIPPED_TEST|TEST_AUDIT|CODEGEN_SUMMARY)' /tmp/corpus_check.log
+          echo "=== Skipped Test Source Context ==="
+          while IFS= read -r line; do
+            TNAME=$(echo "$line" | sed -E 's/^SKIPPED_TEST .* name=//')
+            echo "--- Blood source for skipped test: $TNAME ---"
+            grep -rn -F -A 25 "test \"$TNAME\"" /tmp/blood-browser/pkg/engine/js || grep -rn -F -A 25 "$TNAME" /tmp/blood-browser/pkg/engine/js | head -n 30 || true
+          done < <(grep '^SKIPPED_TEST ' /tmp/corpus_check.log || true)
+          EMITTED=$(grep '^TEST_AUDIT ' /tmp/corpus_check.log | sed -E 's/.*emitted=([0-9]+).*/\1/')
+          EXECUTED=$(grep -E '^Total tests:' /tmp/gen_tests_all.log | awk '{gsub(/[^0-9]/, "", $3); s+=$3} END {print s+0}')
+          PASSED=$(grep -E '^Total tests:' /tmp/gen_tests_all.log | awk '{gsub(/[^0-9]/, "", $5); s+=$5} END {print s+0}')
+          FAILED=$(grep -E '^Total tests:' /tmp/gen_tests_all.log | awk '{gsub(/[^0-9]/, "", $7); s+=$7} END {print s+0}')
+          echo "EXECUTED_TESTS_AUDIT emitted=${EMITTED} executed=${EXECUTED} passed=${PASSED} failed=${FAILED}"
+          if [ "${FAILED}" -ne 0 ] || [ "${EXECUTED}" -ne "${EMITTED}" ] || [ "${PASSED}" -ne "${EMITTED}" ]; then
+            echo "EXECUTED_TESTS_AUDIT_FAIL: mismatch between emitted (${EMITTED}), executed (${EXECUTED}), passed (${PASSED}), failed (${FAILED})"
+            exit 1
+          fi

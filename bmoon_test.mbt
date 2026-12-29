@@ -132,3 +132,41 @@ test "try catch NotFound re-raises non-matching errors" {
   )
   assert_false(out.contains("catch { _ => None }"))
 }
+
+///|
+test "emit_module_with_ext_info audits emitted and skipped tests" {
+  let src =
+    #|namespace js.parse
+    #|
+    #|test "normal_test" {
+    #|    assert 1 + 1 == 2
+    #|}
+    #|
+    #|test "needs_root_js" {
+    #|    let _ = js.Runtime.new()
+    #|}
+    #|
+    #|test "param_test"(x: i32) {
+    #|    assert x == x
+    #|}
+  let sf = @blood.parse(src)
+  assert_eq(sf.errors.length(), 0)
+  let lowered = @lower.lower_single(sf)
+  assert_eq(lowered.errors.length(), 0)
+  assert_eq(lowered.modules.length(), 1)
+  let emitted = @moonbit.emit_module_with_ext_info(
+    lowered.modules[0],
+    Map([]),
+    Map([]),
+    lowered.modules,
+  )
+  assert_eq(emitted.emitted_tests, 1)
+  assert_eq(emitted.skipped_tests.length(), 2)
+  assert_eq(emitted.skipped_tests[0].module_name, "js.parse")
+  assert_eq(emitted.skipped_tests[0].name, "needs_root_js")
+  assert_eq(emitted.skipped_tests[0].reason, "requires_root_js")
+  assert_eq(emitted.skipped_tests[1].module_name, "js.parse")
+  assert_eq(emitted.skipped_tests[1].name, "param_test")
+  assert_eq(emitted.skipped_tests[1].reason, "parameterized(x: i32)")
+}
+
