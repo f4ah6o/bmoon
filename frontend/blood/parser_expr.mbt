@@ -7,19 +7,6 @@ fn starts_with_upper(s : String) -> Bool {
 }
 
 ///|
-fn Parser::peek_after_newlines(self : Parser) -> Token {
-  let mut idx = self.pos
-  while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
-    idx = idx + 1
-  }
-  if idx < self.tokens.length() {
-    self.tokens[idx]
-  } else {
-    self.tokens[self.tokens.length() - 1]
-  }
-}
-
-///|
 fn Parser::peek_at(self : Parser, offset : Int) -> Token {
   let idx = self.pos + offset
   if idx >= 0 && idx < self.tokens.length() {
