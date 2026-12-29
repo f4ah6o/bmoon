@@ -581,32 +581,198 @@ pub fn[K : Hash + Eq, V] map_push_entry(
 }
 
 ///|
+fn utf8_decode_cps(bs : Array[Byte]) -> Array[(Int, Int)] {
+  let out : Array[(Int, Int)] = []
+  let n = bs.length()
+  let mut i = 0
+  while i < n {
+    let b0 = bs[i].to_int()
+    if b0 < 0x80 {
+      out.push((i, b0))
+      i = i + 1
+    } else if b0 >= 0xc0 && b0 < 0xe0 && i + 1 < n {
+      let cp = ((b0 & 0x1f) << 6) | (bs[i + 1].to_int() & 0x3f)
+      out.push((i, cp))
+      i = i + 2
+    } else if b0 >= 0xe0 && b0 < 0xf0 && i + 2 < n {
+      let cp = ((b0 & 0x0f) << 12) |
+        ((bs[i + 1].to_int() & 0x3f) << 6) |
+        (bs[i + 2].to_int() & 0x3f)
+      out.push((i, cp))
+      i = i + 3
+    } else if b0 >= 0xf0 && i + 3 < n {
+      let cp = ((b0 & 0x07) << 18) |
+        ((bs[i + 1].to_int() & 0x3f) << 12) |
+        ((bs[i + 2].to_int() & 0x3f) << 6) |
+        (bs[i + 3].to_int() & 0x3f)
+      out.push((i, cp))
+      i = i + 4
+    } else {
+      out.push((i, 0xfffd))
+      i = i + 1
+    }
+  }
+  out
+}
+
+///|
+fn is_grapheme_extend(cp : Int) -> Bool {
+  (cp >= 0x0300 && cp <= 0x036f) ||
+  (cp >= 0x1ab0 && cp <= 0x1aff) ||
+  (cp >= 0x1dc0 && cp <= 0x1dff) ||
+  (cp >= 0x20d0 && cp <= 0x20ff) ||
+  (cp >= 0xfe00 && cp <= 0xfe0f) ||
+  (cp >= 0xfe20 && cp <= 0xfe2f) ||
+  (cp >= 0x1f3fb && cp <= 0x1f3ff) ||
+  (cp >= 0xe0100 && cp <= 0xe01ef) ||
+  cp == 0x200c ||
+  cp == 0x200d
+}
+
+///|
+fn is_seg_ws(cp : Int) -> Bool {
+  cp == 0x20 ||
+  cp == 0x09 ||
+  cp == 0x0a ||
+  cp == 0x0d ||
+  cp == 0x0c ||
+  cp == 0x0b ||
+  cp == 0x00a0 ||
+  (cp >= 0x2000 && cp <= 0x200a) ||
+  cp == 0x202f ||
+  cp == 0x3000
+}
+
+///|
+fn is_sentence_term(cp : Int) -> Bool {
+  cp == 0x2e ||
+  cp == 0x21 ||
+  cp == 0x3f ||
+  cp == 0x3002 ||
+  cp == 0xff01 ||
+  cp == 0xff1f
+}
+
+///|
+fn is_sentence_close(cp : Int) -> Bool {
+  cp == 0x22 ||
+  cp == 0x27 ||
+  cp == 0x29 ||
+  cp == 0x5d ||
+  cp == 0x7d ||
+  cp == 0x2019 ||
+  cp == 0x201d ||
+  cp == 0x00bb
+}
+
+///|
 pub fn[S : BloodStr] fonts_intl_word_breaks(s : S) -> Array[UInt64] {
   let bs = bytes_of_str(s.blood_to_string())
-  if bs.length() == 0 {
-    [0UL]
-  } else {
-    [0UL, bs.length().to_uint64()]
+  let n = bs.length()
+  if n == 0 {
+    return [0UL]
   }
+  let cps = utf8_decode_cps(bs)
+  let m = cps.length()
+  let out : Array[UInt64] = [0UL]
+  let mut i = 0
+  while i < m {
+    let cp = cps[i].1
+    if unorm_is_letter_or_number(cp) {
+      i = i + 1
+      while i < m {
+        let c = cps[i].1
+        if unorm_is_letter_or_number(c) || is_grapheme_extend(c) {
+          i = i + 1
+        } else if (c == 0x27 || c == 0x2019) &&
+          i + 1 < m &&
+          unorm_is_letter_or_number(cps[i + 1].1) {
+          i = i + 1
+        } else {
+          break
+        }
+      }
+    } else if is_seg_ws(cp) {
+      i = i + 1
+      while i < m && is_seg_ws(cps[i].1) {
+        i = i + 1
+      }
+    } else {
+      i = i + 1
+      while i < m && is_grapheme_extend(cps[i].1) {
+        i = i + 1
+      }
+    }
+    if i < m {
+      out.push(cps[i].0.to_uint64())
+    }
+  }
+  out.push(n.to_uint64())
+  out
 }
 
 ///|
 pub fn[S : BloodStr] fonts_sentence_breaks(s : S) -> Array[UInt64] {
-  fonts_intl_word_breaks(s)
+  let bs = bytes_of_str(s.blood_to_string())
+  let n = bs.length()
+  if n == 0 {
+    return [0UL]
+  }
+  let cps = utf8_decode_cps(bs)
+  let m = cps.length()
+  let out : Array[UInt64] = [0UL]
+  let mut i = 0
+  while i < m {
+    if is_sentence_term(cps[i].1) {
+      i = i + 1
+      while i < m && (is_sentence_term(cps[i].1) || is_sentence_close(cps[i].1)) {
+        i = i + 1
+      }
+      while i < m && is_seg_ws(cps[i].1) {
+        i = i + 1
+      }
+      if i < m {
+        out.push(cps[i].0.to_uint64())
+      }
+    } else {
+      i = i + 1
+    }
+  }
+  out.push(n.to_uint64())
+  out
 }
 
 ///|
 pub fn[S : BloodStr] fonts_grapheme_breaks(s : S) -> Array[UInt64] {
   let bs = bytes_of_str(s.blood_to_string())
+  let n = bs.length()
+  if n == 0 {
+    return [0UL]
+  }
+  let cps = utf8_decode_cps(bs)
+  let m = cps.length()
   let out : Array[UInt64] = [0UL]
-  for i = 1; i < bs.length(); i = i + 1 {
-    if (bs[i].to_int() & 0xc0) != 0x80 {
-      out.push(i.to_uint64())
+  let mut ri_odd = false
+  for i = 0; i < m; i = i + 1 {
+    let cp = cps[i].1
+    let is_ri = cp >= 0x1f1e6 && cp <= 0x1f1ff
+    if i > 0 {
+      let prev = cps[i - 1].1
+      let join = (prev == 0x0d && cp == 0x0a) ||
+        prev == 0x200d ||
+        is_grapheme_extend(cp) ||
+        (is_ri && ri_odd)
+      if !join {
+        out.push(cps[i].0.to_uint64())
+      }
+    }
+    if is_ri {
+      ri_odd = !ri_odd
+    } else {
+      ri_odd = false
     }
   }
-  if bs.length() > 0 {
-    out.push(bs.length().to_uint64())
-  }
+  out.push(n.to_uint64())
   out
 }
 

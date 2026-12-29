@@ -4037,7 +4037,7 @@ fn emit_expr(
           }
           if meth == "replace" && args.length() == 2 {
             emit_operand_expr(buf, recv, indent, ctx)
-            buf.write_string(".replace(old=")
+            buf.write_string(".replace_all(old=")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(", new=")
             emit_expr(buf, args[1].value, indent, ctx)
