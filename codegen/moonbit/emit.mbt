@@ -5,6 +5,7 @@ priv struct EmitCtx {
   struct_defs : Map[String, @ir.StructDef]
   plain_structs : Map[String, Bool]
   enum_defs : Map[String, Bool]
+  enum_variant_types : Map[String, Array[@ir.TypeRef]]
   type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
@@ -786,11 +787,17 @@ fn build_emit_ctx(
     struct_defs[s.name] = s
   }
   let enum_defs : Map[String, Bool] = Map([])
+  let enum_variant_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
     if is_unit_only_enum(e) {
       unit_enums[e.name] = true
+    }
+    for v in e.variants {
+      if v.tuple_fields.length() > 0 {
+        enum_variant_types[e.name + "::" + v.name] = v.tuple_fields
+      }
     }
   }
   let type_aliases : Map[String, @ir.TypeRef] = Map([])
@@ -902,6 +909,20 @@ fn build_emit_ctx(
         struct_defs[sk] = s
       }
     }
+    for e in em.enums {
+      let ek = prefix + e.name
+      if !enum_defs.contains(ek) {
+        enum_defs[ek] = true
+      }
+      for v in e.variants {
+        if v.tuple_fields.length() > 0 {
+          let vk = ek + "::" + v.name
+          if !enum_variant_types.contains(vk) {
+            enum_variant_types[vk] = v.tuple_fields
+          }
+        }
+      }
+    }
     for f in em.functions {
       let key = match f.receiver {
         None => prefix + f.name
@@ -935,6 +956,7 @@ fn build_emit_ctx(
     struct_defs,
     plain_structs,
     enum_defs,
+    enum_variant_types,
     type_aliases,
     renamed_consts,
     pkg_renamed_consts,

@@ -935,3 +935,8 @@ pub impl BloodRoundTiesEven for Float with blood_round_ties_even(self) {
 pub fn[T : BloodRoundTiesEven] round_ties_even(x : T) -> T {
   x.blood_round_ties_even()
 }
+
+///|
+pub fn[T] dbg(x : T) -> T {
+  x
+}

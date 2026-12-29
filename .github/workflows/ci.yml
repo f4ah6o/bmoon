@@ -96,9 +96,7 @@ jobs:
             grep '╰' /tmp/js_check.log | grep -v 'Warning' | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
             echo "=== Top Expr Type Mismatch pairs ==="
             awk '/Expr Type Mismatch/{getline; h=$0; getline; w=$0; gsub(/^[ \t]+/, "", h); gsub(/^[ \t]+/, "", w); print h "  ==>  " w}' /tmp/js_check.log | sort | uniq -c | sort -rn | head -n 25
-            echo "=== Sample String->Array[Byte] & UInt64->Int & UInt->UInt64 & Int->UInt ==="
-            grep -B 5 -A 3 -E 'has type : String$|has type : UInt64$|has type : UInt$|has type : Int$' /tmp/js_check.log | grep -B 6 -A 2 -E 'wanted   : Array\[Byte\]|wanted   : Int$|wanted   : UInt64$|wanted   : UInt$' | head -n 75
-            echo "=== Small remaining errors ==="
-            grep -B 4 -A 2 -E 'has no field changes|reinterpret_as_uint64|identifier dbg|NotFound is not found|Array\[Prop\]|type Error, which is a abstract|Constr Type Mismatch|Type UInt64 has no method is_empty' /tmp/js_check.log | head -n 75
+            echo "=== All Error blocks (first 350 lines) ==="
+            awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 350
             exit 1
           }
