@@ -131,7 +131,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
       let _ = self.advance()
       Ref(true, self.parse_type())
     }
-    Ident("own") | Ident("linear") | Ident("affine") => {
+    Ident("own") | Ident("linear") | Ident("affine") | Ident("view") => {
       let _ = self.advance()
       self.parse_type()
     }

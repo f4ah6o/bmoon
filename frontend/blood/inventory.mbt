@@ -117,7 +117,7 @@ fn walk_expr(
         _ => ()
       }
     }
-    Unary(_, inner, _) | TryPostfix(inner, _) | Perform(inner, _) =>
+    Unary(_, inner, _) | TryPostfix(inner, _) | Perform(inner, _) | FailExpr(inner, _) =>
       walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
     Cast(inner, ty, _) => {
       walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
@@ -134,6 +134,14 @@ fn walk_expr(
     Binary(_, l, r, _) | Index(l, r, _) | ArrayRepeat(l, r, _) => {
       walk_expr(l, stmt_count, expr_count, fn_count, seen, refs)
       walk_expr(r, stmt_count, expr_count, fn_count, seen, refs)
+    }
+    ListComp(elem, _, iter, guard_e, _) => {
+      walk_expr(elem, stmt_count, expr_count, fn_count, seen, refs)
+      walk_expr(iter, stmt_count, expr_count, fn_count, seen, refs)
+      match guard_e {
+        Some(g) => walk_expr(g, stmt_count, expr_count, fn_count, seen, refs)
+        None => ()
+      }
     }
     Call(callee, targs, args, _) => {
       walk_expr(callee, stmt_count, expr_count, fn_count, seen, refs)

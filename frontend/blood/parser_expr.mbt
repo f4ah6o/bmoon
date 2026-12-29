@@ -951,6 +951,118 @@ fn Parser::parse_call_args(self : Parser) -> Array[CallArg] {
 }
 
 ///|
+fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
+  if self.peek().kind != LBrace {
+    return false
+  }
+  let mut idx = self.pos + 1
+  while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
+    idx = idx + 1
+  }
+  if idx >= self.tokens.length() {
+    return false
+  }
+  // Check for `{ param (, param)* => ... }` or `{ => ... }`
+  if self.tokens[idx].kind == FatArrow {
+    return true
+  }
+  while idx < self.tokens.length() {
+    match self.tokens[idx].kind {
+      Ident(_) => {
+        idx = idx + 1
+        if idx < self.tokens.length() && self.tokens[idx].kind == Colon {
+          // Optional type annotation on closure param: skip until `,` or `=>`
+          idx = idx + 1
+          let mut depth = 0
+          while idx < self.tokens.length() {
+            match self.tokens[idx].kind {
+              LParen | LBracket | Lt => depth = depth + 1
+              RParen | RBracket | Gt =>
+                if depth > 0 {
+                  depth = depth - 1
+                }
+              Comma | FatArrow =>
+                if depth == 0 {
+                  break
+                }
+              RBrace | Newline | Semi | Eof => return false
+              _ => ()
+            }
+            idx = idx + 1
+          }
+        }
+        if idx < self.tokens.length() && self.tokens[idx].kind == Comma {
+          idx = idx + 1
+          while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
+            idx = idx + 1
+          }
+        } else if idx < self.tokens.length() &&
+          self.tokens[idx].kind == FatArrow {
+          return true
+        } else {
+          return false
+        }
+      }
+      _ => return false
+    }
+  }
+  false
+}
+
+///|
+fn Parser::parse_trailing_closure(self : Parser) -> Expr {
+  let open_tok = self.advance() // consume `{`
+  self.skip_newlines()
+  let params : Array[Param] = []
+  if self.peek().kind != FatArrow {
+    while true {
+      self.skip_newlines()
+      let p_span = self.peek().span
+      let name = match self.peek().kind {
+        Ident(n) => {
+          let _ = self.advance()
+          n
+        }
+        _ => break
+      }
+      let ty : TypeExpr? = if self.peek().kind == Colon {
+        let _ = self.advance()
+        Some(self.parse_type())
+      } else {
+        None
+      }
+      params.push({ name, is_mut: false, is_move: false, is_self: false, ty, span: p_span })
+      if self.peek().kind == Comma {
+        let _ = self.advance()
+      } else {
+        break
+      }
+    }
+  }
+  if self.peek().kind == FatArrow {
+    let _ = self.advance()
+  }
+  let stmts : Array[Stmt] = []
+  while true {
+    self.skip_newlines_and_semis()
+    if self.peek().kind == RBrace {
+      let _ = self.advance()
+      break
+    }
+    if self.peek().kind == Eof {
+      self.push_error("unclosed trailing closure '{'", open_tok.span)
+      break
+    }
+    let before = self.pos
+    stmts.push(self.parse_stmt())
+    if self.pos == before {
+      let _ = self.advance()
+    }
+  }
+  Closure(params, None, BlockExpr({ stmts, span: open_tok.span }), open_tok.span)
+}
+
+///|
 fn Parser::parse_postfix_tail(
   self : Parser,
   initial : Expr,
@@ -1018,7 +1130,16 @@ fn Parser::parse_postfix_tail(
         expr = TryPostfix(expr, q_tok.span)
       }
       LBrace =>
-        if allow_struct_lit && self.looks_like_struct_lit_body() {
+        if self.looks_like_trailing_closure() {
+          let cl_span = self.peek().span
+          let cl = self.parse_trailing_closure()
+          expr = Call(
+            expr,
+            [],
+            [{ is_mut: false, is_move: false, label: None, value: cl, span: cl_span }],
+            cl_span,
+          )
+        } else if allow_struct_lit && self.looks_like_struct_lit_body() {
           match expr_to_path(expr) {
             Some((path, shorthand)) =>
               if shorthand ||
@@ -1131,6 +1252,29 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
       }
       let first = self.parse_expr(true)
       self.skip_newlines()
+      if self.peek().kind == Ident("for") {
+        let _ = self.advance()
+        let pat = self.parse_pattern()
+        if self.peek().kind == Ident("in") {
+          let _ = self.advance()
+        } else {
+          self.push_error("expected 'in' in list comprehension", self.peek().span)
+        }
+        let iter = self.parse_expr(true)
+        let guard_e : Expr? = if self.peek().kind == Ident("if") {
+          let _ = self.advance()
+          Some(self.parse_expr(true))
+        } else {
+          None
+        }
+        self.skip_newlines()
+        if self.peek().kind == RBracket {
+          let _ = self.advance()
+        } else {
+          self.push_error("expected ']' in list comprehension", open_tok.span)
+        }
+        return ListComp(first, pat, iter, guard_e, open_tok.span)
+      }
       if self.peek().kind == Semi {
         let _ = self.advance()
         self.skip_newlines()
@@ -1194,6 +1338,11 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
         Some(self.parse_expr(allow_struct_lit))
       }
       ReturnExpr(val, tok.span)
+    }
+    Ident("fail") => {
+      let _ = self.advance()
+      let val = self.parse_expr(allow_struct_lit)
+      FailExpr(val, tok.span)
     }
     Ident("break") => {
       let _ = self.advance()

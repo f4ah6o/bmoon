@@ -142,6 +142,7 @@ pub(all) enum Expr {
   Tuple(Array[Expr], Span)
   ArrayLit(Array[Expr], Span)
   ArrayRepeat(Expr, Expr, Span)
+  ListComp(Expr, Pattern, Expr, Expr?, Span)
   StructLit(Array[String], Bool, Array[StructFieldInit], Expr?, Span)
   BlockExpr(Block)
   If(Expr, Block, Expr?, Span)
@@ -154,6 +155,7 @@ pub(all) enum Expr {
   Resume(Expr?, Span)
   Closure(Array[Param], TypeExpr?, Expr, Span)
   ReturnExpr(Expr?, Span)
+  FailExpr(Expr, Span)
   BreakExpr(String?, Expr?, Span)
   ContinueExpr(String?, Span)
   WhileExpr(String?, Expr, Block, Span)
@@ -295,6 +297,7 @@ pub(all) struct ServiceDecl {
 #derive(Eq, Debug)
 pub(all) struct TestDecl {
   name : String
+  params : Array[Param]
   body : Block
 }
 

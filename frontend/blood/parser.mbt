@@ -857,6 +857,11 @@ fn Parser::parse_item_with_attrs(
         }
         _ => "<test>"
       }
+      let params = if self.peek().kind == LParen {
+        self.parse_param_list()
+      } else {
+        []
+      }
       while true {
         let saved = self.pos
         self.skip_newlines()
@@ -872,7 +877,7 @@ fn Parser::parse_item_with_attrs(
         }
       }
       let body = self.parse_block()
-      Some({ attrs, vis, kind: TestItem({ name, body }), span: start_span })
+      Some({ attrs, vis, kind: TestItem({ name, params, body }), span: start_span })
     }
     Ident("use") | Ident("import") => {
       let _ = self.advance()
