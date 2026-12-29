@@ -165,6 +165,7 @@ test "engine enforces instruction budget and heap limit" {
       instruction_budget: 20UL,
     },
   )
+  let calls_before_eval = clock_calls.val
   let budget_timed_out = try {
     ignore(
       ctx_budget.eval_and_drain(
@@ -177,7 +178,7 @@ test "engine enforces instruction budget and heap limit" {
     EngineError(err) => err.kind == TimeoutError
   }
   assert_true(budget_timed_out)
-  assert_eq(clock_calls.val, 0)
+  assert_eq(clock_calls.val, calls_before_eval)
   // Verify the previous clock provider was restored
   let ctx_wall = Context::new(
     config={
@@ -185,8 +186,9 @@ test "engine enforces instruction budget and heap limit" {
       timeout_ms: 100UL,
     },
   )
+  let calls_before_wall = clock_calls.val
   assert_eq(ctx_wall.eval("1 + 2"), Number(3.0))
-  assert_true(clock_calls.val > 0)
+  assert_true(clock_calls.val > calls_before_wall)
   set_clock_provider(None)
   ctx_budget.dispose()
   ctx_wall.dispose()
