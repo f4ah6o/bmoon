@@ -1069,7 +1069,7 @@ pub fn emit_module_with_imports_and_consts(
   for e in m.enums {
     buf.write_string("\n///|\n")
     if is_unit_only_enum(e) {
-      buf.write_string("#derive(Eq)\n")
+      buf.write_string("#derive(Eq, Show)\n")
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")

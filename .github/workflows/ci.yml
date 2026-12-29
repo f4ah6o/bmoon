@@ -94,13 +94,17 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Debug: Unit.tree & Block? & Link ==="
-            grep -nE 'mut tree :|pub\(all\) struct Link' generated/js/module.mbt | head -n 10
-            echo "=== Sample: 4015 not a struct ==="
-            grep -B 2 -E 'not a struct' /tmp/js_check.log | grep -E '[0-9]+ │' | sed 's/^[ 0-9]*│ //' | sort | uniq -c | sort -rn | head -n 25
-            echo "=== Sample: 4018/4091/4021/4015 ==="
-            grep -A 5 -E 'Error: \[(4018|4091|4021|4015|4028)\]' /tmp/js_check.log | head -n 65
-            echo "=== Sample: 4014 type mismatches ==="
-            grep -A 8 'Error: \[4014\]' /tmp/js_check.log | head -n 65
+            echo "=== Context: lines 3205-3228, 4870-4892, 5165-5182 ==="
+            sed -n '3205,3225p' generated/js/module.mbt
+            echo "---"
+            sed -n '4870,4892p' generated/js/module.mbt
+            echo "---"
+            sed -n '5165,5182p' generated/js/module.mbt
+            echo "=== Context: Block? (first occurrence) ==="
+            grep -n 'b.skip = NONE' generated/js/module.mbt | head -n 3
+            echo "=== Sample: raise without error sig (4080/4122/4044) ==="
+            grep -A 5 -E 'Error: \[(4080|4122|4044)\]' /tmp/js_check.log | head -n 45
+            echo "=== Sample: 4015/4018/4091/4028 ==="
+            grep -A 5 -E 'Error: \[(4015|4018|4091|4028)\]' /tmp/js_check.log | head -n 55
             exit 1
           }

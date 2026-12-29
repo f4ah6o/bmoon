@@ -323,6 +323,7 @@ fn needs_value_copy(e : @ir.Expr, ctx : EmitCtx) -> Bool {
   match e {
     StructLit(_, _, _)
     | Call(_, _, _)
+    | Propagate(_)
     | Unary("&mut", _)
     | Unary("mut", _)
     | Unary("&", _) => false
@@ -1926,6 +1927,16 @@ fn emit_block_stmts_impl(
         }
         emit_stmt(buf, stmt, indent, blk_ctx)
       }
+      Let(
+        PatVariant(_, "Err", [PatIdent(vname, _)], _, _),
+        _,
+        _,
+        Some(_),
+        Some(_),
+      ) => {
+        blk_vars[vname] = @ir.Named("__bmoon_catch_err__", [])
+        emit_stmt(buf, stmt, indent, blk_ctx)
+      }
       ExprStmt(e) =>
         if idx < n - 1 || is_unit {
           emit_indent(buf, indent)
@@ -3298,6 +3309,45 @@ fn emit_expr(
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", ")
             emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "saturating_add" && args.length() == 1 {
+            buf.write_string("@runtime.saturating_add(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "swap_remove" && args.length() == 1 {
+            buf.write_string("@runtime.array_swap_remove(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "lines" && args.length() == 0 {
+            buf.write_string("@runtime.str_lines(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "is_empty_linear" && args.length() == 0 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".is_empty()")
+            return
+          }
+          if meth == "to_u64_wrapping" && args.length() == 0 {
+            buf.write_string("@runtime.bigint_to_u64_wrapping(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "to_i64_wrapping" && args.length() == 0 {
+            buf.write_string("@runtime.bigint_to_i64_wrapping(")
+            emit_expr(buf, recv, indent, ctx)
             buf.write_char(')')
             return
           }

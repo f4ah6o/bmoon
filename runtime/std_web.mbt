@@ -64,6 +64,12 @@ pub(all) struct WebBindings {
 }
 
 ///|
+pub(all) struct WebIo {
+  mut waker : Int?
+  mut seed : Array[Byte]
+}
+
+///|
 pub(all) struct WebHost[P] {
   mut id : Int
   mut html_api : WebHtmlApi[P]
@@ -77,7 +83,7 @@ pub(all) struct WebHost[P] {
   mut bindings : WebBindings
   mut slots : Array[UInt]
   mut dom : Array[UInt]
-  mut io : Array[UInt]
+  mut io : WebIo
 }
 
 ///|
@@ -97,7 +103,7 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     bindings: { realm: 0U },
     slots: [],
     dom: [],
-    io: [],
+    io: { waker: None, seed: [] },
   }
 }
 

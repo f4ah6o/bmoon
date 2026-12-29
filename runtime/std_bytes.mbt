@@ -526,6 +526,92 @@ pub fn[T : BloodSaturatingSub] saturating_sub(a : T, b : T) -> T {
 }
 
 ///|
+pub trait BloodSaturatingAdd {
+  blood_saturating_add(Self, Self) -> Self
+}
+
+///|
+pub impl BloodSaturatingAdd for UInt64 with blood_saturating_add(self, other) {
+  let max = 0xffff_ffff_ffff_ffffUL
+  if other > max - self {
+    max
+  } else {
+    self + other
+  }
+}
+
+///|
+pub impl BloodSaturatingAdd for UInt with blood_saturating_add(self, other) {
+  let max = 0xffff_ffffU
+  if other > max - self {
+    max
+  } else {
+    self + other
+  }
+}
+
+///|
+pub impl BloodSaturatingAdd for Int with blood_saturating_add(self, other) {
+  let s = self.to_int64() + other.to_int64()
+  if s > 2147483647L {
+    2147483647
+  } else if s < -2147483648L {
+    -2147483648
+  } else {
+    s.to_int()
+  }
+}
+
+///|
+pub fn[T : BloodSaturatingAdd] saturating_add(a : T, b : T) -> T {
+  a.blood_saturating_add(b)
+}
+
+///|
+pub fn[T, I : BloodNum] array_swap_remove(arr : Array[T], idx : I) -> T {
+  let i = idx.blood_to_i32()
+  let last = arr.length() - 1
+  let removed = arr[i]
+  if i != last {
+    arr[i] = arr[last]
+  }
+  ignore(arr.pop())
+  removed
+}
+
+///|
+pub fn str_lines(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let buf = StringBuilder()
+  let chars = s.to_array()
+  let n = chars.length()
+  let mut i = 0
+  while i < n {
+    if chars[i] == '\n' {
+      out.push(buf.to_string())
+      buf.reset()
+      i = i + 1
+    } else if chars[i] == '\r' {
+      out.push(buf.to_string())
+      buf.reset()
+      if i + 1 < n && chars[i + 1] == '\n' {
+        i = i + 2
+      } else {
+        i = i + 1
+      }
+    } else {
+      buf.write_char(chars[i])
+      i = i + 1
+    }
+  }
+  let tail = buf.to_string()
+  if tail.length() > 0 || out.length() == 0 {
+    out.push(tail)
+  }
+  out
+}
+
+///|
 pub trait BloodClone {
   blood_clone(Self) -> Self
 }
