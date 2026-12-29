@@ -87,7 +87,4 @@ jobs:
           echo "=== PROBE js_regexp ==="
           OUT=$(moon check generated/js_regexp 2>&1 || true)
           echo "$OUT" | tail -n 5
-          echo "--- SIMD lines ---"
-          grep -n "simd" generated/js_regexp/module.mbt | head -n 80 || true
-          echo "--- NON-SIMD errors ---"
-          echo "$OUT" | grep -A 6 "^Error:" | grep -v "simd" | head -n 160 || true
+          echo "$OUT" | grep -A 6 "^Error:" | head -n 220 || true

@@ -9,6 +9,8 @@ test "pipeline smoke test" {
     enums: [],
     errors: [],
     services: [],
+    traits: [],
+    impls: [],
     consts: [],
     type_aliases: [],
     functions: [
@@ -17,6 +19,7 @@ test "pipeline smoke test" {
         receiver: None,
         is_pub: true,
         type_params: [],
+        type_param_bounds: [],
         params: [],
         ret_type: @ir.I32,
         effects: [],
