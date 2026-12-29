@@ -14,6 +14,7 @@ priv struct EmitCtx {
   fn_param_types : Map[String, Array[@ir.TypeRef]]
   fn_param_defaults : Map[String, Array[@ir.Expr?]]
   fn_ret_types : Map[String, @ir.TypeRef]
+  fn_has_errors : Map[String, Bool]
   var_types : Map[String, @ir.TypeRef]
   type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
@@ -829,6 +830,7 @@ fn build_emit_ctx(
   let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let fn_param_defaults : Map[String, Array[@ir.Expr?]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
+  let fn_has_errors : Map[String, Bool] = Map([])
   for f in m.functions {
     let key = match f.receiver {
       None => f.name
@@ -851,6 +853,7 @@ fn build_emit_ctx(
     if f.ret_type != @ir.Infer {
       fn_ret_types[key] = f.ret_type
     }
+    fn_has_errors[key] = f.errors.length() > 0
   }
   let var_types : Map[String, @ir.TypeRef] = Map([])
   for c in m.consts {
@@ -893,6 +896,7 @@ fn build_emit_ctx(
     fn_param_types,
     fn_param_defaults,
     fn_ret_types,
+    fn_has_errors,
     var_types,
     type_params: Map([]),
     pkg_imports,
@@ -1226,7 +1230,9 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
-    if eq_structs.contains(s.name) {
+    if ctx.plain_structs.contains(s.name) {
+      buf.write_string("#derive(Eq, Hash)\n")
+    } else if eq_structs.contains(s.name) {
       buf.write_string("#derive(Eq)\n")
     }
     buf.write_string("pub(all) ")
@@ -1357,7 +1363,7 @@ pub fn emit_module_with_imports_and_consts(
   for e in m.enums {
     buf.write_string("\n///|\n")
     if is_unit_only_enum(e) {
-      buf.write_string("#derive(Eq, Show)\n")
+      buf.write_string("#derive(Eq, Show, Hash)\n")
     } else if is_show_derivable_enum(
       e,
       unit_enums,
@@ -1365,7 +1371,7 @@ pub fn emit_module_with_imports_and_consts(
       ctx.type_aliases,
       pkg_imports,
     ) {
-      buf.write_string("#derive(Eq, Show)\n")
+      buf.write_string("#derive(Eq, Show, Hash)\n")
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")

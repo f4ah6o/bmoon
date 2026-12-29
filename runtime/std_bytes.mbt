@@ -783,6 +783,11 @@ pub impl BloodClone for String with blood_clone(self) {
 }
 
 ///|
+pub impl BloodClone for StringView with blood_clone(self) {
+  self
+}
+
+///|
 pub impl BloodClone for BigInt with blood_clone(self) {
   self
 }

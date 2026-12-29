@@ -68,5 +68,5 @@ test "end-to-end Blood to Pure MoonBit transpilation" {
   assert_true(out.contains("let _defer_res = try {"))
   assert_true(out.contains("raise Throw::Throw(msg={ let _sb = StringBuilder();"))
   assert_true(out.contains("_sb.write_string(\"bad=\")"))
-  assert_true(out.contains("_sb.write_string((delta.val).to_string())"))
+  assert_true(out.contains("_sb.write_string(Show::to_string(delta.val))"))
 }
