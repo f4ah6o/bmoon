@@ -226,9 +226,9 @@ jobs:
 
           echo "--- moon test --target ${TARGET} --release (all generated packages) ---"
           # Node.js 24 defaults V8 --stack-size to 984 KB (vs 8192 KB Linux native ulimit -s).
-          # Provide a 4096 KB V8 stack wrapper for js/wasm test execution so Blood's own
+          # Provide a 4096 KB V8 stack wrapper for js test execution so Blood's own
           # recursion/nesting guards trigger before V8's host stack limit.
-          if [ "${TARGET}" = "js" ] || [ "${TARGET}" = "wasm" ]; then
+          if [ "${TARGET}" = "js" ]; then
             REAL_NODE="$(command -v node)"
             mkdir -p /tmp/bmoon-node-bin
             printf '#!/usr/bin/env bash\nexec "%s" --stack-size=4096 "$@"\n' "${REAL_NODE}" > /tmp/bmoon-node-bin/node
