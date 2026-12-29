@@ -635,15 +635,18 @@ jobs:
           (cd packages/bmoon_js && moon build diff_runner --target js --release > /dev/null 2>&1)
           (cd packages/bmoon_js && moon build diff_runner --target wasm-gc --release > /dev/null 2>&1)
           (cd packages/bmoon_js && moon build diff_runner --target wasm --release > /dev/null 2>&1)
-          JS_BUNDLE=$(find packages/bmoon_js/_build/js/release/build/diff_runner -maxdepth 2 -type f -name '*.js' | head -n 1 || true)
-          WASMGC_BUNDLE=$(find packages/bmoon_js/_build/wasm-gc/release/build/diff_runner -maxdepth 2 -type f -name '*.wasm' | head -n 1 || true)
-          WASM_BUNDLE=$(find packages/bmoon_js/_build/wasm/release/build/diff_runner -maxdepth 2 -type f -name '*.wasm' | head -n 1 || true)
+          JS_BUNDLE=$(find packages/bmoon_js/_build/js/release -type f -name '*diff_runner*.js' | head -n 1 || true)
+          WASMGC_BUNDLE=$(find packages/bmoon_js/_build/wasm-gc/release -type f -name '*diff_runner*.wasm' | head -n 1 || true)
+          WASM_BUNDLE=$(find packages/bmoon_js/_build/wasm/release -type f -name '*diff_runner*.wasm' | head -n 1 || true)
           JS_BYTES=$(test -n "${JS_BUNDLE}" && stat -c%s "${JS_BUNDLE}" || echo 0)
           WASMGC_BYTES=$(test -n "${WASMGC_BUNDLE}" && stat -c%s "${WASMGC_BUNDLE}" || echo 0)
           WASM_BYTES=$(test -n "${WASM_BUNDLE}" && stat -c%s "${WASM_BUNDLE}" || echo 0)
-
+          echo "TARGET_PATHS js=${JS_BUNDLE} wasm_gc=${WASMGC_BUNDLE} wasm=${WASM_BUNDLE}"
           echo "SIZE_DELTA gen_test_bytes=${TEST_GEN_BYTES} gen_prod_bytes=${PROD_GEN_BYTES} cli_test_bytes=${TEST_CLI_BYTES} cli_prod_bytes=${PROD_CLI_BYTES} cli_prod_stripped_bytes=${PROD_CLI_STRIPPED_BYTES}"
           echo "TARGET_SIZES js_bytes=${JS_BYTES} wasm_gc_bytes=${WASMGC_BYTES} wasm_bytes=${WASM_BYTES}"
+          test "${JS_BYTES}" -gt 0
+          test "${WASMGC_BYTES}" -gt 0
+          test "${WASM_BYTES}" -gt 0
 
       - name: Build and run release benchmarks (bmoon native vs pinned Node.js / QuickJS)
         run: |
