@@ -385,7 +385,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         @ir.Option(t) => t
         other => other
       }
-    BlockExpr(blk) =>
+    BlockExpr(blk) | TryCatch(blk, _) =>
       if blk.stmts.length() > 0 {
         match blk.stmts[blk.stmts.length() - 1] {
           ExprStmt(last) => infer_expr_type(last, ctx)
@@ -1148,7 +1148,7 @@ fn emit_block_stmts(
   for idx = 0; idx < n; idx = idx + 1 {
     let stmt = blk.stmts[idx]
     match stmt {
-      Let(PatIdent(name, _), is_mut, ty, init_opt, else_opt) => {
+      Let(PatIdent(name, _), _is_mut, ty, init_opt, else_opt) => {
         let mut inferred_ty = if ty != @ir.Infer {
           ty
         } else {

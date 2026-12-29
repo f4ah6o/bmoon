@@ -67,7 +67,7 @@ jobs:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
           BMOON_CORPUS_STRICT: "1"
           BMOON_OUT_DIR: generated
-          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.ast,js.sym,js.big,js.date
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date
         run: |
           set -euo pipefail
           moon run tools/corpus_check --target js
@@ -80,11 +80,7 @@ jobs:
           moon test generated/js_json --target js
           moon check generated/js_num
           moon test generated/js_num --target js
-          echo "=== js.ast ==="
-          moon check generated/js_ast || true
-          echo "=== js.sym ==="
-          moon check generated/js_sym || true
-          echo "=== js.big ==="
-          moon check generated/js_big || true
-          echo "=== js.date ==="
-          moon check generated/js_date || true
+          moon check generated/js_big
+          moon test generated/js_big --target js
+          moon check generated/js_date
+          moon test generated/js_date --target js
