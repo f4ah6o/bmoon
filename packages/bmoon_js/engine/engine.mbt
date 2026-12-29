@@ -19,12 +19,13 @@ pub fn set_clock_provider(provider : (() -> UInt64)?) -> Unit {
 }
 
 ///|
+#derive(Eq, Debug)
 pub(all) struct EngineConfig {
   heap_limit_bytes : UInt64
   instruction_budget : UInt64
   timeout_ms : UInt64
   enable_console : Bool
-} derive(Eq, Debug)
+}
 
 ///|
 pub fn EngineConfig::default() -> EngineConfig {
@@ -37,6 +38,7 @@ pub fn EngineConfig::default() -> EngineConfig {
 }
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum JsErrorKind {
   SyntaxError
   ReferenceError
@@ -49,9 +51,10 @@ pub(all) enum JsErrorKind {
   HeapLimitError
   DisposedError
   RuntimeError
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) struct JsError {
   kind : JsErrorKind
   name : String
@@ -60,31 +63,35 @@ pub(all) struct JsError {
   line : Int
   column : Int
   stack : String
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub suberror EngineError {
   EngineError(JsError)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum JsHandleKind {
   Object
   Array
   Function
   Symbol
   Exception
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) struct JsHandle {
   context_id : Int
   id : Int
   generation : Int
   kind : JsHandleKind
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum JsValue {
   Undefined
   Null
@@ -97,21 +104,23 @@ pub(all) enum JsValue {
   Function(JsHandle)
   Symbol(JsHandle)
   Exception(JsHandle)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum ConsoleLevel {
   Log
   Info
   Warn
   Error
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 pub(all) struct ConsoleEntry {
   level : ConsoleLevel
   message : String
-} derive(Eq, Debug)
+}
 
 ///|
 pub struct Engine {
@@ -129,7 +138,7 @@ pub fn Engine::create_context(self : Engine) -> Context {
 }
 
 ///|
-let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map::new()
+let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map([])
 
 ///|
 let next_context_id : Ref[Int] = { val: 1 }
@@ -731,9 +740,9 @@ pub fn Context::eval(
     end_limits(guard_state)
     v
   } catch {
-    err => {
+    EngineError(e) => {
       end_limits(guard_state)
-      raise err
+      raise EngineError(e)
     }
   }
 }
@@ -746,9 +755,9 @@ pub fn Context::drain_microtasks(self : Context) -> Unit raise EngineError {
     self.drain_microtasks_armed()
     end_limits(guard_state)
   } catch {
-    err => {
+    EngineError(e) => {
       end_limits(guard_state)
-      raise err
+      raise EngineError(e)
     }
   }
 }
@@ -767,9 +776,9 @@ pub fn Context::eval_and_drain(
     end_limits(guard_state)
     v
   } catch {
-    err => {
+    EngineError(e) => {
       end_limits(guard_state)
-      raise err
+      raise EngineError(e)
     }
   }
 }
@@ -853,9 +862,9 @@ pub fn Context::call_global(
         self.release_handle(f)
         res
       } catch {
-        err => {
+        EngineError(e) => {
           self.release_handle(f)
-          raise err
+          raise EngineError(e)
         }
       }
     other => {
