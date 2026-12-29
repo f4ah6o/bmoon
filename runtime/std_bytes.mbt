@@ -415,10 +415,10 @@ pub fn[T : Sliceable] slice_from(x : T, start : Int) -> T {
 }
 
 ///|
-pub fn str_chars(s : String) -> Array[Int] {
-  let out : Array[Int] = []
+pub fn str_chars(s : String) -> Array[UInt] {
+  let out : Array[UInt] = []
   for ch in s {
-    out.push(ch.to_int())
+    out.push(ch.to_int().reinterpret_as_uint())
   }
   out
 }
@@ -660,12 +660,43 @@ pub fn[S : BloodStr, T : BloodNum] str_find_from(
 }
 
 ///|
-pub fn str_split(s : String, sep : String) -> Array[String] {
+pub fn[S : BloodStr] str_split(s : S, sep : String) -> Array[String] {
   let out : Array[String] = []
-  for part in s.split(sep) {
+  for part in s.blood_to_string().split(sep) {
     out.push(part.to_owned())
   }
   out
+}
+
+///|
+pub fn[S : BloodStr] str_trim(s : S) -> String {
+  s.blood_to_string().trim().to_string()
+}
+
+///|
+pub fn[S : BloodStr] str_trim_start(s : S) -> String {
+  s.blood_to_string().trim_start().to_string()
+}
+
+///|
+pub fn[S : BloodStr] str_trim_end(s : S) -> String {
+  s.blood_to_string().trim_end().to_string()
+}
+
+///|
+pub fn[S : BloodStr] str_strip_prefix(s : S, pat : String) -> String? {
+  match s.blood_to_string().strip_prefix(pat) {
+    Some(v) => Some(v.to_string())
+    None => None
+  }
+}
+
+///|
+pub fn[S : BloodStr] str_strip_suffix(s : S, pat : String) -> String? {
+  match s.blood_to_string().strip_suffix(pat) {
+    Some(v) => Some(v.to_string())
+    None => None
+  }
 }
 
 ///|
@@ -942,7 +973,7 @@ pub fn bytes_eq(a : Array[Byte], b : Bytes) -> Bool {
 
 ///|
 pub(all) struct Utf8Decoded {
-  c : Int
+  c : UInt
   len : UInt64
 }
 
@@ -1021,7 +1052,7 @@ pub fn bytes_decode_utf8_at(
     ((b[idx + 2].to_int() & 0x3f) << 6) |
     (b[idx + 3].to_int() & 0x3f)
   }
-  { c: cp, len: step }
+  { c: cp.reinterpret_as_uint(), len: step }
 }
 
 ///|
@@ -1129,7 +1160,7 @@ pub fn[T : BloodNum] text_decode_char(s : String, i : T) -> Utf8Decoded {
   try {
     bytes_decode_utf8_at(bs, i.blood_to_u64())
   } catch {
-    _ => { c: 0xFFFD, len: 1UL }
+    _ => { c: 0xFFFDU, len: 1UL }
   }
 }
 

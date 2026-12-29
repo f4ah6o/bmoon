@@ -475,6 +475,9 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         }
         None => ()
       }
+      if fname == "programs" && ctx.pkg_imports.contains("js.parse") {
+        return @ir.Array(@ir.Named("js.parse.Program", []))
+      }
       match infer_expr_type(recv, ctx) {
         Named("U64Wide", _) =>
           if fname == "hi" || fname == "lo" {
@@ -648,9 +651,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "leading_zeros"
             | "trailing_zeros"
             | "count_ones"
+            | "popcount"
             | "to_u64"
             | "to_u64_wrapping"
             | "bit_len" => @ir.U64
+            "split" | "lines" => @ir.Array(@ir.Str)
+            "chars" => @ir.Array(@ir.U32)
+            "trim" | "trim_start" | "trim_end" => @ir.Str
+            "strip_prefix" | "strip_suffix" => @ir.Option(@ir.Str)
             "to_bits" =>
               if infer_expr_type(recv, ctx) == @ir.F32 {
                 @ir.U32
@@ -2000,19 +2008,17 @@ fn emit_block_stmts_impl(
           None => emit_stmt(buf, stmt, indent, blk_ctx)
         }
       }
-      Let(PatTuple(ps), is_mut, _ty, Some(init), None) => {
-        let mut any_mut = is_mut
+      Let(PatTuple(ps), _is_mut, _ty, Some(init), None) => {
+        let mut any_mut = false
         let mut_flags : Array[Bool] = []
         for p in ps {
           let m = match p {
             PatIdent(vname, _) => {
-              let mut fm = is_mut
-              if !fm {
-                for j = idx + 1; j < n; j = j + 1 {
-                  if stmt_directly_mutates_var(blk.stmts[j], vname, blk_ctx) {
-                    fm = true
-                    break
-                  }
+              let mut fm = false
+              for j = idx + 1; j < n; j = j + 1 {
+                if stmt_directly_mutates_var(blk.stmts[j], vname, blk_ctx) {
+                  fm = true
+                  break
                 }
               }
               if fm {
@@ -3708,6 +3714,52 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
+          if meth == "trim" && args.length() == 0 {
+            buf.write_string("@runtime.str_trim(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "trim_start" && args.length() == 0 {
+            buf.write_string("@runtime.str_trim_start(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "trim_end" && args.length() == 0 {
+            buf.write_string("@runtime.str_trim_end(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "strip_prefix" && args.length() == 1 {
+            buf.write_string("@runtime.str_strip_prefix(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "strip_suffix" && args.length() == 1 {
+            buf.write_string("@runtime.str_strip_suffix(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "get" && args.length() == 1 {
+            match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+              @ir.Array(_) | @ir.FixedArray(_, _) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".get(@runtime.to_i32(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string("))")
+                return
+              }
+              _ => ()
+            }
+          }
           if meth == "replace" && args.length() == 2 {
             emit_operand_expr(buf, recv, indent, ctx)
             buf.write_string(".replace(old=")
@@ -4763,7 +4815,6 @@ fn emit_expr(
         escape_type_name(rewrite_pkg_qualified(name, ctx.pkg_imports, Map([])))
       }
       let is_ext_pkg_struct = spread is None &&
-        !ctx.struct_defs.contains(local_struct_name) &&
         struct_qname.has_prefix("@") &&
         !struct_qname.has_prefix("@runtime.")
       if is_ext_pkg_struct && fields.length() == 0 {
@@ -4839,7 +4890,7 @@ fn emit_expr(
                 emitted_count = emitted_count + 1
               }
             }
-          } else {
+          } else if !is_ext_pkg_struct {
             match ctx.struct_defs.get(local_struct_name) {
               Some(sd) =>
                 for fd in sd.fields {
