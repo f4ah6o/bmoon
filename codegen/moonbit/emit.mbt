@@ -11,6 +11,7 @@ priv struct EmitCtx {
   fn_param_types : Map[String, Array[@ir.TypeRef]]
   fn_ret_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
+  type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
   cur_fn_has_errors : Bool
@@ -260,28 +261,90 @@ fn emit_type_params(buf : StringBuilder, tps : Array[String]) -> Unit {
 }
 
 ///|
+fn emit_fn_type_params(
+  buf : StringBuilder,
+  tps : Array[String],
+  bounds : Array[(String, Array[String])],
+) -> Unit {
+  if tps.length() == 0 {
+    return
+  }
+  buf.write_char('[')
+  for i = 0; i < tps.length(); i = i + 1 {
+    if i > 0 {
+      buf.write_string(", ")
+    }
+    let tp = tps[i]
+    buf.write_string(tp)
+    for bpair in bounds {
+      if bpair.0 == tp && bpair.1.length() > 0 {
+        buf.write_string(" : ")
+        for j = 0; j < bpair.1.length(); j = j + 1 {
+          if j > 0 {
+            buf.write_string(" + ")
+          }
+          buf.write_string(escape_type_name(bpair.1[j]))
+        }
+        break
+      }
+    }
+  }
+  buf.write_char(']')
+}
+
+///|
+fn emit_trait_method_sig(
+  buf : StringBuilder,
+  f : @ir.Func,
+  pkg_imports : Map[String, String],
+) -> Unit {
+  buf.write_string(escape_ident(f.name))
+  buf.write_char('(')
+  for idx = 0; idx < f.params.length(); idx = idx + 1 {
+    if idx > 0 {
+      buf.write_string(", ")
+    }
+    let p = f.params[idx]
+    if p.pass_by_ref {
+      buf.write_string("Ref[" + emit_type_with_imports(p.ty, pkg_imports) + "]")
+    } else if p.name == "self" && p.ty == @ir.Infer {
+      buf.write_string("Self")
+    } else {
+      buf.write_string(emit_type_with_imports(p.ty, pkg_imports))
+    }
+  }
+  buf.write_string(") -> ")
+  buf.write_string(emit_type_with_imports(f.ret_type, pkg_imports))
+  if f.errors.length() > 0 {
+    buf.write_string(" raise")
+  }
+}
+
+///|
 fn emit_func_sig(
   buf : StringBuilder,
   f : @ir.Func,
   is_trait_method : Bool,
   pkg_imports : Map[String, String],
 ) -> Unit {
-  if !is_trait_method {
-    if f.is_pub {
-      buf.write_string("pub ")
-    }
-    buf.write_string("fn ")
+  if is_trait_method {
+    emit_trait_method_sig(buf, f, pkg_imports)
+    return
   }
+  if f.is_pub {
+    buf.write_string("pub ")
+  }
+  buf.write_string("fn")
+  emit_fn_type_params(buf, f.type_params, f.type_param_bounds)
+  buf.write_char(' ')
   match f.receiver {
-    Some(recv) =>
-      if !is_trait_method {
-        buf.write_string(recv)
-        buf.write_string("::")
-      }
+    Some(recv) => {
+      buf.write_string(recv)
+      buf.write_string("::")
+    }
     None => ()
   }
   buf.write_string(escape_ident(f.name))
-  emit_type_params(buf, f.type_params)
   buf.write_char('(')
   for idx = 0; idx < f.params.length(); idx = idx + 1 {
     if idx > 0 {
@@ -395,6 +458,7 @@ fn build_emit_ctx(
     fn_param_types,
     fn_ret_types,
     var_types,
+    type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
@@ -710,6 +774,72 @@ pub fn emit_module_with_imports_and_consts(
     }
     buf.write_string("}\n")
   }
+  // Traits -> trait
+  for tr in m.traits {
+    buf.write_string("\n///|\n")
+    if tr.is_pub {
+      buf.write_string("pub(open) ")
+    }
+    buf.write_string("trait ")
+    buf.write_string(escape_type_name(tr.name))
+    buf.write_string(" {\n")
+    for meth in tr.methods {
+      buf.write_string("  ")
+      emit_trait_method_sig(buf, meth, pkg_imports)
+      buf.write_char('\n')
+    }
+    buf.write_string("}\n")
+  }
+  // Trait Impls -> impl Trait for Target with method
+  for imp in m.impls {
+    let target_s = emit_type_with_imports(imp.target_ty, pkg_imports)
+    let tr_name = escape_type_name(imp.trait_name)
+    for meth in imp.methods {
+      buf.write_string("\n///|\n")
+      buf.write_string("impl ")
+      buf.write_string(tr_name)
+      buf.write_string(" for ")
+      buf.write_string(target_s)
+      buf.write_string(" with ")
+      buf.write_string(escape_ident(meth.name))
+      buf.write_char('(')
+      for idx = 0; idx < meth.params.length(); idx = idx + 1 {
+        if idx > 0 {
+          buf.write_string(", ")
+        }
+        buf.write_string(escape_ident(meth.params[idx].name))
+      }
+      buf.write_string(") {\n")
+      let fn_refs : Map[String, Bool] = Map([])
+      let fn_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
+      for p in meth.params {
+        if p.pass_by_ref {
+          fn_refs[p.name] = true
+        }
+        if p.ty != @ir.Infer {
+          fn_vars[p.name] = p.ty
+        }
+      }
+      let cur_fn_returns_option = match meth.ret_type {
+        @ir.Option(_) => true
+        _ => false
+      }
+      let cur_fn_has_errors = meth.errors.length() > 0
+      let fn_ctx : EmitCtx = {
+        ..ctx,
+        ref_params: fn_refs,
+        var_types: fn_vars,
+        cur_fn_returns_option,
+        cur_fn_has_errors,
+      }
+      match meth.body {
+        Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
+        None => buf.write_string("  abort(\"unimplemented\")\n")
+      }
+      buf.write_string("}\n")
+    }
+  }
   // Consts / Statics
   for c in m.consts {
     buf.write_string("\n///|\n")
@@ -756,6 +886,10 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
     let fn_vars : Map[String, @ir.TypeRef] = Map([])
+    let fn_tps : Map[String, Bool] = Map([])
+    for tp in f.type_params {
+      fn_tps[tp] = true
+    }
     ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
     for p in f.params {
       if p.pass_by_ref {
@@ -774,6 +908,7 @@ pub fn emit_module_with_imports_and_consts(
       ..ctx,
       ref_params: fn_refs,
       var_types: fn_vars,
+      type_params: fn_tps,
       cur_fn_returns_option,
       cur_fn_has_errors,
     }

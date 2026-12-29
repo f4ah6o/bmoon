@@ -1784,6 +1784,10 @@ fn emit_expr(
     Unary(op, inner) => {
       if op == "mut" || op == "&" || op == "&mut" || op == "*" {
         emit_expr(buf, inner, indent, ctx)
+      } else if op == "~" {
+        buf.write_string("@runtime.bit_not(")
+        emit_expr(buf, inner, indent, ctx)
+        buf.write_char(')')
       } else {
         buf.write_string(op)
         emit_operand_expr(buf, inner, indent, ctx)
@@ -2013,9 +2017,23 @@ fn emit_expr(
             buf.write_string(".ctz().to_uint64()")
             return
           }
-          if meth == "count_ones" && args.length() == 0 {
+          if (meth == "count_ones" || meth == "popcount") && args.length() == 0 {
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(".popcnt().to_uint64()")
+            return
+          }
+          if meth == "reverse" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".rev_in_place()")
+            return
+          }
+          if meth == "to_vec" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".copy()")
+            return
+          }
+          if meth == "reserve" && args.length() == 1 {
+            buf.write_string("()")
             return
           }
           if meth == "wrapping_add" && args.length() == 1 {
@@ -2271,7 +2289,14 @@ fn emit_expr(
                 buf.write_char(')')
                 return
               }
-              _ => ()
+              _ => {
+                buf.write_char('(')
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(" == ")
+                emit_operand_expr(buf, args[0].value, indent, ctx)
+                buf.write_char(')')
+                return
+              }
             }
           }
         }
@@ -2438,8 +2463,9 @@ fn emit_expr(
       }
       match recv {
         Var(tname) =>
-          if starts_with_upper(tname) &&
-            (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname)) {
+          if ctx.type_params.contains(tname) ||
+            (starts_with_upper(tname) &&
+            (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname))) {
             buf.write_string(tname)
             buf.write_string("::")
             buf.write_string(escape_ident(name))

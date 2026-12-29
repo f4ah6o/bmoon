@@ -8,6 +8,8 @@ pub(all) struct Module {
   enums : Array[EnumDef]
   errors : Array[ErrorDef]
   services : Array[ServiceDef]
+  traits : Array[TraitDef]
+  impls : Array[ImplDef]
   consts : Array[ConstDef]
   type_aliases : Array[TypeAliasDef]
   functions : Array[Func]
@@ -72,6 +74,22 @@ pub(all) struct ServiceDef {
 
 ///|
 #derive(Eq, Debug)
+pub(all) struct TraitDef {
+  name : String
+  is_pub : Bool
+  methods : Array[Func]
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct ImplDef {
+  trait_name : String
+  target_ty : TypeRef
+  methods : Array[Func]
+}
+
+///|
+#derive(Eq, Debug)
 pub(all) struct ConstDef {
   name : String
   is_pub : Bool
@@ -96,6 +114,7 @@ pub(all) struct Func {
   receiver : String?
   is_pub : Bool
   type_params : Array[String]
+  type_param_bounds : Array[(String, Array[String])]
   params : Array[Param]
   ret_type : TypeRef
   effects : Array[String]

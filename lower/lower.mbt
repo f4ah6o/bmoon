@@ -232,8 +232,16 @@ fn Lowerer::lower_fn_decl(
   self.stats.fns_count = self.stats.fns_count + 1
   let (receiver, short_name) = split_method_name(f.name)
   let type_params : Array[String] = []
+  let type_param_bounds : Array[(String, Array[String])] = []
   for tp in f.type_params {
     type_params.push(tp.name)
+    if tp.bounds.length() > 0 {
+      let bs : Array[String] = []
+      for b in tp.bounds {
+        bs.push(type_expr_name(b))
+      }
+      type_param_bounds.push((tp.name, bs))
+    }
   }
   let params : Array[@ir.Param] = []
   for p in f.params {
@@ -264,6 +272,7 @@ fn Lowerer::lower_fn_decl(
     receiver,
     is_pub: is_pub_vis(vis),
     type_params,
+    type_param_bounds,
     params,
     ret_type,
     effects,
@@ -1074,6 +1083,8 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
     let enums : Array[@ir.EnumDef] = []
     let error_defs : Array[@ir.ErrorDef] = []
     let services : Array[@ir.ServiceDef] = []
+    let traits : Array[@ir.TraitDef] = []
+    let impls : Array[@ir.ImplDef] = []
     let consts : Array[@ir.ConstDef] = []
     let type_aliases : Array[@ir.TypeAliasDef] = []
     let functions : Array[@ir.Func] = []
@@ -1215,21 +1226,38 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
               target,
             })
           }
-          ImplItem(imp) => {
-            let recv_name = type_expr_name(imp.target)
-            for m in imp.members {
-              match m.kind {
-                FnItem(f) => {
-                  let ir_fn = lowerer.lower_fn_decl(m.vis, f)
-                  functions.push({
-                    ..ir_fn,
-                    receiver: Some(recv_name),
-                  })
+          ImplItem(imp) =>
+            match imp.trait_ref {
+              Some(tr_ref) => {
+                let meths : Array[@ir.Func] = []
+                for m in imp.members {
+                  match m.kind {
+                    FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f))
+                    _ => ()
+                  }
                 }
-                _ => ()
+                impls.push({
+                  trait_name: type_expr_name(tr_ref),
+                  target_ty: lowerer.lower_type(imp.target),
+                  methods: meths,
+                })
+              }
+              None => {
+                let recv_name = type_expr_name(imp.target)
+                for m in imp.members {
+                  match m.kind {
+                    FnItem(f) => {
+                      let ir_fn = lowerer.lower_fn_decl(m.vis, f)
+                      functions.push({
+                        ..ir_fn,
+                        receiver: Some(recv_name),
+                      })
+                    }
+                    _ => ()
+                  }
+                }
               }
             }
-          }
           HandlerItem(h) =>
             for m in h.members {
               match m.kind {
@@ -1255,8 +1283,22 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
               body: lowerer.lower_block(t.body, None),
             })
           }
+          TraitItem(tr) => {
+            let meths : Array[@ir.Func] = []
+            for m in tr.members {
+              match m.kind {
+                FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f))
+                _ => ()
+              }
+            }
+            traits.push({
+              name: tr.name,
+              is_pub: is_pub_vis(item.vis),
+              methods: meths,
+            })
+          }
           UseItem(u) => lowerer.record_external_or_ns(u.path)
-          TraitItem(_) | EffectItem(_) | ModItem(_) | PackageItem => ()
+          EffectItem(_) | ModItem(_) | PackageItem => ()
         }
       }
     }
@@ -1273,6 +1315,8 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
       enums,
       errors: error_defs,
       services,
+      traits,
+      impls,
       consts,
       type_aliases,
       functions,
