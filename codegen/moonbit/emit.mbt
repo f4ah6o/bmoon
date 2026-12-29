@@ -103,8 +103,18 @@ fn escape_ident(name : String) -> String {
     | "typealias"
     | "traitalias"
     | "fnalias"
-    | "local" => name + "_"
+    | "local"
+    | "lazy" => name + "_"
     _ => name
+  }
+}
+
+///|
+fn escape_type_name(name : String) -> String {
+  if name == "Error" {
+    "Error_"
+  } else {
+    name
   }
 }
 
@@ -212,7 +222,7 @@ fn emit_type_with_imports(
       if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
         return "@runtime.Ordering"
       }
-      let qname = rewrite_pkg_qualified(name, pkg_imports, Map([]))
+      let qname = escape_type_name(rewrite_pkg_qualified(name, pkg_imports, Map([])))
       if args.length() == 0 {
         qname
       } else {
@@ -400,15 +410,16 @@ fn emit_suberror_def(
   tuple_fields : Array[@ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Unit {
+  let ename = escape_type_name(name)
   buf.write_string("\n///|\n")
   if is_pub {
     buf.write_string("pub ")
   }
   buf.write_string("suberror ")
-  buf.write_string(name)
+  buf.write_string(ename)
   if fields.length() > 0 {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_char('(')
     for i = 0; i < fields.length(); i = i + 1 {
       if i > 0 {
@@ -421,7 +432,7 @@ fn emit_suberror_def(
     buf.write_string(")\n}\n")
   } else if tuple_fields.length() > 0 {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_char('(')
     for i = 0; i < tuple_fields.length(); i = i + 1 {
       if i > 0 {
@@ -432,7 +443,7 @@ fn emit_suberror_def(
     buf.write_string(")\n}\n")
   } else {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_string("\n}\n")
   }
 }
@@ -618,7 +629,7 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string("\n///|\n")
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
-    buf.write_string(s.name)
+    buf.write_string(escape_type_name(s.name))
     emit_type_params(buf, s.type_params)
     buf.write_string(" {\n")
     if s.fields.length() > 0 {
@@ -648,7 +659,7 @@ pub fn emit_module_with_imports_and_consts(
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")
-    buf.write_string(e.name)
+    buf.write_string(escape_type_name(e.name))
     emit_type_params(buf, e.type_params)
     buf.write_string(" {\n")
     for v in e.variants {

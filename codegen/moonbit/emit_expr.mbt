@@ -784,11 +784,19 @@ fn expr_directly_mutates_var(
           let dotted = join_dot(parts)
           if (dotted == "std.text.push_u64" ||
               dotted == "std.text.push_i64" ||
-              dotted == "std.text.push_f64_shortest_compact") &&
+              dotted == "std.text.push_f64_shortest_compact" ||
+              dotted == "std.mem.replace" ||
+              dotted == "std.mem.swap") &&
             args.length() >= 1 {
             match unwrap_ref_var(args[0].value) {
               Some(v) => if v == name { return true }
               None => ()
+            }
+            if dotted == "std.mem.swap" && args.length() >= 2 {
+              match unwrap_ref_var(args[1].value) {
+                Some(v) => if v == name { return true }
+                None => ()
+              }
             }
           }
         }
@@ -1214,6 +1222,25 @@ fn emit_block_stmts(
         }
         emit_stmt(buf, stmt, indent, blk_ctx)
       }
+      ExprStmt(e) =>
+        if idx < n - 1 {
+          match e {
+            Call(_, _, _) => {
+              let rt = infer_expr_type(e, blk_ctx)
+              if rt != @ir.Infer && rt != @ir.Unit && rt != @ir.Never {
+                emit_indent(buf, indent)
+                buf.write_string("ignore(")
+                emit_expr(buf, e, indent, blk_ctx)
+                buf.write_string(")\n")
+              } else {
+                emit_stmt(buf, stmt, indent, blk_ctx)
+              }
+            }
+            _ => emit_stmt(buf, stmt, indent, blk_ctx)
+          }
+        } else {
+          emit_stmt(buf, stmt, indent, blk_ctx)
+        }
       _ => emit_stmt(buf, stmt, indent, blk_ctx)
     }
   }
@@ -1308,7 +1335,20 @@ fn emit_stmt(
       match init_opt {
         Some(init) => {
           buf.write_string(" = ")
-          emit_expr_with_hint(buf, init, ty, indent, ctx, false)
+          let init_ty = infer_expr_type(init, ctx)
+          if ty == @ir.Array(@ir.U8) &&
+            (init_ty == @ir.Str ||
+              init_ty == @ir.Named("std.bytes.Bytes", []) ||
+              (match init_ty {
+                @ir.FixedArray(@ir.U8, _) => true
+                _ => false
+              })) {
+            buf.write_string("@runtime.to_byte_array(")
+            emit_expr(buf, init, indent, ctx)
+            buf.write_char(')')
+          } else {
+            emit_expr_with_hint(buf, init, ty, indent, ctx, false)
+          }
         }
         None => ()
       }
@@ -1550,7 +1590,13 @@ fn emit_pattern(
         buf.write_string(enum_name)
         buf.write_string("::")
       }
-      buf.write_string(variant_name)
+      buf.write_string(
+        if ctx.error_types.contains(variant_name) {
+          escape_type_name(variant_name)
+        } else {
+          variant_name
+        },
+      )
       if is_unit_runtime_err {
         return
       }
@@ -1648,7 +1694,15 @@ fn emit_call_arg(
     emit_expr(buf, a.value, indent, ctx)
     buf.write_char(')')
   } else {
-    emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
+    let val_ty = infer_expr_type(a.value, ctx)
+    match (expected_ty, val_ty) {
+      (@ir.Array(_), @ir.FixedArray(_, _)) => {
+        buf.write_string("Array::from_fixed_array(")
+        emit_expr(buf, a.value, indent, ctx)
+        buf.write_char(')')
+      }
+      _ => emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
+    }
   }
 }
 
@@ -1717,7 +1771,13 @@ fn emit_expr(
         buf.write_string(enum_name)
         buf.write_string("::")
       }
-      buf.write_string(variant_name)
+      buf.write_string(
+        if ctx.error_types.contains(variant_name) {
+          escape_type_name(variant_name)
+        } else {
+          variant_name
+        },
+      )
     }
     Unary(op, inner) => {
       if op == "mut" || op == "&" || op == "&mut" || op == "*" {
@@ -1790,6 +1850,28 @@ fn emit_expr(
             buf.write_string(" + @runtime.f64_to_shortest_compact(")
             emit_expr(buf, args[1].value, indent, ctx)
             buf.write_char(')')
+            return
+          }
+          if dotted == "std.mem.replace" && args.length() == 2 {
+            buf.write_string("{ let _old = ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string("; ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(" = ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("; _old }")
+            return
+          }
+          if dotted == "std.mem.swap" && args.length() == 2 {
+            buf.write_string("{ let _tmp = ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string("; ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(" = ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("; ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(" = _tmp }")
             return
           }
           if dotted == "std.text.show" && args.length() == 1 {
@@ -2481,7 +2563,7 @@ fn emit_expr(
       let struct_qname = if name == "std.time.Date" {
         "@runtime.TimeDate"
       } else {
-        rewrite_pkg_qualified(name, ctx.pkg_imports, Map([]))
+        escape_type_name(rewrite_pkg_qualified(name, ctx.pkg_imports, Map([])))
       }
       buf.write_string(struct_qname)
       buf.write_string("::{ ")
