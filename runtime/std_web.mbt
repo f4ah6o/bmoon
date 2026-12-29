@@ -39,6 +39,7 @@ pub(all) struct WebOptions {
   mut scripts : Bool
   mut memory_limit : UInt64
   mut timings : Bool
+  mut random_seed : UInt64
 }
 
 ///|
@@ -54,8 +55,9 @@ pub(all) struct WebView {
 ///|
 pub(all) struct WebTools {
   mut recording_coverage : Bool
-  mut coverage_epoch : UInt
+  mut coverage_epoch : UInt64
   mut language : String
+  mut zone_name : String
 }
 
 ///|
@@ -77,6 +79,12 @@ pub(all) struct WebIo {
 ///|
 pub impl BloodClone for WebIo with blood_clone(self) {
   { waker: self.waker, seed: self.seed.copy() }
+}
+
+///|
+pub fn WebIo::now_ms(self : WebIo) -> Double {
+  let _ = self
+  0.0
 }
 
 ///|
@@ -110,6 +118,7 @@ pub(all) struct WebHost[P] {
   mut io : WebIo
   mut events : Array[UInt]
   mut clock : WebClock
+  mut at : UInt64
 }
 
 ///|
@@ -120,9 +129,14 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
       bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
     script_cache: { enabled: false },
-    o: { scripts: false, memory_limit: 0UL, timings: false },
+    o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: 0UL },
     cause: { epoch: 0U, action: 0U, response: 0UL },
-    tools: { recording_coverage: false, coverage_epoch: 0U, language: "" },
+    tools: {
+      recording_coverage: false,
+      coverage_epoch: 0UL,
+      language: "",
+      zone_name: "",
+    },
     observation: 0U,
     observe: false,
     view: { debug_evals: false },
@@ -132,6 +146,7 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     io: { waker: None, seed: [] },
     events: [],
     clock: { total: 0UL },
+    at: 0UL,
   }
 }
 

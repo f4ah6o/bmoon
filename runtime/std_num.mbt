@@ -846,3 +846,92 @@ pub fn base_to_u32(x : Int) -> UInt {
 pub fn base_to_u64(x : Int) -> UInt64 {
   x.to_int64().reinterpret_as_uint64()
 }
+
+///|
+pub trait BloodRotate {
+  blood_rotate_left(Self, Int) -> Self
+  blood_rotate_right(Self, Int) -> Self
+}
+
+///|
+pub impl BloodRotate for UInt with blood_rotate_left(self, n) {
+  let s = n & 31
+  if s == 0 {
+    self
+  } else {
+    (self << s) | (self >> (32 - s))
+  }
+}
+
+///|
+pub impl BloodRotate for UInt with blood_rotate_right(self, n) {
+  let s = n & 31
+  if s == 0 {
+    self
+  } else {
+    (self >> s) | (self << (32 - s))
+  }
+}
+
+///|
+pub impl BloodRotate for UInt64 with blood_rotate_left(self, n) {
+  let s = n & 63
+  if s == 0 {
+    self
+  } else {
+    (self << s) | (self >> (64 - s))
+  }
+}
+
+///|
+pub impl BloodRotate for UInt64 with blood_rotate_right(self, n) {
+  let s = n & 63
+  if s == 0 {
+    self
+  } else {
+    (self >> s) | (self << (64 - s))
+  }
+}
+
+///|
+pub fn[T : BloodRotate, N : BloodNum] rotate_left(x : T, n : N) -> T {
+  x.blood_rotate_left(n.blood_to_i32())
+}
+
+///|
+pub fn[T : BloodRotate, N : BloodNum] rotate_right(x : T, n : N) -> T {
+  x.blood_rotate_right(n.blood_to_i32())
+}
+
+///|
+pub trait BloodRoundTiesEven {
+  blood_round_ties_even(Self) -> Self
+}
+
+///|
+pub impl BloodRoundTiesEven for Double with blood_round_ties_even(self) {
+  if !f64_is_finite(self) || self == 0.0 {
+    return self
+  }
+  let r = self.round()
+  let diff = (r - self).abs()
+  if diff == 0.5 && (r % 2.0) != 0.0 {
+    if r > self {
+      r - 1.0
+    } else {
+      r + 1.0
+    }
+  } else {
+    r
+  }
+}
+
+///|
+pub impl BloodRoundTiesEven for Float with blood_round_ties_even(self) {
+  Float::from_double(self.to_double().blood_round_ties_even())
+}
+
+///|
+pub fn[T : BloodRoundTiesEven] round_ties_even(x : T) -> T {
+  x.blood_round_ties_even()
+}

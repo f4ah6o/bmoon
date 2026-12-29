@@ -94,9 +94,13 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | grep -v 'Warning' | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Sample: script_cache.trees & copy_from_slice ==="
-            grep -B 4 -A 2 -E 'has no field trees|copy_from_slice|ToByteArray|BloodLen|has no method' /tmp/js_check.log | head -n 60
-            echo "=== Sample: first 8 Expr Type Mismatch ==="
-            awk '/^Error: \[4014\]/{c++; p=1} p{print; if (/^──*╯/) {p=0; if (c>=8) exit}}' /tmp/js_check.log
+            echo "=== Context: Block? (45450-45470), script_cache.trees, copy_from_slice ==="
+            sed -n '45450,45470p' generated/js/module.mbt
+            echo "--- script_cache.trees ---"
+            grep -n -C 2 'script_cache\.trees' generated/js/module.mbt | head -n 30
+            echo "--- copy_from_slice ---"
+            grep -n -C 1 'copy_from_slice' generated/js/module.mbt | head -n 20
+            echo "--- html / String / tuples / break ---"
+            grep -B 3 -A 3 -E 'which is a String type|identifier html|tuples are not mutable|not expected to yield a value|type Error, which is a abstract' /tmp/js_check.log | head -n 55
             exit 1
           }

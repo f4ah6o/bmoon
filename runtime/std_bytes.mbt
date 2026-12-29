@@ -5,6 +5,11 @@ pub suberror Malformed {
 }
 
 ///|
+pub suberror NotFound {
+  NotFound
+}
+
+///|
 pub(all) struct BytesBuf {
   buf : Array[Byte]
 }
@@ -62,6 +67,14 @@ pub fn[T : BloodNum] BytesBuf::push_u32_be(self : BytesBuf, v : T) -> Unit {
   self.buf.push(((n >> 16) & 0xffU).to_byte())
   self.buf.push(((n >> 8) & 0xffU).to_byte())
   self.buf.push((n & 0xffU).to_byte())
+}
+
+///|
+pub fn[T : BloodNum] BytesBuf::push_u64_le(self : BytesBuf, v : T) -> Unit {
+  let n = v.blood_to_u64()
+  for i = 0; i < 8; i = i + 1 {
+    self.buf.push(((n >> (i * 8)) & 0xffUL).to_byte())
+  }
 }
 
 ///|
@@ -550,6 +563,29 @@ pub fn[K : Hash + Eq, V] map_shift_remove(m : Map[K, V], k : K) -> V? {
   let v = m.get(k)
   m.remove(k)
   v
+}
+
+///|
+pub fn[K : Hash + Eq, V : BloodClone] map_get_cloned(
+  m : Map[K, V],
+  k : K,
+) -> V? {
+  match m.get(k) {
+    Some(v) => Some(v.blood_clone())
+    None => None
+  }
+}
+
+///|
+pub fn[K : Hash + Eq, V] map_push_entry(
+  m : Map[K, Array[V]],
+  k : K,
+  v : V,
+) -> Unit {
+  match m.get(k) {
+    Some(arr) => arr.push(v)
+    None => m.set(k, [v])
+  }
 }
 
 ///|

@@ -709,6 +709,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       } else {
         @ir.Infer
       }
+    ArrayRepeat(val, _) => {
+      let et = infer_expr_type(val, ctx)
+      if et != @ir.Infer {
+        @ir.FixedArray(et, "")
+      } else {
+        @ir.Infer
+      }
+    }
     TryResult(inner) =>
       if !expr_can_raise(inner, ctx) {
         match infer_expr_type(inner, ctx) {
@@ -3155,13 +3163,48 @@ fn emit_expr(
           }
           match rewrite_std_callee(dotted) {
             Some(target) => {
+              let num_hint : @ir.TypeRef = if dotted == "std.num.min" ||
+                dotted == "std.num.max" ||
+                dotted == "std.num.clamp" {
+                let mut h = @ir.Infer
+                for a in args {
+                  let t = infer_expr_type(a.value, ctx)
+                  if t != @ir.Infer {
+                    h = t
+                    break
+                  }
+                }
+                h
+              } else {
+                @ir.Infer
+              }
               buf.write_string(target)
               buf.write_char('(')
               for i = 0; i < args.length(); i = i + 1 {
                 if i > 0 {
                   buf.write_string(", ")
                 }
-                emit_expr(buf, args[i].value, indent, ctx)
+                if dotted == "std.buf.copy_from_slice" && i == 2 {
+                  match infer_expr_type(args[i].value, ctx) {
+                    @ir.FixedArray(_, _) => {
+                      buf.write_string("Array::from_fixed_array(")
+                      emit_expr(buf, args[i].value, indent, ctx)
+                      buf.write_char(')')
+                    }
+                    _ => emit_expr(buf, args[i].value, indent, ctx)
+                  }
+                } else if num_hint != @ir.Infer {
+                  emit_expr_with_hint(
+                    buf,
+                    args[i].value,
+                    num_hint,
+                    indent,
+                    ctx,
+                    false,
+                  )
+                } else {
+                  emit_expr(buf, args[i].value, indent, ctx)
+                }
               }
               buf.write_char(')')
               return
@@ -3379,7 +3422,67 @@ fn emit_expr(
             return
           }
           if (meth == "reserve" || meth == "reserve_u8") && args.length() == 1 {
-            buf.write_string("()")
+            let has_user_reserve = match infer_expr_type(recv, ctx) {
+              @ir.Named(tname, _) => {
+                let local_t = rewrite_pkg_qualified(
+                  tname,
+                  ctx.pkg_imports,
+                  Map([]),
+                )
+                ctx.fn_param_types.contains(local_t + "::" + meth)
+              }
+              _ => false
+            }
+            if !has_user_reserve {
+              buf.write_string("()")
+              return
+            }
+          }
+          if meth == "rotate_left" && args.length() == 1 {
+            buf.write_string("@runtime.rotate_left(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "rotate_right" && args.length() == 1 {
+            buf.write_string("@runtime.rotate_right(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "round_ties_even" && args.length() == 0 {
+            buf.write_string("@runtime.round_ties_even(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "get_view" && args.length() == 1 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".get(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "get_cloned" && args.length() == 1 {
+            buf.write_string("@runtime.map_get_cloned(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "push_entry" && args.length() == 2 {
+            buf.write_string("@runtime.map_push_entry(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_char(')')
             return
           }
           if meth == "sort_by" && args.length() == 1 {
