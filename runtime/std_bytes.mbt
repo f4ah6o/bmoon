@@ -49,6 +49,22 @@ pub fn BytesBuf::push_str(self : BytesBuf, s : String) -> Unit {
 }
 
 ///|
+pub fn[T : BloodNum] BytesBuf::push_u16_be(self : BytesBuf, v : T) -> Unit {
+  let n = v.blood_to_u32()
+  self.buf.push(((n >> 8) & 0xffU).to_byte())
+  self.buf.push((n & 0xffU).to_byte())
+}
+
+///|
+pub fn[T : BloodNum] BytesBuf::push_u32_be(self : BytesBuf, v : T) -> Unit {
+  let n = v.blood_to_u32()
+  self.buf.push(((n >> 24) & 0xffU).to_byte())
+  self.buf.push(((n >> 16) & 0xffU).to_byte())
+  self.buf.push(((n >> 8) & 0xffU).to_byte())
+  self.buf.push((n & 0xffU).to_byte())
+}
+
+///|
 pub fn BytesBuf::as_bytes(self : BytesBuf) -> Array[Byte] {
   self.buf
 }
@@ -321,6 +337,14 @@ pub fn[T : Sliceable] slice_from(x : T, start : Int) -> T {
 ///|
 pub fn str_byte(s : String, i : Int) -> Byte {
   bytes_of_str(s)[i]
+}
+
+///|
+pub fn str_find(s : String, pat : String) -> UInt64? {
+  match s.find(pat) {
+    Some(i) => Some(i.to_uint64())
+    None => None
+  }
 }
 
 ///|

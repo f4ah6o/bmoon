@@ -194,18 +194,40 @@ fn main {
   )
   let out_dir = js_env("BMOON_OUT_DIR")
   let emit_filter = split_csv(js_env("BMOON_EMIT_MODULES"))
+  let leaf_pkgs : Map[String, Bool] = Map([
+    ("js.regexp.data", true),
+    ("js.json", true),
+    ("js.num", true),
+  ])
+  let all_renamed_consts : Map[String, String] = Map([])
+  for m in lowered.modules {
+    let rc = @moonbit.collect_renamed_consts(m)
+    rc.each(fn(k, v) { all_renamed_consts[k] = v })
+  }
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
   let mut written_modules = 0
   for m in lowered.modules {
     let imp_buf = StringBuilder()
+    let pkg_imports : Map[String, String] = Map([])
+    let dep_pkgs : Array[String] = []
     for i = 0; i < m.imports.length(); i = i + 1 {
+      let imp = m.imports[i]
       if i > 0 {
         imp_buf.write_string(",")
       }
-      imp_buf.write_string(m.imports[i])
+      imp_buf.write_string(imp)
+      if leaf_pkgs.contains(imp) {
+        let dir_name = module_dir_name(imp)
+        pkg_imports[imp] = "@" + dir_name
+        if out_dir.length() > 0 {
+          dep_pkgs.push("f4ah6o/bmoon/" + out_dir + "/" + dir_name)
+        }
+      }
     }
-    let mbt_code = @moonbit.emit_module(m)
+    let mbt_code = @moonbit.emit_module_with_imports_and_consts(
+      m, pkg_imports, all_renamed_consts,
+    )
     let mut lines = 1
     for ch in mbt_code {
       if ch == '\n' {
@@ -219,7 +241,10 @@ fn main {
         emit_filter.contains(m.name)
       if should_emit {
         let pkg_dir = out_dir + "/" + module_dir_name(m.name)
-        js_write_file(pkg_dir + "/moon.pkg", @moonbit.emit_moon_pkg(m, "f4ah6o/bmoon/runtime"))
+        js_write_file(
+          pkg_dir + "/moon.pkg",
+          @moonbit.emit_moon_pkg_with_deps(m, "f4ah6o/bmoon/runtime", dep_pkgs),
+        )
         js_write_file(pkg_dir + "/module.mbt", mbt_code)
         written_modules = written_modules + 1
       }

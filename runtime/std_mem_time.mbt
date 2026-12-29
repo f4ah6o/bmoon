@@ -69,3 +69,53 @@ pub fn time_civil_from_days(z : Int64) -> (Int64, Int, Int) {
   let final_y = if m <= 2 { y + 1L } else { y }
   (final_y, m, d)
 }
+
+///|
+pub(all) struct TimeDate {
+  mut year : Int
+  mut month : Byte
+  mut day : Byte
+}
+
+///|
+pub fn time_date_days_from_civil(d : TimeDate) -> Int64 {
+  time_days_from_civil(d.year.to_int64(), d.month.to_int(), d.day.to_int())
+}
+
+///|
+pub fn time_date_civil_from_days(z : Int64) -> TimeDate {
+  let (y, m, d) = time_civil_from_days(z)
+  { year: y.to_int(), month: m.to_byte(), day: d.to_byte() }
+}
+
+///|
+pub fn[T : BloodNum] time_is_leap_num(year : T) -> Bool {
+  time_is_leap(year.blood_to_i64())
+}
+
+///|
+pub fn[Y : BloodNum, M : BloodNum] time_days_in_month_num(
+  year : Y,
+  month : M,
+) -> Int {
+  time_days_in_month(year.blood_to_i64(), month.blood_to_i32())
+}
+
+///|
+pub fn[T : BloodNum] time_month_short(m : T) -> String {
+  match m.blood_to_i32() {
+    1 => "Jan"
+    2 => "Feb"
+    3 => "Mar"
+    4 => "Apr"
+    5 => "May"
+    6 => "Jun"
+    7 => "Jul"
+    8 => "Aug"
+    9 => "Sep"
+    10 => "Oct"
+    11 => "Nov"
+    12 => "Dec"
+    _ => ""
+  }
+}

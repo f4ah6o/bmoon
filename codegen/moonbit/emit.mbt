@@ -4,12 +4,60 @@ priv struct EmitCtx {
   struct_defs : Map[String, @ir.StructDef]
   enum_defs : Map[String, Bool]
   renamed_consts : Map[String, String]
+  pkg_renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
   fn_param_types : Map[String, Array[@ir.TypeRef]]
   fn_ret_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
+  pkg_imports : Map[String, String]
+  cur_fn_returns_option : Bool
+  cur_fn_has_errors : Bool
+}
+
+///|
+/// Collect exported non-literal uppercase constants renamed to `c_NAME`.
+pub fn collect_renamed_consts(m : @ir.Module) -> Map[String, String] {
+  let out : Map[String, String] = Map([])
+  for c in m.consts {
+    let use_const = !c.is_mut &&
+      starts_with_upper(c.name) &&
+      (match c.value {
+        Some(v) => is_const_literal(v)
+        None => false
+      })
+    if !use_const && starts_with_upper(c.name) {
+      out[m.name + "." + c.name] = "c_" + c.name
+    }
+  }
+  out
+}
+
+///|
+fn rewrite_pkg_qualified(
+  name : String,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+) -> String {
+  let mut best_mod = ""
+  let mut best_alias = ""
+  pkg_imports.each(fn(mod_name, alias_name) {
+    let prefix = mod_name + "."
+    if name.has_prefix(prefix) && mod_name.length() > best_mod.length() {
+      best_mod = mod_name
+      best_alias = alias_name
+    }
+  })
+  if best_mod.length() > 0 {
+    let rest = match pkg_renamed_consts.get(name) {
+      Some(renamed) => renamed
+      None => str_slice(name, best_mod.length() + 1, name.length())
+    }
+    best_alias + "." + rest
+  } else {
+    name
+  }
 }
 
 ///|
@@ -54,7 +102,8 @@ fn escape_ident(name : String) -> String {
     | "using"
     | "typealias"
     | "traitalias"
-    | "fnalias" => name + "_"
+    | "fnalias"
+    | "local" => name + "_"
     _ => name
   }
 }
@@ -83,16 +132,23 @@ fn is_const_literal(e : @ir.Expr) -> Bool {
 }
 
 ///|
-fn emit_const_type(ty : @ir.TypeRef, val : @ir.Expr?) -> String {
+fn emit_const_type(
+  ty : @ir.TypeRef,
+  val : @ir.Expr?,
+  pkg_imports : Map[String, String],
+) -> String {
   match (ty, val) {
     (@ir.FixedArray(@ir.U8, _), Some(@ir.BytesLit(_)))
     | (@ir.Array(@ir.U8), Some(@ir.BytesLit(_))) => "Bytes"
-    _ => emit_type(ty)
+    _ => emit_type_with_imports(ty, pkg_imports)
   }
 }
 
 ///|
-fn emit_type(ty : @ir.TypeRef) -> String {
+fn emit_type_with_imports(
+  ty : @ir.TypeRef,
+  pkg_imports : Map[String, String],
+) -> String {
   match ty {
     Unit => "Unit"
     Bool => "Bool"
@@ -107,8 +163,9 @@ fn emit_type(ty : @ir.TypeRef) -> String {
     Char => "Char"
     Str => "String"
     Never => "Unit"
-    Array(elem) => "Array[" + emit_type(elem) + "]"
-    FixedArray(elem, _) => "FixedArray[" + emit_type(elem) + "]"
+    Array(elem) => "Array[" + emit_type_with_imports(elem, pkg_imports) + "]"
+    FixedArray(elem, _) =>
+      "FixedArray[" + emit_type_with_imports(elem, pkg_imports) + "]"
     Tuple(elems) => {
       let buf = StringBuilder()
       buf.write_char('(')
@@ -116,13 +173,13 @@ fn emit_type(ty : @ir.TypeRef) -> String {
         if i > 0 {
           buf.write_string(", ")
         }
-        buf.write_string(emit_type(elems[i]))
+        buf.write_string(emit_type_with_imports(elems[i], pkg_imports))
       }
       buf.write_char(')')
       buf.to_string()
     }
-    Option(inner) => emit_type(inner) + "?"
-    Ref(inner) => "Ref[" + emit_type(inner) + "]"
+    Option(inner) => emit_type_with_imports(inner, pkg_imports) + "?"
+    Ref(inner) => "Ref[" + emit_type_with_imports(inner, pkg_imports) + "]"
     Fn(params, ret, _, errs) => {
       let buf = StringBuilder()
       buf.write_char('(')
@@ -130,10 +187,10 @@ fn emit_type(ty : @ir.TypeRef) -> String {
         if i > 0 {
           buf.write_string(", ")
         }
-        buf.write_string(emit_type(params[i]))
+        buf.write_string(emit_type_with_imports(params[i], pkg_imports))
       }
       buf.write_string(") -> ")
-      buf.write_string(emit_type(ret))
+      buf.write_string(emit_type_with_imports(ret, pkg_imports))
       if errs.length() > 0 {
         buf.write_string(" raise")
       }
@@ -143,17 +200,30 @@ fn emit_type(ty : @ir.TypeRef) -> String {
       if name == "std.bytes.Bytes" && args.length() == 0 {
         return "@runtime.BytesBuf"
       }
+      if name == "std.time.Date" && args.length() == 0 {
+        return "@runtime.TimeDate"
+      }
+      if name == "std.time.Month" && args.length() == 0 {
+        return "Byte"
+      }
+      if name == "std.bigint.BigInt" && args.length() == 0 {
+        return "BigInt"
+      }
+      if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
+        return "@runtime.Ordering"
+      }
+      let qname = rewrite_pkg_qualified(name, pkg_imports, Map([]))
       if args.length() == 0 {
-        name
+        qname
       } else {
         let buf = StringBuilder()
-        buf.write_string(name)
+        buf.write_string(qname)
         buf.write_char('[')
         for i = 0; i < args.length(); i = i + 1 {
           if i > 0 {
             buf.write_string(", ")
           }
-          buf.write_string(emit_type(args[i]))
+          buf.write_string(emit_type_with_imports(args[i], pkg_imports))
         }
         buf.write_char(']')
         buf.to_string()
@@ -184,6 +254,7 @@ fn emit_func_sig(
   buf : StringBuilder,
   f : @ir.Func,
   is_trait_method : Bool,
+  pkg_imports : Map[String, String],
 ) -> Unit {
   if !is_trait_method {
     if f.is_pub {
@@ -210,18 +281,18 @@ fn emit_func_sig(
     buf.write_string(escape_ident(p.name))
     buf.write_string(" : ")
     if p.pass_by_ref {
-      buf.write_string("Ref[" + emit_type(p.ty) + "]")
+      buf.write_string("Ref[" + emit_type_with_imports(p.ty, pkg_imports) + "]")
     } else if p.name == "self" && p.ty == @ir.Infer {
       match f.receiver {
         Some(recv) => buf.write_string(recv)
         None => buf.write_string("Self")
       }
     } else {
-      buf.write_string(emit_type(p.ty))
+      buf.write_string(emit_type_with_imports(p.ty, pkg_imports))
     }
   }
   buf.write_string(") -> ")
-  buf.write_string(emit_type(f.ret_type))
+  buf.write_string(emit_type_with_imports(f.ret_type, pkg_imports))
   if f.errors.length() > 0 {
     buf.write_string(" raise")
   }
@@ -238,7 +309,11 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 }
 
 ///|
-fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
+fn build_emit_ctx(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
   for e in m.errors {
     error_types[e.name] = true
@@ -273,24 +348,23 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
   let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   for f in m.functions {
-    match f.receiver {
-      None => {
-        let bs : Array[Bool] = []
-        let rp : Array[Bool] = []
-        let pt : Array[@ir.TypeRef] = []
-        for p in f.params {
-          bs.push(p.ty == @ir.Array(@ir.U8))
-          rp.push(p.pass_by_ref)
-          pt.push(p.ty)
-        }
-        fn_byte_slice_params[f.name] = bs
-        fn_ref_params[f.name] = rp
-        fn_param_types[f.name] = pt
-        if f.ret_type != @ir.Infer {
-          fn_ret_types[f.name] = f.ret_type
-        }
-      }
-      Some(_) => ()
+    let key = match f.receiver {
+      None => f.name
+      Some(recv) => recv + "::" + f.name
+    }
+    let bs : Array[Bool] = []
+    let rp : Array[Bool] = []
+    let pt : Array[@ir.TypeRef] = []
+    for p in f.params {
+      bs.push(p.ty == @ir.Array(@ir.U8))
+      rp.push(p.pass_by_ref)
+      pt.push(p.ty)
+    }
+    fn_byte_slice_params[key] = bs
+    fn_ref_params[key] = rp
+    fn_param_types[key] = pt
+    if f.ret_type != @ir.Infer {
+      fn_ret_types[key] = f.ret_type
     }
   }
   let var_types : Map[String, @ir.TypeRef] = Map([])
@@ -304,12 +378,16 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
     struct_defs,
     enum_defs,
     renamed_consts,
+    pkg_renamed_consts,
     ref_params: Map([]),
     fn_byte_slice_params,
     fn_ref_params,
     fn_param_types,
     fn_ret_types,
     var_types,
+    pkg_imports,
+    cur_fn_returns_option: false,
+    cur_fn_has_errors: false,
   }
 }
 
@@ -320,6 +398,7 @@ fn emit_suberror_def(
   is_pub : Bool,
   fields : Array[@ir.FieldDef],
   tuple_fields : Array[@ir.TypeRef],
+  pkg_imports : Map[String, String],
 ) -> Unit {
   buf.write_string("\n///|\n")
   if is_pub {
@@ -337,7 +416,7 @@ fn emit_suberror_def(
       }
       buf.write_string(escape_ident(fields[i].name))
       buf.write_string("~ : ")
-      buf.write_string(emit_type(fields[i].ty))
+      buf.write_string(emit_type_with_imports(fields[i].ty, pkg_imports))
     }
     buf.write_string(")\n}\n")
   } else if tuple_fields.length() > 0 {
@@ -348,7 +427,7 @@ fn emit_suberror_def(
       if i > 0 {
         buf.write_string(", ")
       }
-      buf.write_string(emit_type(tuple_fields[i]))
+      buf.write_string(emit_type_with_imports(tuple_fields[i], pkg_imports))
     }
     buf.write_string(")\n}\n")
   } else {
@@ -465,7 +544,26 @@ fn collect_mutated_fields_block(
 ///|
 /// Emit Pure MoonBit source code from a Core IR module.
 pub fn emit_module(m : @ir.Module) -> String {
-  let ctx = build_emit_ctx(m)
+  emit_module_with_imports(m, Map([]))
+}
+
+///|
+/// Emit Pure MoonBit source code from a Core IR module with cross-package import aliases.
+pub fn emit_module_with_imports(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+) -> String {
+  emit_module_with_imports_and_consts(m, pkg_imports, Map([]))
+}
+
+///|
+/// Emit Pure MoonBit source code with cross-package import aliases and renamed const mappings.
+pub fn emit_module_with_imports_and_consts(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+) -> String {
+  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts)
   let mutated_fields : Map[String, Bool] = Map([])
   for f in m.functions {
     match f.body {
@@ -482,7 +580,14 @@ pub fn emit_module(m : @ir.Module) -> String {
   buf.write_char('\n')
   // Errors -> suberror
   for e in m.errors {
-    emit_suberror_def(buf, e.name, e.is_pub, e.fields, e.tuple_fields)
+    emit_suberror_def(
+      buf,
+      e.name,
+      e.is_pub,
+      e.fields,
+      e.tuple_fields,
+      pkg_imports,
+    )
   }
   // Type aliases
   for ta in m.type_aliases {
@@ -494,34 +599,34 @@ pub fn emit_module(m : @ir.Module) -> String {
     buf.write_string(ta.name)
     emit_type_params(buf, ta.type_params)
     buf.write_string(" = ")
-    buf.write_string(emit_type(ta.target))
+    buf.write_string(emit_type_with_imports(ta.target, pkg_imports))
     buf.write_char('\n')
   }
   // Structs (or suberror if used in `fails` clauses)
   for s in m.structs {
     if ctx.error_types.contains(s.name) && s.type_params.length() == 0 {
-      emit_suberror_def(buf, s.name, s.is_pub, s.fields, s.tuple_fields)
+      emit_suberror_def(
+        buf,
+        s.name,
+        s.is_pub,
+        s.fields,
+        s.tuple_fields,
+        pkg_imports,
+      )
       continue
     }
     buf.write_string("\n///|\n")
-    if s.is_pub {
-      buf.write_string("pub(all) ")
-    } else {
-      buf.write_string("priv ")
-    }
+    buf.write_string("pub(all) ")
     buf.write_string("struct ")
     buf.write_string(s.name)
     emit_type_params(buf, s.type_params)
     buf.write_string(" {\n")
     if s.fields.length() > 0 {
       for f in s.fields {
-        buf.write_string("  ")
-        if s.is_pub || mutated_fields.contains(f.name) {
-          buf.write_string("mut ")
-        }
+        buf.write_string("  mut ")
         buf.write_string(escape_ident(f.name))
         buf.write_string(" : ")
-        buf.write_string(emit_type(f.ty))
+        buf.write_string(emit_type_with_imports(f.ty, pkg_imports))
         buf.write_char('\n')
       }
     } else {
@@ -529,7 +634,7 @@ pub fn emit_module(m : @ir.Module) -> String {
         buf.write_string("  mut f")
         buf.write_string(i.to_string())
         buf.write_string(" : ")
-        buf.write_string(emit_type(s.tuple_fields[i]))
+        buf.write_string(emit_type_with_imports(s.tuple_fields[i], pkg_imports))
         buf.write_char('\n')
       }
     }
@@ -541,11 +646,7 @@ pub fn emit_module(m : @ir.Module) -> String {
     if is_unit_only_enum(e) {
       buf.write_string("#derive(Eq)\n")
     }
-    if e.is_pub {
-      buf.write_string("pub(all) ")
-    } else {
-      buf.write_string("priv ")
-    }
+    buf.write_string("pub(all) ")
     buf.write_string("enum ")
     buf.write_string(e.name)
     emit_type_params(buf, e.type_params)
@@ -559,7 +660,9 @@ pub fn emit_module(m : @ir.Module) -> String {
           if i > 0 {
             buf.write_string(", ")
           }
-          buf.write_string(emit_type(v.tuple_fields[i]))
+          buf.write_string(
+            emit_type_with_imports(v.tuple_fields[i], pkg_imports),
+          )
         }
         buf.write_char(')')
       } else if v.record_fields.length() > 0 {
@@ -570,7 +673,9 @@ pub fn emit_module(m : @ir.Module) -> String {
           }
           buf.write_string(escape_ident(v.record_fields[i].name))
           buf.write_string("~ : ")
-          buf.write_string(emit_type(v.record_fields[i].ty))
+          buf.write_string(
+            emit_type_with_imports(v.record_fields[i].ty, pkg_imports),
+          )
         }
         buf.write_char(')')
       }
@@ -589,7 +694,7 @@ pub fn emit_module(m : @ir.Module) -> String {
     buf.write_string(" {\n")
     for meth in svc.methods {
       buf.write_string("  ")
-      emit_func_sig(buf, meth, true)
+      emit_func_sig(buf, meth, true, pkg_imports)
       buf.write_char('\n')
     }
     buf.write_string("}\n")
@@ -624,7 +729,7 @@ pub fn emit_module(m : @ir.Module) -> String {
     }
     if c.ty != @ir.Infer {
       buf.write_string(" : ")
-      buf.write_string(emit_const_type(c.ty, c.value))
+      buf.write_string(emit_const_type(c.ty, c.value, pkg_imports))
     }
     buf.write_string(" = ")
     match c.value {
@@ -636,7 +741,7 @@ pub fn emit_module(m : @ir.Module) -> String {
   // Functions
   for f in m.functions {
     buf.write_string("\n///|\n")
-    emit_func_sig(buf, f, false)
+    emit_func_sig(buf, f, false, pkg_imports)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
     let fn_vars : Map[String, @ir.TypeRef] = Map([])
@@ -649,7 +754,18 @@ pub fn emit_module(m : @ir.Module) -> String {
         fn_vars[p.name] = p.ty
       }
     }
-    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs, var_types: fn_vars }
+    let cur_fn_returns_option = match f.ret_type {
+      @ir.Option(_) => true
+      _ => false
+    }
+    let cur_fn_has_errors = f.errors.length() > 0
+    let fn_ctx : EmitCtx = {
+      ..ctx,
+      ref_params: fn_refs,
+      var_types: fn_vars,
+      cur_fn_returns_option,
+      cur_fn_has_errors,
+    }
     match f.body {
       Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
       None => buf.write_string("  abort(\"unimplemented\")\n")
@@ -677,6 +793,16 @@ pub fn emit_module(m : @ir.Module) -> String {
 ///|
 /// Emit a `moon.pkg` file for a generated MoonBit package.
 pub fn emit_moon_pkg(m : @ir.Module, runtime_pkg : String) -> String {
+  emit_moon_pkg_with_deps(m, runtime_pkg, [])
+}
+
+///|
+/// Emit a `moon.pkg` file with explicit sibling package dependencies.
+pub fn emit_moon_pkg_with_deps(
+  m : @ir.Module,
+  runtime_pkg : String,
+  dep_pkgs : Array[String],
+) -> String {
   let mut needs_runtime = false
   for imp in m.imports {
     if imp == "std" ||
@@ -688,21 +814,17 @@ pub fn emit_moon_pkg(m : @ir.Module, runtime_pkg : String) -> String {
     }
   }
   let buf = StringBuilder()
-  if needs_runtime {
+  if needs_runtime || dep_pkgs.length() > 0 {
     buf.write_string("import {\n")
-    buf.write_string("  \"")
-    buf.write_string(runtime_pkg)
-    buf.write_string("\",\n")
-    for imp in m.imports {
-      if imp != "std" &&
-        imp != "base" &&
-        imp != "web" &&
-        imp != "unorm" &&
-        imp != "core" {
-        buf.write_string("  // module dependency: ")
-        buf.write_string(imp)
-        buf.write_char('\n')
-      }
+    if needs_runtime {
+      buf.write_string("  \"")
+      buf.write_string(runtime_pkg)
+      buf.write_string("\",\n")
+    }
+    for dp in dep_pkgs {
+      buf.write_string("  \"")
+      buf.write_string(dp)
+      buf.write_string("\",\n")
     }
     buf.write_string("}\n")
   } else {
