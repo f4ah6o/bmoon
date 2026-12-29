@@ -4334,12 +4334,21 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
-          if (meth == "view_range" || meth == "slice_mut") && args.length() == 2 {
+          if meth == "view_range" && args.length() == 2 {
             buf.write_string("@runtime.slice(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", @runtime.to_i32(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string("), @runtime.to_i32(")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("))")
+            return
+          }
+          if meth == "slice_mut" && args.length() == 2 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".mut_view(start=@runtime.to_i32(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string("), end=@runtime.to_i32(")
             emit_expr(buf, args[1].value, indent, ctx)
             buf.write_string("))")
             return
