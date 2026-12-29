@@ -181,7 +181,7 @@ pub impl BloodNum for Byte with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for Byte with blood_to_f32(self) {
-  self.to_float()
+  Float::from_double(self.to_double())
 }
 
 ///|
@@ -221,7 +221,7 @@ pub impl BloodNum for UInt16 with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for UInt16 with blood_to_f32(self) {
-  self.to_int().to_float()
+  Float::from_int(self.to_int())
 }
 
 ///|
@@ -261,7 +261,7 @@ pub impl BloodNum for UInt with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for UInt with blood_to_f32(self) {
-  self.to_float()
+  Float::from_double(self.to_double())
 }
 
 ///|
@@ -301,7 +301,7 @@ pub impl BloodNum for UInt64 with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for UInt64 with blood_to_f32(self) {
-  self.to_float()
+  Float::from_double(self.to_double())
 }
 
 ///|
@@ -341,7 +341,7 @@ pub impl BloodNum for Int with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for Int with blood_to_f32(self) {
-  self.to_float()
+  Float::from_int(self)
 }
 
 ///|
@@ -381,7 +381,7 @@ pub impl BloodNum for Int64 with blood_to_i64(self) {
 
 ///|
 pub impl BloodNum for Int64 with blood_to_f32(self) {
-  self.to_float()
+  Float::from_double(self.to_double())
 }
 
 ///|

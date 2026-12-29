@@ -94,21 +94,26 @@ fn rewrite_std_callee(path : String) -> String? {
 }
 
 ///|
+fn str_slice(s : String, start : Int, end : Int) -> String {
+  s.clamped_view(start~, end~).to_owned()
+}
+
+///|
 fn emit_int_lit(s : String) -> String {
   if s.has_suffix("u64") {
-    return s.view(end_offset=s.length() - 3).to_string() + "UL"
+    return str_slice(s, 0, s.length() - 3) + "UL"
   }
   if s.has_suffix("i64") {
-    return s.view(end_offset=s.length() - 3).to_string() + "L"
+    return str_slice(s, 0, s.length() - 3) + "L"
   }
   if s.has_suffix("u32") {
-    return s.view(end_offset=s.length() - 3).to_string() + "U"
+    return str_slice(s, 0, s.length() - 3) + "U"
   }
   if s.has_suffix("i32") || s.has_suffix("u16") || s.has_suffix("i16") {
-    return s.view(end_offset=s.length() - 3).to_string()
+    return str_slice(s, 0, s.length() - 3)
   }
   if s.has_suffix("u8") || s.has_suffix("i8") {
-    return s.view(end_offset=s.length() - 2).to_string()
+    return str_slice(s, 0, s.length() - 2)
   }
   s
 }
@@ -118,9 +123,9 @@ fn emit_float_lit(s : String) -> String {
   let mut core = s
   let mut is_f32 = false
   if core.has_suffix("f64") {
-    core = core.view(end_offset=core.length() - 3).to_string()
+    core = str_slice(core, 0, core.length() - 3)
   } else if core.has_suffix("f32") {
-    core = core.view(end_offset=core.length() - 3).to_string()
+    core = str_slice(core, 0, core.length() - 3)
     is_f32 = true
   }
   let has_dot = core.contains(".")
@@ -133,9 +138,7 @@ fn emit_float_lit(s : String) -> String {
     }
   }
   let normalized = if !has_dot && exp_idx > 0 {
-    core.view(end_offset=exp_idx).to_string() +
-    ".0" +
-    core.view(start_offset=exp_idx).to_string()
+    str_slice(core, 0, exp_idx) + ".0" + str_slice(core, exp_idx, core.length())
   } else if !has_dot {
     core + ".0"
   } else {
