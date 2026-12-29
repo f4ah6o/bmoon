@@ -1,5 +1,42 @@
 ///|
 /// Pure MoonBit runtime shims for Blood `std.bytes` and `std.text`.
+pub suberror Malformed {
+  Malformed(at~ : UInt64)
+}
+
+///|
+pub(all) struct BytesBuf {
+  buf : Array[Byte]
+}
+
+///|
+pub fn BytesBuf::new() -> BytesBuf {
+  { buf: [] }
+}
+
+///|
+pub fn BytesBuf::push_byte(self : BytesBuf, b : Byte) -> Unit {
+  self.buf.push(b)
+}
+
+///|
+pub fn BytesBuf::push_bytes(self : BytesBuf, bs : Array[Byte]) -> Unit {
+  for b in bs {
+    self.buf.push(b)
+  }
+}
+
+///|
+pub fn BytesBuf::as_bytes(self : BytesBuf) -> Array[Byte] {
+  self.buf
+}
+
+///|
+pub fn BytesBuf::length(self : BytesBuf) -> Int {
+  self.buf.length()
+}
+
+///|
 pub fn bytes_of_str(s : String) -> Array[Byte] {
   let out : Array[Byte] = []
   for ch in s {
@@ -21,6 +58,158 @@ pub fn bytes_of_str(s : String) -> Array[Byte] {
     }
   }
   out
+}
+
+///|
+pub fn bytes_to_array(b : Bytes) -> Array[Byte] {
+  let out : Array[Byte] = []
+  for i = 0; i < b.length(); i = i + 1 {
+    out.push(b[i])
+  }
+  out
+}
+
+///|
+pub trait ToByteArray {
+  to_byte_array(Self) -> Array[Byte]
+}
+
+///|
+pub impl ToByteArray for Array[Byte] with to_byte_array(self) {
+  self
+}
+
+///|
+pub impl ToByteArray for String with to_byte_array(self) {
+  bytes_of_str(self)
+}
+
+///|
+pub impl ToByteArray for Bytes with to_byte_array(self) {
+  bytes_to_array(self)
+}
+
+///|
+pub impl ToByteArray for BytesBuf with to_byte_array(self) {
+  self.buf
+}
+
+///|
+pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
+  x.to_byte_array()
+}
+
+///|
+pub fn[T] slice(arr : Array[T], start : Int, end : Int) -> Array[T] {
+  let out : Array[T] = []
+  let lo = if start < 0 { 0 } else { start }
+  let hi = if end > arr.length() { arr.length() } else { end }
+  for i = lo; i < hi; i = i + 1 {
+    out.push(arr[i])
+  }
+  out
+}
+
+///|
+pub fn[T] slice_from(arr : Array[T], start : Int) -> Array[T] {
+  slice(arr, start, arr.length())
+}
+
+///|
+pub fn bytes_eq(a : Array[Byte], b : Bytes) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i = 0; i < a.length(); i = i + 1 {
+    if a[i] != b[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+pub(all) struct Utf8Decoded {
+  cp : Int
+  len : UInt64
+}
+
+///|
+pub fn bytes_utf8_step(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
+  let idx = i.to_int()
+  let n = b.length()
+  if idx < 0 || idx >= n {
+    raise Malformed(at=i)
+  }
+  let b0 = b[idx].to_int()
+  if b0 < 0x80 {
+    return 1UL
+  }
+  if b0 >= 0xc2 && b0 <= 0xdf {
+    if idx + 1 >= n {
+      raise Malformed(at=i)
+    }
+    let b1 = b[idx + 1].to_int()
+    if (b1 & 0xc0) != 0x80 {
+      raise Malformed(at=i)
+    }
+    return 2UL
+  }
+  if b0 >= 0xe0 && b0 <= 0xef {
+    if idx + 2 >= n {
+      raise Malformed(at=i)
+    }
+    let b1 = b[idx + 1].to_int()
+    let b2 = b[idx + 2].to_int()
+    if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 {
+      raise Malformed(at=i)
+    }
+    if (b0 == 0xe0 && b1 < 0xa0) || (b0 == 0xed && b1 >= 0xa0) {
+      raise Malformed(at=i)
+    }
+    return 3UL
+  }
+  if b0 >= 0xf0 && b0 <= 0xf4 {
+    if idx + 3 >= n {
+      raise Malformed(at=i)
+    }
+    let b1 = b[idx + 1].to_int()
+    let b2 = b[idx + 2].to_int()
+    let b3 = b[idx + 3].to_int()
+    if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 || (b3 & 0xc0) != 0x80 {
+      raise Malformed(at=i)
+    }
+    if (b0 == 0xf0 && b1 < 0x90) || (b0 == 0xf4 && b1 >= 0x90) {
+      raise Malformed(at=i)
+    }
+    return 4UL
+  }
+  raise Malformed(at=i)
+}
+
+///|
+pub fn bytes_decode_utf8_at(
+  b : Array[Byte],
+  i : UInt64,
+) -> Utf8Decoded raise Malformed {
+  let step = bytes_utf8_step(b, i)
+  let idx = i.to_int()
+  let b0 = b[idx].to_int()
+  let cp = if step == 1UL {
+    b0
+  } else if step == 2UL {
+    ((b0 & 0x1f) << 6) | (b[idx + 1].to_int() & 0x3f)
+  } else if step == 3UL {
+    ((b0 & 0x0f) << 12) |
+    ((b[idx + 1].to_int() & 0x3f) << 6) |
+    (b[idx + 2].to_int() & 0x3f)
+  } else {
+    ((b0 & 0x07) << 18) |
+    ((b[idx + 1].to_int() & 0x3f) << 12) |
+    ((b[idx + 2].to_int() & 0x3f) << 6) |
+    (b[idx + 3].to_int() & 0x3f)
+  }
+  { cp, len: step }
 }
 
 ///|
