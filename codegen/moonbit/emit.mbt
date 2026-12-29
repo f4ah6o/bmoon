@@ -706,7 +706,8 @@ fn build_emit_ctx(
               let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
               for idx = 0; idx < f.params.length(); idx = idx + 1 {
                 let p = f.params[idx]
-                if !flags[idx] &&
+                if idx < flags.length() &&
+                  !flags[idx] &&
                   p.is_mut &&
                   p.name != "self" &&
                   block_directly_mutates_var(blk, p.name, tmp_ctx) {
