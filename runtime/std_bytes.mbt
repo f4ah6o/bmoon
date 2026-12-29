@@ -1372,6 +1372,11 @@ pub fn perf_set_clock(provider : (() -> UInt64)?) -> Unit {
 }
 
 ///|
+pub fn perf_get_clock() -> (() -> UInt64)? {
+  perf_clock_provider.val
+}
+
+///|
 pub fn perf_now_ns() -> UInt64 {
   match perf_clock_provider.val {
     Some(clock) => clock()

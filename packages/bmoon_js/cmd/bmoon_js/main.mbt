@@ -7,12 +7,17 @@ fn parse_u64_arg(s : String) -> UInt64? {
     return None
   }
   let mut acc = 0UL
+  let max_u64 = 0xffff_ffff_ffff_ffffUL
   for ch in s {
     let cp = ch.to_int()
     if cp < '0'.to_int() || cp > '9'.to_int() {
       return None
     }
-    acc = acc * 10UL + (cp - '0'.to_int()).to_uint64()
+    let d = (cp - '0'.to_int()).to_uint64()
+    if acc > (max_u64 - d) / 10UL {
+      return None
+    }
+    acc = acc * 10UL + d
   }
   Some(acc)
 }
@@ -28,7 +33,19 @@ fn json_escape(s : String) -> String {
       '\n' => sb.write_string("\\n")
       '\r' => sb.write_string("\\r")
       '\t' => sb.write_string("\\t")
-      _ => sb.write_char(ch)
+      _ => {
+        let cp = ch.to_int()
+        if cp < 0x20 {
+          let hex = "0123456789abcdef"
+          sb.write_string("\\u00")
+          sb.write_char(
+            Int::unsafe_to_char(hex.code_unit_at((cp >> 4) & 0xf).to_int()),
+          )
+          sb.write_char(Int::unsafe_to_char(hex.code_unit_at(cp & 0xf).to_int()))
+        } else {
+          sb.write_char(ch)
+        }
+      }
     }
   }
   sb.write_char('"')
@@ -165,6 +182,11 @@ fn main {
       }
       i = i + 2
     } else if a == "-" {
+      if read_stdin || file_path is Some(_) || eval_code is Some(_) {
+        host_write_stderr_line("bmoon-js: conflicting input sources")
+        host_exit(64)
+        return
+      }
       read_stdin = true
       i = i + 1
     } else if a.has_prefix("-") {
@@ -172,6 +194,11 @@ fn main {
       host_exit(64)
       return
     } else {
+      if read_stdin || file_path is Some(_) || eval_code is Some(_) {
+        host_write_stderr_line("bmoon-js: conflicting input sources")
+        host_exit(64)
+        return
+      }
       file_path = Some(a)
       i = i + 1
     }

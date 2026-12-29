@@ -62,6 +62,9 @@ static void bmoon_init_argv(void) {
 }
 
 static moonbit_bytes_t bmoon_bytes_from_buf(const void *src, size_t n) {
+  if (n > (size_t)INT32_MAX) {
+    return moonbit_make_bytes(0, 0);
+  }
   moonbit_bytes_t out = moonbit_make_bytes((int32_t)n, 0);
   if (n > 0 && src) {
     memcpy(out, src, n);
@@ -117,8 +120,29 @@ moonbit_bytes_t bmoon_host_read_file(moonbit_bytes_t path_bytes) {
     return err;
   }
   for (;;) {
+    if (len >= (size_t)INT32_MAX - 1) {
+      free(buf);
+      fclose(f);
+      const char *msg = "file too large";
+      size_t mlen = strlen(msg);
+      moonbit_bytes_t err = moonbit_make_bytes((int32_t)(mlen + 1), 0);
+      err[0] = 0;
+      memcpy(err + 1, msg, mlen);
+      return err;
+    }
     if (len + 4096 > cap) {
-      cap *= 2;
+      size_t new_cap = cap > ((size_t)INT32_MAX - 1) / 2 ? ((size_t)INT32_MAX - 1) : cap * 2;
+      if (new_cap <= cap) {
+        free(buf);
+        fclose(f);
+        const char *msg = "file too large";
+        size_t mlen = strlen(msg);
+        moonbit_bytes_t err = moonbit_make_bytes((int32_t)(mlen + 1), 0);
+        err[0] = 0;
+        memcpy(err + 1, msg, mlen);
+        return err;
+      }
+      cap = new_cap;
       uint8_t *nb = (uint8_t *)realloc(buf, cap);
       if (!nb) {
         free(buf);
@@ -134,6 +158,15 @@ moonbit_bytes_t bmoon_host_read_file(moonbit_bytes_t path_bytes) {
     if (n == 0) break;
   }
   fclose(f);
+  if (len >= (size_t)INT32_MAX) {
+    free(buf);
+    const char *msg = "file too large";
+    size_t mlen = strlen(msg);
+    moonbit_bytes_t err = moonbit_make_bytes((int32_t)(mlen + 1), 0);
+    err[0] = 0;
+    memcpy(err + 1, msg, mlen);
+    return err;
+  }
   moonbit_bytes_t out = moonbit_make_bytes((int32_t)(len + 1), 0);
   out[0] = 1;
   if (len > 0) memcpy(out + 1, buf, len);

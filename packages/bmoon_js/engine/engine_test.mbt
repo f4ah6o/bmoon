@@ -35,6 +35,15 @@ test "engine typed values, identity, cycles, GC rooting, and isolation" {
   }
   assert_true(ctx1.same_handle(h1, h2))
   assert_true(!ctx1.same_handle(h1, h3))
+  // Cross-context handle isolation: foreign handles are rejected and cannot release another context's roots
+  let foreign_rejected = try {
+    ignore(ctx2.get_property(h1, "x"))
+    false
+  } catch {
+    EngineError(err) => err.kind == ReferenceError
+  }
+  assert_true(foreign_rejected)
+  ctx2.release_handle(h1)
   ctx1.collect_garbage()
   assert_eq(ctx1.get_property(h1, "x"), Number(10.0))
 
@@ -140,4 +149,45 @@ test "engine enforces instruction budget and heap limit" {
   }
   assert_true(oom)
   ctx_mem.dispose()
+
+  // Instruction budget must still trigger even if a custom constant wall-clock provider is installed,
+  // and must restore the custom provider afterward.
+  let clock_calls : Ref[Int] = { val: 0 }
+  set_clock_provider(
+    Some(fn() {
+      clock_calls.val = clock_calls.val + 1
+      1_000_000_000UL
+    }),
+  )
+  let ctx_budget = Context::new(
+    config={
+      ..EngineConfig::default(),
+      instruction_budget: 20UL,
+    },
+  )
+  let budget_timed_out = try {
+    ignore(
+      ctx_budget.eval_and_drain(
+        "Promise.resolve().then(() => { while (true) {} });",
+        filename="budget_microtask.js",
+      ),
+    )
+    false
+  } catch {
+    EngineError(err) => err.kind == TimeoutError
+  }
+  assert_true(budget_timed_out)
+  assert_eq(clock_calls.val, 0)
+  // Verify the previous clock provider was restored
+  let ctx_wall = Context::new(
+    config={
+      ..EngineConfig::default(),
+      timeout_ms: 100UL,
+    },
+  )
+  assert_eq(ctx_wall.eval("1 + 2"), Number(3.0))
+  assert_true(clock_calls.val > 0)
+  set_clock_provider(None)
+  ctx_budget.dispose()
+  ctx_wall.dispose()
 }

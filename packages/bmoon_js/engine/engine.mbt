@@ -78,6 +78,7 @@ pub(all) enum JsHandleKind {
 
 ///|
 pub(all) struct JsHandle {
+  context_id : Int
   id : Int
   kind : JsHandleKind
 } derive(Eq, Debug)
@@ -359,6 +360,25 @@ fn Context::arm_limits(self : Context) -> Unit {
 }
 
 ///|
+fn Context::begin_limits(self : Context) -> (Bool, (() -> UInt64)?) {
+  let prev_clock = @runtime.perf_get_clock()
+  let override_clock = self.timeout_ms == 0UL && self.instruction_budget > 0UL
+  if override_clock {
+    @runtime.perf_set_clock(None)
+  }
+  self.arm_limits()
+  (override_clock, prev_clock)
+}
+
+///|
+fn end_limits(guard_state : (Bool, (() -> UInt64)?)) -> Unit {
+  let (override_clock, prev_clock) = guard_state
+  if override_clock {
+    @runtime.perf_set_clock(prev_clock)
+  }
+}
+
+///|
 fn Context::root_handle(
   self : Context,
   raw : @js.Value,
@@ -367,7 +387,7 @@ fn Context::root_handle(
   let r = self.rt.root(raw)
   let id = self.roots.length()
   self.roots.push(Some(r))
-  { id, kind }
+  { context_id: self.id, id, kind }
 }
 
 ///|
@@ -376,7 +396,9 @@ fn Context::resolve_handle(
   handle : JsHandle,
 ) -> @js.Value raise EngineError {
   self.ensure_alive()
-  if handle.id < 0 || handle.id >= self.roots.length() {
+  if handle.context_id != self.id ||
+    handle.id < 0 ||
+    handle.id >= self.roots.length() {
     raise EngineError({
       kind: ReferenceError,
       name: "ReferenceError",
@@ -407,7 +429,9 @@ pub fn Context::release_handle(self : Context, handle : JsHandle) -> Unit {
   if self.disposed {
     return
   }
-  if handle.id >= 0 && handle.id < self.roots.length() {
+  if handle.context_id == self.id &&
+    handle.id >= 0 &&
+    handle.id < self.roots.length() {
     match self.roots[handle.id] {
       Some(r) => {
         self.rt.unroot(r)
@@ -607,13 +631,11 @@ fn Context::extract_error(
 }
 
 ///|
-pub fn Context::eval(
+fn Context::eval_armed(
   self : Context,
   source : String,
-  filename? : String = "<eval>",
+  filename : String,
 ) -> JsValue raise EngineError {
-  self.ensure_alive()
-  self.arm_limits()
   try {
     let raw = self.rt.eval_script(source, filename)
     self.from_raw(raw)
@@ -624,9 +646,7 @@ pub fn Context::eval(
 }
 
 ///|
-pub fn Context::drain_microtasks(self : Context) -> Unit raise EngineError {
-  self.ensure_alive()
-  self.arm_limits()
+fn Context::drain_microtasks_armed(self : Context) -> Unit raise EngineError {
   try {
     self.rt.run_jobs()
   } catch {
@@ -636,14 +656,59 @@ pub fn Context::drain_microtasks(self : Context) -> Unit raise EngineError {
 }
 
 ///|
+pub fn Context::eval(
+  self : Context,
+  source : String,
+  filename? : String = "<eval>",
+) -> JsValue raise EngineError {
+  self.ensure_alive()
+  let guard_state = self.begin_limits()
+  try {
+    let v = self.eval_armed(source, filename)
+    end_limits(guard_state)
+    v
+  } catch {
+    err => {
+      end_limits(guard_state)
+      raise err
+    }
+  }
+}
+
+///|
+pub fn Context::drain_microtasks(self : Context) -> Unit raise EngineError {
+  self.ensure_alive()
+  let guard_state = self.begin_limits()
+  try {
+    self.drain_microtasks_armed()
+    end_limits(guard_state)
+  } catch {
+    err => {
+      end_limits(guard_state)
+      raise err
+    }
+  }
+}
+
+///|
 pub fn Context::eval_and_drain(
   self : Context,
   source : String,
   filename? : String = "<eval>",
 ) -> JsValue raise EngineError {
-  let v = self.eval(source, filename~)
-  self.drain_microtasks()
-  v
+  self.ensure_alive()
+  let guard_state = self.begin_limits()
+  try {
+    let v = self.eval_armed(source, filename)
+    self.drain_microtasks_armed()
+    end_limits(guard_state)
+    v
+  } catch {
+    err => {
+      end_limits(guard_state)
+      raise err
+    }
+  }
 }
 
 ///|
@@ -693,13 +758,21 @@ pub fn Context::call_function(
   for a in args {
     raw_args.push(self.to_raw(a))
   }
-  self.arm_limits()
+  let guard_state = self.begin_limits()
   try {
     let res = self.rt.call(f_raw, this_raw, raw_args)
-    self.from_raw(res)
+    let out = self.from_raw(res)
+    end_limits(guard_state)
+    out
   } catch {
-    @js.Throw(v~) => raise EngineError(self.extract_error(v, "<call>"))
-    err => raise EngineError(unexpected_error(err, "<call>"))
+    @js.Throw(v~) => {
+      end_limits(guard_state)
+      raise EngineError(self.extract_error(v, "<call>"))
+    }
+    err => {
+      end_limits(guard_state)
+      raise EngineError(unexpected_error(err, "<call>"))
+    }
   }
 }
 
