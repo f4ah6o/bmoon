@@ -1189,7 +1189,7 @@ pub fn emit_module_with_imports_and_consts(
   for t in m.tests {
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
-      if block_uses_var(t.body, "js") && !ctx.pkg_imports.contains("js") {
+      if block_uses_root_js(t.body) && !ctx.pkg_imports.contains("js") {
         buf.write_string("// skipped integration test requiring root module 'js': ")
         buf.write_string(t.name)
         buf.write_char('\n')

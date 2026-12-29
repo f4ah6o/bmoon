@@ -905,6 +905,126 @@ fn stmt_uses_var(stmt : @ir.Stmt, name : String) -> Bool {
 }
 
 ///|
+fn expr_uses_root_js(e : @ir.Expr) -> Bool {
+  match e {
+    Field(Var("js"), sub) =>
+      sub != "ast" &&
+      sub != "parse" &&
+      sub != "num" &&
+      sub != "big" &&
+      sub != "date" &&
+      sub != "json" &&
+      sub != "regexp"
+    Call(callee, _, args) => {
+      if expr_uses_root_js(callee) {
+        return true
+      }
+      for a in args {
+        if expr_uses_root_js(a.value) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => expr_uses_root_js(inner)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_uses_root_js(a) || expr_uses_root_js(b)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if expr_uses_root_js(x) {
+          return true
+        }
+      }
+      false
+    }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      block_uses_root_js(blk)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
+      expr_uses_root_js(c) ||
+      block_uses_root_js(tb) ||
+      (match eb {
+        Some(x) => expr_uses_root_js(x)
+        None => false
+      })
+    Match(scrut, arms) => {
+      if expr_uses_root_js(scrut) {
+        return true
+      }
+      for arm in arms {
+        if expr_uses_root_js(arm.body) {
+          return true
+        }
+      }
+      false
+    }
+    TryCatch(blk, arms) => {
+      if block_uses_root_js(blk) {
+        return true
+      }
+      for arm in arms {
+        if expr_uses_root_js(arm.body) {
+          return true
+        }
+      }
+      false
+    }
+    Closure(_, _, body) => expr_uses_root_js(body)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
+      expr_uses_root_js(c) || block_uses_root_js(blk)
+    _ => false
+  }
+}
+
+///|
+fn block_uses_root_js(blk : @ir.Block) -> Bool {
+  for stmt in blk.stmts {
+    let hit = match stmt {
+      Assign(_, lhs, rhs) => expr_uses_root_js(lhs) || expr_uses_root_js(rhs)
+      Let(_, _, _, init_opt, else_opt) =>
+        (match init_opt {
+          Some(e) => expr_uses_root_js(e)
+          None => false
+        }) ||
+        (match else_opt {
+          Some(b) => block_uses_root_js(b)
+          None => false
+        })
+      TryFinally(body, defers) => {
+        let mut dhit = block_uses_root_js(body)
+        for d in defers {
+          if expr_uses_root_js(d) {
+            dhit = true
+          }
+        }
+        dhit
+      }
+      Return(e_opt) | Break(_, e_opt) =>
+        match e_opt {
+          Some(e) => expr_uses_root_js(e)
+          None => false
+        }
+      Continue(_) => false
+      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+        expr_uses_root_js(c) || block_uses_root_js(b)
+      Loop(_, b) => block_uses_root_js(b)
+      ExprStmt(e) => expr_uses_root_js(e)
+    }
+    if hit {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn block_uses_var(blk : @ir.Block, name : String) -> Bool {
   for stmt in blk.stmts {
     if stmt_uses_var(stmt, name) {
@@ -2778,6 +2898,14 @@ fn emit_expr(
             return
           }
           if meth == "to_vec" && args.length() == 0 {
+            match infer_expr_type(recv, ctx) {
+              @ir.Array(elem) if is_plain_struct_type(elem, ctx) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".map(fn(_x) { _x._bmoon_copy() })")
+                return
+              }
+              _ => ()
+            }
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(".copy()")
             return
@@ -2918,9 +3046,13 @@ fn emit_expr(
               return
             }
             match rt {
-              @ir.Array(_) => {
-                emit_expr(buf, recv, indent, ctx)
-                buf.write_string(".copy()")
+              @ir.Array(elem) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                if is_plain_struct_type(elem, ctx) {
+                  buf.write_string(".map(fn(_x) { _x._bmoon_copy() })")
+                } else {
+                  buf.write_string(".copy()")
+                }
                 return
               }
               _ => ()
