@@ -323,6 +323,12 @@ pub fn tokenize(
           col = col + 1
           buf.write_string("\\\\")
         } else if tch == '$' {
+          if i + 1 < n && chars[i + 1] == '$' {
+            col = col + 2
+            buf.write_string("\\$")
+            i = i + 2
+            continue
+          }
           col = col + 1
           buf.write_string("\\$")
         } else {
