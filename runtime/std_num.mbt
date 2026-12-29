@@ -160,12 +160,146 @@ pub fn f64_fma(a : Double, b : Double, c : Double) -> Double {
 }
 
 ///|
+fn pow10_f64(exp : Int) -> Double {
+  let mut e = exp
+  let mut base = 10.0
+  let mut res = 1.0
+  while e > 0 {
+    if (e & 1) == 1 {
+      res = res * base
+    }
+    base = base * base
+    e = e >> 1
+  }
+  res
+}
+
+///|
 pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
-  let s = text_from_utf8_slice(b)
-  try {
-    @strconv.parse_double(s)
-  } catch {
-    _ => raise Malformed(at=0UL)
+  let bs = b.to_byte_array()
+  let n = bs.length()
+  if n == 0 {
+    raise Malformed(at=0UL)
+  }
+  let mut i = 0
+  let mut neg = false
+  if bs[i] == b'-' {
+    neg = true
+    i = i + 1
+  } else if bs[i] == b'+' {
+    i = i + 1
+  }
+  if i >= n {
+    raise Malformed(at=i.to_uint64())
+  }
+  let s = text_from_utf8_slice(bs)
+  if s == "Infinity" || s == "+Infinity" || s == "inf" || s == "+inf" {
+    return f64_infinity
+  }
+  if s == "-Infinity" || s == "-inf" {
+    return f64_neg_infinity
+  }
+  if s == "NaN" || s == "nan" || s == "+NaN" || s == "-NaN" {
+    return f64_nan
+  }
+  let mut mant : UInt64 = 0UL
+  let mut sig_digits = 0
+  let mut exp10 = 0
+  let mut has_digits = false
+  let mut seen_dot = false
+  while i < n {
+    let ch = bs[i]
+    if ch >= b'0' && ch <= b'9' {
+      has_digits = true
+      let d = (ch.to_int() - 48).to_uint64()
+      if sig_digits == 0 && d == 0UL {
+        if seen_dot {
+          exp10 = exp10 - 1
+        }
+      } else if sig_digits < 19 {
+        mant = mant * 10UL + d
+        sig_digits = sig_digits + 1
+        if seen_dot {
+          exp10 = exp10 - 1
+        }
+      } else if !seen_dot {
+        exp10 = exp10 + 1
+      }
+      i = i + 1
+    } else if ch == b'.' && !seen_dot {
+      seen_dot = true
+      i = i + 1
+    } else {
+      break
+    }
+  }
+  if !has_digits {
+    raise Malformed(at=i.to_uint64())
+  }
+  if i < n && (bs[i] == b'e' || bs[i] == b'E') {
+    i = i + 1
+    let mut exp_neg = false
+    if i < n && bs[i] == b'-' {
+      exp_neg = true
+      i = i + 1
+    } else if i < n && bs[i] == b'+' {
+      i = i + 1
+    }
+    if i >= n || bs[i] < b'0' || bs[i] > b'9' {
+      raise Malformed(at=i.to_uint64())
+    }
+    let mut e_val = 0
+    while i < n && bs[i] >= b'0' && bs[i] <= b'9' {
+      if e_val < 100000 {
+        e_val = e_val * 10 + (bs[i].to_int() - 48)
+      }
+      i = i + 1
+    }
+    if exp_neg {
+      exp10 = exp10 - e_val
+    } else {
+      exp10 = exp10 + e_val
+    }
+  }
+  if i != n {
+    raise Malformed(at=i.to_uint64())
+  }
+  let val = if mant == 0UL {
+    0.0
+  } else if exp10 == 0 {
+    mant.to_double()
+  } else if exp10 > 0 {
+    if exp10 > 308 {
+      f64_infinity
+    } else if exp10 <= 22 {
+      mant.to_double() * pow10_f64(exp10)
+    } else {
+      let mut v = mant.to_double() * pow10_f64(22)
+      let rem = exp10 - 22
+      if rem > 308 {
+        f64_infinity
+      } else {
+        v = v * pow10_f64(rem)
+        v
+      }
+    }
+  } else {
+    let neg_e = -exp10
+    if neg_e > 350 {
+      0.0
+    } else if neg_e <= 22 {
+      mant.to_double() / pow10_f64(neg_e)
+    } else if neg_e <= 308 {
+      mant.to_double() / pow10_f64(neg_e)
+    } else {
+      let v = mant.to_double() / pow10_f64(300)
+      v / pow10_f64(neg_e - 300)
+    }
+  }
+  if neg {
+    -val
+  } else {
+    val
   }
 }
 

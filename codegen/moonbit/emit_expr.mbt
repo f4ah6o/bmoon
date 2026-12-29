@@ -1353,7 +1353,7 @@ fn emit_expr(
             return
           }
           if dotted == "Vec.with_capacity" && args.length() == 1 {
-            buf.write_string("Array::new(capacity=(")
+            buf.write_string("Array(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return

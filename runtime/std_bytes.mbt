@@ -16,7 +16,7 @@ pub fn BytesBuf::new() -> BytesBuf {
 
 ///|
 pub fn[T : BloodNum] BytesBuf::with_capacity(n : T) -> BytesBuf {
-  { buf: Array::new(capacity=n.blood_to_i32()) }
+  { buf: Array(capacity=n.blood_to_i32()) }
 }
 
 ///|
@@ -152,7 +152,7 @@ pub impl ToByteArray for BytesBuf with to_byte_array(self) {
 
 ///|
 pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
-  let out : Array[Byte] = Array::new(capacity=self.length())
+  let out : Array[Byte] = Array(capacity=self.length())
   for i = 0; i < self.length(); i = i + 1 {
     out.push(self[i])
   }
@@ -223,7 +223,7 @@ pub impl[T] Sliceable for Array[T] with blood_slice(self, start, end) {
 
 ///|
 pub impl[T] Sliceable for Array[T] with blood_slice_from(self, start) {
-  self.blood_slice(start, self.length())
+  Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
@@ -251,7 +251,7 @@ pub impl[T] Sliceable for FixedArray[T] with blood_slice(self, start, end) {
 
 ///|
 pub impl[T] Sliceable for FixedArray[T] with blood_slice_from(self, start) {
-  self.blood_slice(start, self.length())
+  Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
@@ -276,7 +276,7 @@ pub impl Sliceable for Bytes with blood_slice(self, start, end) {
 
 ///|
 pub impl Sliceable for Bytes with blood_slice_from(self, start) {
-  self.blood_slice(start, self.length())
+  Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
@@ -300,7 +300,7 @@ pub impl Sliceable for String with blood_slice(self, start, end) {
 
 ///|
 pub impl Sliceable for String with blood_slice_from(self, start) {
-  self.blood_slice(start, self.length())
+  Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
