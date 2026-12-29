@@ -757,6 +757,7 @@ fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
   let error_field_types : Map[String, @ir.TypeRef] = Map([])
@@ -883,6 +884,48 @@ fn build_emit_ctx(
         Some(@ir.StringLit(_)) => var_types[c.name] = @ir.Str
         Some(@ir.BoolLit(_)) => var_types[c.name] = @ir.Bool
         _ => ()
+      }
+    }
+  }
+  // Populate cross-package metadata from imported sibling modules
+  for em in ext_mods {
+    if em.name == m.name {
+      continue
+    }
+    let prefix = match pkg_imports.get(em.name) {
+      Some(a) if a.length() > 0 => a + "."
+      _ => continue
+    }
+    for s in em.structs {
+      let sk = prefix + s.name
+      if !struct_defs.contains(sk) {
+        struct_defs[sk] = s
+      }
+    }
+    for f in em.functions {
+      let key = match f.receiver {
+        None => prefix + f.name
+        Some(recv) => prefix + recv + "::" + f.name
+      }
+      if !fn_param_types.contains(key) {
+        let bs : Array[Bool] = []
+        let pt : Array[@ir.TypeRef] = []
+        for p in f.params {
+          bs.push(p.ty == @ir.Array(@ir.U8))
+          pt.push(p.ty)
+        }
+        fn_byte_slice_params[key] = bs
+        fn_param_types[key] = pt
+        if f.ret_type != @ir.Infer {
+          fn_ret_types[key] = f.ret_type
+        }
+        fn_has_errors[key] = f.errors.length() > 0
+      }
+    }
+    for c in em.consts {
+      let ck = prefix + c.name
+      if !var_types.contains(ck) && c.ty != @ir.Infer {
+        var_types[ck] = c.ty
       }
     }
   }
@@ -1126,7 +1169,18 @@ pub fn emit_module_with_imports_and_consts(
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
 ) -> String {
-  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts)
+  emit_module_with_ext(m, pkg_imports, pkg_renamed_consts, [])
+}
+
+///|
+/// Emit Pure MoonBit source code with cross-package import aliases, renamed consts, and sibling IR modules.
+pub fn emit_module_with_ext(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
+) -> String {
+  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts, ext_mods)
   let mutated_fields : Map[String, Bool] = Map([])
   for f in m.functions {
     match f.body {

@@ -977,8 +977,8 @@ fn main {
         }
       }
     }
-    let mbt_code = @moonbit.emit_module_with_imports_and_consts(
-      emit_mod, pkg_imports, all_renamed_consts,
+    let mbt_code = @moonbit.emit_module_with_ext(
+      emit_mod, pkg_imports, all_renamed_consts, lowered.modules,
     )
     let mut lines = 1
     for ch in mbt_code {

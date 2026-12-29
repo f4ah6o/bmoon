@@ -359,7 +359,12 @@ fn expr_can_raise(e : @ir.Expr, ctx : EmitCtx) -> Bool {
             | "std.num.parse_i64"
             | "std.num.parse_f64_bytes"
             | "std.bigint.BigInt.parse_radix" => return true
-            _ => ()
+            other => {
+              let q = rewrite_pkg_qualified(other, ctx.pkg_imports, Map([]))
+              if ctx.fn_has_errors.get(q) == Some(true) {
+                return true
+              }
+            }
           }
         None => ()
       }
@@ -603,7 +608,13 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.simd.u16x16.splat"
             | "std.simd.u16x16.select" =>
               return @ir.Named("simd", [@ir.U16, @ir.Named("16", [])])
-            _ => ()
+            other => {
+              let q = rewrite_pkg_qualified(other, ctx.pkg_imports, Map([]))
+              match ctx.fn_ret_types.get(q) {
+                Some(rt) => return rt
+                None => ()
+              }
+            }
           }
         None => ()
       }
@@ -696,10 +707,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         _ => @ir.Infer
       }
     }
-    Index(recv, _) =>
-      match infer_expr_type(recv, ctx) {
-        @ir.Array(elem) | @ir.FixedArray(elem, _) => elem
-        _ => @ir.Infer
+    Index(recv, idx) =>
+      match idx {
+        Range(_, _, _) => infer_expr_type(recv, ctx)
+        _ =>
+          match infer_expr_type(recv, ctx) {
+            @ir.Array(elem) | @ir.FixedArray(elem, _) => elem
+            _ => @ir.Infer
+          }
       }
     ArrayLit(es) =>
       if es.length() > 0 {
@@ -864,12 +879,16 @@ fn emit_expr_with_hint(
         op == "&" ||
         op == "|" ||
         op == "^" {
+        let lt = infer_expr_type(lhs, ctx)
+        let rt = infer_expr_type(rhs, ctx)
+        let lhint = if rt != @ir.Infer && lt == @ir.Infer { rt } else { hint }
+        let rhint = if lt != @ir.Infer && rt == @ir.Infer { lt } else { hint }
         buf.write_char('(')
-        emit_expr_with_hint(buf, lhs, hint, indent, ctx, true)
+        emit_expr_with_hint(buf, lhs, lhint, indent, ctx, true)
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        emit_expr_with_hint(buf, rhs, hint, indent, ctx, true)
+        emit_expr_with_hint(buf, rhs, rhint, indent, ctx, true)
         buf.write_char(')')
       } else if as_operand {
         emit_operand_expr(buf, e, indent, ctx)
@@ -2530,7 +2549,7 @@ fn emit_pattern(
         buf.write_string("@runtime.")
       } else if enum_name.length() == 0 &&
         variant_name == "NotFound" &&
-        !ctx.error_types.contains("NotFound") {
+        !ctx.struct_defs.contains("NotFound") {
         buf.write_string("@runtime.NotFound")
         return
       } else if enum_name == "Ordering" || enum_name == "std.cmp.Ordering" {
@@ -4129,14 +4148,43 @@ fn emit_expr(
         }
         _ => ()
       }
-      // Check local function byte-slice and pass-by-ref parameters
-      let (callee_key, arg_offset) : (String?, Int) = match callee {
-        Var(fn_name) => (Some(fn_name), 0)
-        Field(recv, meth) =>
-          match recv {
-            Var(tname) if ctx.struct_defs.contains(tname) ||
-              ctx.enum_defs.contains(tname) => (Some(tname + "::" + meth), 0)
-            _ =>
+      // Check local & cross-package function byte-slice and pass-by-ref parameters
+      let (callee_key, arg_offset) : (String?, Int) = match ir_expr_chain_parts(
+        callee,
+      ) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
+          if q != dotted && ctx.fn_param_types.contains(q) {
+            (Some(q), 0)
+          } else {
+            match callee {
+              Var(fn_name) => (Some(fn_name), 0)
+              Field(recv, meth) =>
+                match recv {
+                  Var(tname) if ctx.struct_defs.contains(tname) ||
+                    ctx.enum_defs.contains(tname) =>
+                    (Some(tname + "::" + meth), 0)
+                  _ =>
+                    match infer_expr_type(recv, ctx) {
+                      @ir.Named(tname, _) => {
+                        let local_t = rewrite_pkg_qualified(
+                          tname,
+                          ctx.pkg_imports,
+                          Map([]),
+                        )
+                        (Some(local_t + "::" + meth), 1)
+                      }
+                      _ => (None, 0)
+                    }
+                }
+              _ => (None, 0)
+            }
+          }
+        }
+        None =>
+          match callee {
+            Field(recv, meth) =>
               match infer_expr_type(recv, ctx) {
                 @ir.Named(tname, _) => {
                   let local_t = rewrite_pkg_qualified(
@@ -4148,8 +4196,8 @@ fn emit_expr(
                 }
                 _ => (None, 0)
               }
+            _ => (None, 0)
           }
-        _ => (None, 0)
       }
       let bs_flags : Array[Bool]? = match callee_key {
         Some(k) => ctx.fn_byte_slice_params.get(k)

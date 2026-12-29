@@ -39,7 +39,7 @@ pub(all) struct WebOptions {
   mut scripts : Bool
   mut memory_limit : UInt64
   mut timings : Bool
-  mut random_seed : UInt64
+  mut random_seed : String
 }
 
 ///|
@@ -113,6 +113,11 @@ pub impl WebDefault for Unit with web_default() {
 }
 
 ///|
+pub(all) struct WebChanges {
+  mut truncated : Bool
+}
+
+///|
 pub(all) struct WebHost[P, S] {
   mut id : Int
   mut html_api : WebHtmlApi[P]
@@ -130,6 +135,7 @@ pub(all) struct WebHost[P, S] {
   mut events : Array[UInt]
   mut clock : WebClock
   mut at : UInt64
+  mut changes : WebChanges
 }
 
 ///|
@@ -140,7 +146,7 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
       bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
     script_cache: WebDefault::web_default(),
-    o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: 0UL },
+    o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: "" },
     cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: {
       recording_coverage: false,
@@ -158,6 +164,7 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
     events: [],
     clock: { total: 0UL },
     at: 0UL,
+    changes: { truncated: false },
   }
 }
 
