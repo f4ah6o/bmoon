@@ -107,5 +107,9 @@ jobs:
               echo "=== Failing test context around line $FAIL_LINE ==="
               nl -ba generated/js/module.mbt | sed -n "$((FAIL_LINE > 5 ? FAIL_LINE - 5 : 1)),$((FAIL_LINE + 55))p"
             fi
+            echo "=== slice_mut usages in blood-browser js ==="
+            grep -rn 'slice_mut' /tmp/blood-browser/pkg/engine/js/ | head -n 40
+            echo "=== TypedArray set/write in blood-browser js ==="
+            grep -rn -E 'fn .*typed|TypedArray|ta_set|ta_get|set_element|elem_set|Uint8Array' /tmp/blood-browser/pkg/engine/js/ | head -n 60
             exit 1
           }
