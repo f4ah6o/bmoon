@@ -25,6 +25,15 @@ extern "js" fn js_read_file(path : String) -> String =
   #| (p) => globalThis.process.getBuiltinModule("node:fs").readFileSync(p, "utf8")
 
 ///|
+extern "js" fn js_write_file(path : String, content : String) -> Unit =
+  #| (p, c) => {
+  #|   const fs = globalThis.process.getBuiltinModule("node:fs");
+  #|   const path = globalThis.process.getBuiltinModule("node:path");
+  #|   fs.mkdirSync(path.dirname(p), { recursive: true });
+  #|   fs.writeFileSync(p, c, "utf8");
+  #| }
+
+///|
 extern "js" fn js_exit(code : Int) -> Unit =
   #| (code) => { if (globalThis.process) globalThis.process.exit(code); }
 
@@ -66,6 +75,45 @@ fn split_lines_raw(s : String) -> Array[String] {
     }
   }
   out.push(buf.to_string())
+  out
+}
+
+///|
+fn module_dir_name(mod_name : String) -> String {
+  let buf = StringBuilder()
+  for ch in mod_name {
+    if ch == '.' {
+      buf.write_char('_')
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  let s = buf.to_string()
+  if s.length() == 0 { "root" } else { s }
+}
+
+///|
+fn split_csv(s : String) -> Array[String] {
+  let out : Array[String] = []
+  if s.length() == 0 {
+    return out
+  }
+  let buf = StringBuilder()
+  for ch in s {
+    if ch == ',' {
+      let item = buf.to_string()
+      if item.length() > 0 {
+        out.push(item)
+      }
+      buf.reset()
+    } else if ch != ' ' {
+      buf.write_char(ch)
+    }
+  }
+  let last = buf.to_string()
+  if last.length() > 0 {
+    out.push(last)
+  }
   out
 }
 
@@ -144,8 +192,11 @@ fn main {
   println(
     "LOWER_SUMMARY modules=\{ls.modules_count} structs=\{ls.structs_count} enums=\{ls.enums_count} errors_decl=\{ls.errors_decl_count} services=\{ls.services_count} fns=\{ls.fns_count} tests=\{ls.tests_count} defers=\{ls.defers_desugared} interps=\{ls.interps_desugared} mut_lets=\{ls.mut_lets} imm_lets=\{ls.imm_lets} mut_ref_params=\{ls.mut_ref_params} shorthand_resolved=\{ls.shorthand_resolved}/\{ls.shorthand_total} lower_errors=\{lowered.errors.length()}",
   )
+  let out_dir = js_env("BMOON_OUT_DIR")
+  let emit_filter = split_csv(js_env("BMOON_EMIT_MODULES"))
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
+  let mut written_modules = 0
   for m in lowered.modules {
     let imp_buf = StringBuilder()
     for i = 0; i < m.imports.length(); i = i + 1 {
@@ -163,12 +214,22 @@ fn main {
     }
     total_gen_lines = total_gen_lines + lines
     total_gen_bytes = total_gen_bytes + mbt_code.length()
+    if out_dir.length() > 0 {
+      let should_emit = emit_filter.length() == 0 ||
+        emit_filter.contains(m.name)
+      if should_emit {
+        let pkg_dir = out_dir + "/" + module_dir_name(m.name)
+        js_write_file(pkg_dir + "/moon.pkg", @moonbit.emit_moon_pkg(m, "f4ah6o/bmoon/runtime"))
+        js_write_file(pkg_dir + "/module.mbt", mbt_code)
+        written_modules = written_modules + 1
+      }
+    }
     println(
       "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
     )
   }
   println(
-    "CODEGEN_SUMMARY modules=\{lowered.modules.length()} lines=\{total_gen_lines} chars=\{total_gen_bytes}",
+    "CODEGEN_SUMMARY modules=\{lowered.modules.length()} lines=\{total_gen_lines} chars=\{total_gen_bytes} written=\{written_modules}",
   )
   let strict = js_env("BMOON_CORPUS_STRICT")
   if strict == "1" &&
