@@ -183,3 +183,25 @@ test "parse blood dialect extensions: closures, nested generics, bounds, compreh
   assert_eq(stats.fn_count, 2)
   assert_true(stats.external_refs.contains("std.slice.cmp"))
 }
+
+///|
+test "tokenize triple-quoted multiline string dedent and escapes" {
+  let src =
+    #|let a = """
+    #|        line1
+    #|        eval("ok")
+    #|        out.join('\\n')
+    #|        """
+    #|let b = """single"""
+  let toks = @blood.tokenize(src)
+  let strings : Array[String] = []
+  for t in toks {
+    match t.kind {
+      StringLit(s) => strings.push(s)
+      _ => ()
+    }
+  }
+  assert_eq(strings.length(), 2)
+  assert_eq(strings[0], "line1\\neval(\\\"ok\\\")\\nout.join('\\\\n')")
+  assert_eq(strings[1], "single")
+}
