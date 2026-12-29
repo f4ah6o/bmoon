@@ -80,6 +80,20 @@ pub impl BloodClone for WebIo with blood_clone(self) {
 }
 
 ///|
+pub(all) struct WebClock {
+  mut total : UInt64
+}
+
+///|
+pub fn[T : BloodNum] WebClock::add(
+  self : WebClock,
+  _label : String,
+  us : T,
+) -> Unit {
+  self.total = self.total + us.blood_to_u64()
+}
+
+///|
 pub(all) struct WebHost[P] {
   mut id : Int
   mut html_api : WebHtmlApi[P]
@@ -95,6 +109,7 @@ pub(all) struct WebHost[P] {
   mut dom : Array[UInt]
   mut io : WebIo
   mut events : Array[UInt]
+  mut clock : WebClock
 }
 
 ///|
@@ -116,6 +131,7 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     dom: [],
     io: { waker: None, seed: [] },
     events: [],
+    clock: { total: 0UL },
   }
 }
 

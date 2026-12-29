@@ -94,11 +94,13 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Sample: Block? and UInt64? and fonts ==="
-            grep -B 4 -A 2 -E 'type Block\?|UInt64\?|fonts is unbound' /tmp/js_check.log | head -n 45
-            echo "=== Sample: Constr Type Mismatch ==="
-            grep -B 3 -A 3 'Constr Type Mismatch' /tmp/js_check.log | head -n 40
-            echo "=== Sample: 4015/4018/4091/4028 ==="
-            grep -A 5 -E 'Error: \[(4015|4018|4091|4028)\]' /tmp/js_check.log | head -n 65
+            echo "=== Context: line 19660-19685, 25148-25185, 25870-25890 ==="
+            sed -n '19660,19685p' generated/js/module.mbt
+            echo "---"
+            sed -n '25148,25185p' generated/js/module.mbt
+            echo "---"
+            sed -n '25870,25890p' generated/js/module.mbt
+            echo "=== Sample: Block? and script_cache.trees and UInt64::add ==="
+            grep -B 4 -A 2 -E 'type Block\?|has no field trees|UInt64::add' /tmp/js_check.log | head -n 55
             exit 1
           }

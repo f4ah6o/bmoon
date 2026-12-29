@@ -155,6 +155,9 @@ fn rewrite_std_callee(path : String) -> String? {
     "unorm.is_letter_or_number" => Some("@runtime.unorm_is_letter_or_number")
     "unorm.combining_class" => Some("@runtime.unorm_combining_class")
     "unorm.title" => Some("@runtime.unorm_title")
+    "fonts.intl_word_breaks" => Some("@runtime.fonts_intl_word_breaks")
+    "fonts.sentence_breaks" => Some("@runtime.fonts_sentence_breaks")
+    "fonts.grapheme_breaks" => Some("@runtime.fonts_grapheme_breaks")
     "std.text.decimal_len" => Some("@runtime.text_decimal_len")
     "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
@@ -452,6 +455,16 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "std.crypto.sha256"
             | "std.enc.base64_decode_vec"
             | "std.compress.deflate.inflate_raw" => return @ir.Array(@ir.U8)
+            "fonts.intl_word_breaks"
+            | "fonts.sentence_breaks"
+            | "fonts.grapheme_breaks" => return @ir.Array(@ir.U64)
+            "Vec.filled" =>
+              if args.length() == 2 {
+                let et = infer_expr_type(args[1].value, ctx)
+                if et != @ir.Infer {
+                  return @ir.Array(et)
+                }
+              }
             "unorm.combining_class" => return @ir.U8
             "std.u64.mul_wide" => return @ir.Named("U64Wide", [])
             "std.text.from_utf8_slice"
@@ -3384,6 +3397,30 @@ fn emit_expr(
           }
           if meth == "push_scalar" && args.length() == 1 {
             buf.write_string("@runtime.bytes_push_scalar(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "shift_remove" && args.length() == 1 {
+            buf.write_string("@runtime.map_shift_remove(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "is_char_boundary" && args.length() == 1 {
+            buf.write_string("@runtime.str_is_char_boundary(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "floor_char_boundary" && args.length() == 1 {
+            buf.write_string("@runtime.str_floor_char_boundary(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", ")
             emit_expr(buf, args[0].value, indent, ctx)

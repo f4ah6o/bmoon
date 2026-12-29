@@ -514,6 +514,75 @@ pub impl BloodStr for StringView with blood_to_string(self) {
 }
 
 ///|
+pub fn[S : BloodStr, T : BloodNum] str_is_char_boundary(s : S, idx : T) -> Bool {
+  let bs = bytes_of_str(s.blood_to_string())
+  let i = idx.blood_to_i32()
+  if i == 0 || i == bs.length() {
+    true
+  } else if i < 0 || i > bs.length() {
+    false
+  } else {
+    (bs[i].to_int() & 0xc0) != 0x80
+  }
+}
+
+///|
+pub fn[S : BloodStr, T : BloodNum] str_floor_char_boundary(
+  s : S,
+  idx : T,
+) -> UInt64 {
+  let bs = bytes_of_str(s.blood_to_string())
+  let mut i = idx.blood_to_i32()
+  if i >= bs.length() {
+    return bs.length().to_uint64()
+  }
+  if i <= 0 {
+    return 0UL
+  }
+  while i > 0 && (bs[i].to_int() & 0xc0) == 0x80 {
+    i = i - 1
+  }
+  i.to_uint64()
+}
+
+///|
+pub fn[K : Hash + Eq, V] map_shift_remove(m : Map[K, V], k : K) -> V? {
+  let v = m.get(k)
+  m.remove(k)
+  v
+}
+
+///|
+pub fn[S : BloodStr] fonts_intl_word_breaks(s : S) -> Array[UInt64] {
+  let bs = bytes_of_str(s.blood_to_string())
+  if bs.length() == 0 {
+    [0UL]
+  } else {
+    [0UL, bs.length().to_uint64()]
+  }
+}
+
+///|
+pub fn[S : BloodStr] fonts_sentence_breaks(s : S) -> Array[UInt64] {
+  fonts_intl_word_breaks(s)
+}
+
+///|
+pub fn[S : BloodStr] fonts_grapheme_breaks(s : S) -> Array[UInt64] {
+  let bs = bytes_of_str(s.blood_to_string())
+  let out : Array[UInt64] = [0UL]
+  for i = 1; i < bs.length(); i = i + 1 {
+    if (bs[i].to_int() & 0xc0) != 0x80 {
+      out.push(i.to_uint64())
+    }
+  }
+  if bs.length() > 0 {
+    out.push(bs.length().to_uint64())
+  }
+  out
+}
+
+///|
 pub fn[S : BloodStr, P : BloodStr] str_rfind(s : S, pat : P) -> UInt64? {
   let hs = s.blood_to_string()
   let ps = pat.blood_to_string()

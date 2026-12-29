@@ -1442,7 +1442,7 @@ pub fn emit_module_with_imports_and_consts(
     let tr_name = escape_type_name(imp.trait_name)
     for meth in imp.methods {
       buf.write_string("\n///|\n")
-      buf.write_string("impl ")
+      buf.write_string("pub impl ")
       buf.write_string(tr_name)
       buf.write_string(" for ")
       buf.write_string(target_s)
