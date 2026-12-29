@@ -122,5 +122,12 @@ jobs:
                 nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 45 ? DEF_LINE - 45 : 1)),$((DEF_LINE + 45))p"
               fi
             fi
+            if grep -q 'TextDecoder' /tmp/js_test.log; then
+              echo "=== TextDecoder codegen context ==="
+              TD_LINE=$(grep -n '"TextDecoder"' generated/js/module.mbt | head -n 1 | cut -d: -f1)
+              if [ -n "$TD_LINE" ]; then
+                nl -ba generated/js/module.mbt | sed -n "$((TD_LINE > 20 ? TD_LINE - 20 : 1)),$((TD_LINE + 160))p"
+              fi
+            fi
             exit 1
           }

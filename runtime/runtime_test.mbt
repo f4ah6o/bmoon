@@ -51,6 +51,10 @@ test "runtime std.bytes and std.text shims" {
     @runtime.enc_hex_str(@runtime.crypto_sha256("abc")),
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
   )
+  assert_eq(@runtime.html_encoding_name("latin1"), Some("windows-1252"))
+  assert_eq(@runtime.html_encoding_name("utf-16le"), Some("utf-16le"))
+  assert_eq(@runtime.html_encoding_name("unknown-enc"), None)
+  assert_eq(@runtime.html_decode([b'\x80'], "windows-1252"), "€")
 }
 
 ///|

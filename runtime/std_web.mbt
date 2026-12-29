@@ -195,19 +195,138 @@ pub fn[P, S] WebHost::close(self : WebHost[P, S]) -> Unit {
 
 ///|
 pub fn html_encoding_name(label : String) -> String? {
-  let s = text_ascii_lower(label)
-  if s == "utf-8" || s == "utf8" {
-    Some("utf-8")
-  } else if s.length() > 0 {
-    Some(s)
-  } else {
-    None
+  let s = text_ascii_lower(str_trim(label))
+  match s {
+    "utf-8"
+    | "utf8"
+    | "unicode-1-1-utf-8"
+    | "unicode11utf8"
+    | "unicode20utf8"
+    | "x-unicode20utf8" => Some("utf-8")
+    "utf-16le"
+    | "utf-16"
+    | "ucs-2"
+    | "unicode"
+    | "unicodefeff"
+    | "csunicode"
+    | "iso-10646-ucs-2" => Some("utf-16le")
+    "utf-16be" | "unicodefffe" => Some("utf-16be")
+    "windows-1252"
+    | "latin1"
+    | "iso-8859-1"
+    | "iso8859-1"
+    | "iso88591"
+    | "iso_8859-1"
+    | "iso_8859-1:1987"
+    | "l1"
+    | "cp1252"
+    | "cp819"
+    | "ibm819"
+    | "ascii"
+    | "us-ascii"
+    | "ansi_x3.4-1968"
+    | "x-cp1252" => Some("windows-1252")
+    "iso-8859-2" | "latin2" | "l2" => Some("iso-8859-2")
+    "windows-1250" | "cp1250" | "x-cp1250" => Some("windows-1250")
+    "windows-1251" | "cp1251" | "x-cp1251" => Some("windows-1251")
+    "shift_jis"
+    | "shift-jis"
+    | "sjis"
+    | "ms_kanji"
+    | "csshiftjis"
+    | "ms932"
+    | "x-sjis" => Some("shift_jis")
+    "euc-jp" | "x-euc-jp" => Some("euc-jp")
+    "euc-kr" | "ks_c_5601-1987" | "korean" => Some("euc-kr")
+    "gbk" | "gb2312" | "gb_2312" | "chinese" | "x-gbk" => Some("gbk")
+    "gb18030" => Some("gb18030")
+    "big5" | "big5-hkscs" | "cn-big5" => Some("big5")
+    "koi8-r" | "koi8" => Some("koi8-r")
+    "macintosh" | "mac" | "x-mac-roman" => Some("macintosh")
+    _ => None
   }
 }
 
 ///|
-pub fn[B : ToByteArray] html_decode(bytes : B, _label : String) -> String {
-  text_from_utf8_lossy(bytes)
+let w1252_80_9f : FixedArray[Int] = [
+  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6,
+  0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018,
+  0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161,
+  0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+]
+
+///|
+pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
+  let bs = bytes.to_byte_array()
+  let n = bs.length()
+  let enc = match html_encoding_name(label) {
+    Some(e) => e
+    None => text_ascii_lower(str_trim(label))
+  }
+  if enc == "windows-1252" {
+    let sb = StringBuilder()
+    for i = 0; i < n; i = i + 1 {
+      let b = bs[i].to_int()
+      let cp = if b >= 0x80 && b <= 0x9F { w1252_80_9f[b - 0x80] } else { b }
+      sb.write_char(Int::unsafe_to_char(cp))
+    }
+    return sb.to_string()
+  }
+  if enc == "utf-16le" || enc == "utf-16be" {
+    let be = enc == "utf-16be"
+    let sb = StringBuilder()
+    let mut i = 0
+    while i + 1 < n {
+      let u = if be {
+        (bs[i].to_int() << 8) | bs[i + 1].to_int()
+      } else {
+        bs[i].to_int() | (bs[i + 1].to_int() << 8)
+      }
+      i = i + 2
+      if u >= 0xD800 && u <= 0xDBFF {
+        if i + 1 < n {
+          let lo = if be {
+            (bs[i].to_int() << 8) | bs[i + 1].to_int()
+          } else {
+            bs[i].to_int() | (bs[i + 1].to_int() << 8)
+          }
+          if lo >= 0xDC00 && lo <= 0xDFFF {
+            i = i + 2
+            let cp = 0x10000 + (((u - 0xD800) << 10) | (lo - 0xDC00))
+            sb.write_char(Int::unsafe_to_char(cp))
+          } else {
+            sb.write_char('\u{FFFD}')
+          }
+        } else {
+          sb.write_char('\u{FFFD}')
+        }
+      } else if u >= 0xDC00 && u <= 0xDFFF {
+        sb.write_char('\u{FFFD}')
+      } else {
+        sb.write_char(Int::unsafe_to_char(u))
+      }
+    }
+    if i < n {
+      sb.write_char('\u{FFFD}')
+    }
+    return sb.to_string()
+  }
+  let sb = StringBuilder()
+  let mut i = 0UL
+  let len = n.to_uint64()
+  while i < len {
+    try {
+      let dec = bytes_decode_utf8_at(bs, i)
+      sb.write_char(Int::unsafe_to_char(dec.c.reinterpret_as_int()))
+      i = i + dec.len
+    } catch {
+      _ => {
+        sb.write_char('\u{FFFD}')
+        i = i + 1UL
+      }
+    }
+  }
+  sb.to_string()
 }
 
 ///|
