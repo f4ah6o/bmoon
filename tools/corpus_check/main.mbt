@@ -81,8 +81,12 @@ fn main {
   let mut ok_lex = 0
   let mut ok_parse = 0
   let mut total_items = 0
+  let mut total_fns = 0
+  let mut total_stmts = 0
+  let mut total_exprs = 0
   let mut total_errors = 0
   let mut printed_errors = 0
+  let ext_counts : Map[String, Int] = {}
   for path in files {
     let src = js_read_file(path)
     let toks = @blood.tokenize(src)
@@ -98,12 +102,22 @@ fn main {
     }
     let parsed = @blood.parse(src)
     total_items = total_items + parsed.items.length()
+    let stats = @blood.analyze_file(parsed)
+    total_fns = total_fns + stats.fn_count
+    total_stmts = total_stmts + stats.stmt_count
+    total_exprs = total_exprs + stats.expr_count
+    for r in stats.external_refs {
+      match ext_counts.get(r) {
+        Some(c) => ext_counts[r] = c + 1
+        None => ext_counts[r] = 1
+      }
+    }
     if parsed.errors.length() == 0 {
       ok_parse = ok_parse + 1
     } else {
       total_errors = total_errors + parsed.errors.length()
       for err in parsed.errors {
-        if printed_errors < 50 {
+        if printed_errors < 60 {
           let lines = split_lines_raw(src)
           let line_text = if err.span.line >= 1 &&
             err.span.line <= lines.length() {
@@ -120,8 +134,20 @@ fn main {
     }
   }
   println(
-    "CORPUS_SUMMARY files=\{files.length()} lex_ok=\{ok_lex}/\{files.length()} parse_ok=\{ok_parse}/\{files.length()} items=\{total_items} errors=\{total_errors}",
+    "CORPUS_SUMMARY files=\{files.length()} lex_ok=\{ok_lex}/\{files.length()} parse_ok=\{ok_parse}/\{files.length()} items=\{total_items} fns=\{total_fns} stmts=\{total_stmts} exprs=\{total_exprs} errors=\{total_errors} external_refs=\{ext_counts.length()}",
   )
+  let ext_keys : Array[String] = []
+  for k, _ in ext_counts {
+    ext_keys.push(k)
+  }
+  ext_keys.sort()
+  for k in ext_keys {
+    let c = match ext_counts.get(k) {
+      Some(v) => v
+      None => 0
+    }
+    println("EXTERNAL_REF \{k} files=\{c}")
+  }
   let strict = js_env("BMOON_CORPUS_STRICT")
   if strict == "1" && (ok_lex != files.length() || ok_parse != files.length()) {
     js_exit(1)
