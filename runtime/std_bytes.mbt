@@ -95,37 +95,18 @@ pub fn BytesBuf::length(self : BytesBuf) -> Int {
 ///|
 pub fn BytesBuf::to_str(self : BytesBuf) -> String {
   let buf = StringBuilder()
-  let n = self.buf.length()
-  let mut i = 0
+  let n = self.buf.length().to_uint64()
+  let mut i = 0UL
   while i < n {
-    let b0 = self.buf[i].to_int()
-    if b0 < 0x80 {
-      buf.write_char(Int::unsafe_to_char(b0))
-      i = i + 1
-    } else if b0 >= 0xc0 && b0 < 0xe0 && i + 1 < n {
-      let b1 = self.buf[i + 1].to_int()
-      let cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f)
-      buf.write_char(Int::unsafe_to_char(cp))
-      i = i + 2
-    } else if b0 >= 0xe0 && b0 < 0xf0 && i + 2 < n {
-      let b1 = self.buf[i + 1].to_int()
-      let b2 = self.buf[i + 2].to_int()
-      let cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f)
-      buf.write_char(Int::unsafe_to_char(cp))
-      i = i + 3
-    } else if b0 >= 0xf0 && i + 3 < n {
-      let b1 = self.buf[i + 1].to_int()
-      let b2 = self.buf[i + 2].to_int()
-      let b3 = self.buf[i + 3].to_int()
-      let cp = ((b0 & 0x07) << 18) |
-        ((b1 & 0x3f) << 12) |
-        ((b2 & 0x3f) << 6) |
-        (b3 & 0x3f)
-      buf.write_char(Int::unsafe_to_char(cp))
-      i = i + 4
-    } else {
-      buf.write_char(Int::unsafe_to_char(b0))
-      i = i + 1
+    try {
+      let dec = bytes_decode_utf8_at(self.buf, i)
+      buf.write_char(Int::unsafe_to_char(dec.c.reinterpret_as_int()))
+      i = i + dec.len
+    } catch {
+      _ => {
+        buf.write_char('\u{FFFD}')
+        i = i + 1UL
+      }
     }
   }
   buf.to_string()
@@ -583,33 +564,19 @@ pub fn[K : Hash + Eq, V] map_push_entry(
 ///|
 fn utf8_decode_cps(bs : Array[Byte]) -> Array[(Int, Int)] {
   let out : Array[(Int, Int)] = []
-  let n = bs.length()
-  let mut i = 0
+  let n = bs.length().to_uint64()
+  let mut i = 0UL
   while i < n {
-    let b0 = bs[i].to_int()
-    if b0 < 0x80 {
-      out.push((i, b0))
-      i = i + 1
-    } else if b0 >= 0xc0 && b0 < 0xe0 && i + 1 < n {
-      let cp = ((b0 & 0x1f) << 6) | (bs[i + 1].to_int() & 0x3f)
-      out.push((i, cp))
-      i = i + 2
-    } else if b0 >= 0xe0 && b0 < 0xf0 && i + 2 < n {
-      let cp = ((b0 & 0x0f) << 12) |
-        ((bs[i + 1].to_int() & 0x3f) << 6) |
-        (bs[i + 2].to_int() & 0x3f)
-      out.push((i, cp))
-      i = i + 3
-    } else if b0 >= 0xf0 && i + 3 < n {
-      let cp = ((b0 & 0x07) << 18) |
-        ((bs[i + 1].to_int() & 0x3f) << 12) |
-        ((bs[i + 2].to_int() & 0x3f) << 6) |
-        (bs[i + 3].to_int() & 0x3f)
-      out.push((i, cp))
-      i = i + 4
-    } else {
-      out.push((i, 0xfffd))
-      i = i + 1
+    let start = i.to_int()
+    try {
+      let dec = bytes_decode_utf8_at(bs, i)
+      out.push((start, dec.c.reinterpret_as_int()))
+      i = i + dec.len
+    } catch {
+      _ => {
+        out.push((start, 0xfffd))
+        i = i + 1UL
+      }
     }
   }
   out
@@ -1917,8 +1884,14 @@ pub fn text_ascii_lower(s : String) -> String {
 
 ///|
 pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
+  let v = cp.blood_to_i32()
+  let safe = if v >= 0 && v <= 0x10ffff && !(v >= 0xd800 && v <= 0xdfff) {
+    v
+  } else {
+    0xfffd
+  }
   let buf = StringBuilder()
-  buf.write_char(Int::unsafe_to_char(cp.blood_to_i32()))
+  buf.write_char(Int::unsafe_to_char(safe))
   buf.to_string()
 }
 

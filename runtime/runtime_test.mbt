@@ -148,8 +148,50 @@ test "text_from_utf8_slice validates strict UTF-8 and preserves lossy recovery" 
   // Truncated multi-byte sequences
   assert_eq(from_utf8_err_at([b'\xe2', b'\x82']), Some(2UL))
   assert_eq(from_utf8_err_at([b'\xf0', b'\x9f', b'\x98']), Some(3UL))
-  // Lossy decoding still succeeds without raising
-  assert_true(@runtime.text_from_utf8_lossy([b'a', b'\xff', b'b']).length() > 0)
+  // Lossy decoding still succeeds without raising and emits U+FFFD
+  assert_eq(@runtime.text_from_utf8_lossy([b'a', b'\xff', b'b']), "a\u{FFFD}b")
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xc0', b'\x80']), "\u{FFFD}\u{FFFD}")
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xed', b'\xa0', b'\x80']), "\u{FFFD}\u{FFFD}\u{FFFD}")
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xe2', b'\x82']), "\u{FFFD}\u{FFFD}")
+}
+
+///|
+test "stage4c PR A runtime UTF-16, scalar, SIMD, and BigInt validation" {
+  // utf16_utf8_to_utf16 validates UTF-8 and replaces invalid bytes with U+FFFD
+  assert_eq(
+    @runtime.utf16_utf8_to_utf16([b'\xf0', b'\x9f', b'\x98', b'\x80']),
+    [(0xd83dU).to_uint16(), (0xde00U).to_uint16()],
+  )
+  assert_eq(
+    @runtime.utf16_utf8_to_utf16([b'a', b'\xc0', b'\x80', b'b']),
+    [
+      (0x61U).to_uint16(),
+      (0xfffdU).to_uint16(),
+      (0xfffdU).to_uint16(),
+      (0x62U).to_uint16(),
+    ],
+  )
+  assert_eq(
+    @runtime.utf16_utf8_to_utf16([b'\xed', b'\xa0', b'\x80']),
+    [(0xfffdU).to_uint16(), (0xfffdU).to_uint16(), (0xfffdU).to_uint16()],
+  )
+  // text_from_scalar replaces invalid scalars/surrogates with U+FFFD
+  assert_eq(@runtime.text_from_scalar(0x41), "A")
+  assert_eq(@runtime.text_from_scalar(0xd800), "\u{FFFD}")
+  assert_eq(@runtime.text_from_scalar(-1), "\u{FFFD}")
+  assert_eq(@runtime.text_from_scalar(0x110000), "\u{FFFD}")
+  // simd_u16x16_load_slice zero-pads past end of slice
+  let v = @runtime.simd_u16x16_load_slice([(1U).to_uint16(), (2U).to_uint16()], 0UL)
+  assert_eq(v.lanes[0], (1U).to_uint16())
+  assert_eq(v.lanes[1], (2U).to_uint16())
+  assert_eq(v.lanes[2], (0U).to_uint16())
+  assert_eq(v.lanes[15], (0U).to_uint16())
+  // bigint_to_str_radix handles valid bases cleanly
+  let n = @runtime.bigint_from_u64(255UL)
+  assert_eq(@runtime.bigint_to_str_radix(n, 2), "11111111")
+  assert_eq(@runtime.bigint_to_str_radix(n, 10), "255")
+  assert_eq(@runtime.bigint_to_str_radix(n, 16), "ff")
+  assert_eq(@runtime.bigint_to_str_radix(n, 36), "73")
 }
 
 ///|

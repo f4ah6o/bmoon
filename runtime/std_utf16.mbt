@@ -54,33 +54,18 @@ pub fn utf16_to_wtf8(units : Array[UInt16]) -> Array[Byte] {
 pub fn[T : ToByteArray] utf16_utf8_to_utf16(input : T) -> Array[UInt16] {
   let bs = input.to_byte_array()
   let out : Array[UInt16] = []
-  let n = bs.length()
-  let mut i = 0
+  let n = bs.length().to_uint64()
+  let mut i = 0UL
   while i < n {
-    let b0 = bs[i].to_int()
-    let cp = if b0 < 0x80 {
-      i = i + 1
-      b0
-    } else if b0 >= 0xc0 && b0 < 0xe0 && i + 1 < n {
-      let v = ((b0 & 0x1f) << 6) | (bs[i + 1].to_int() & 0x3f)
-      i = i + 2
-      v
-    } else if b0 >= 0xe0 && b0 < 0xf0 && i + 2 < n {
-      let v = ((b0 & 0x0f) << 12) |
-        ((bs[i + 1].to_int() & 0x3f) << 6) |
-        (bs[i + 2].to_int() & 0x3f)
-      i = i + 3
-      v
-    } else if b0 >= 0xf0 && i + 3 < n {
-      let v = ((b0 & 0x07) << 18) |
-        ((bs[i + 1].to_int() & 0x3f) << 12) |
-        ((bs[i + 2].to_int() & 0x3f) << 6) |
-        (bs[i + 3].to_int() & 0x3f)
-      i = i + 4
-      v
-    } else {
-      i = i + 1
-      b0
+    let cp = try {
+      let dec = bytes_decode_utf8_at(bs, i)
+      i = i + dec.len
+      dec.c.reinterpret_as_int()
+    } catch {
+      _ => {
+        i = i + 1UL
+        0xfffd
+      }
     }
     if cp <= 0xffff {
       out.push(cp.to_uint16())

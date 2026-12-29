@@ -206,6 +206,9 @@ pub fn[T : BloodNum] bigint_parse_radix(
 ///|
 pub fn[T : BloodNum] bigint_to_str_radix(x : BigInt, radix : T) -> String {
   let r = radix.blood_to_i32()
+  if r < 2 || r > 36 {
+    abort("bigint_to_str_radix: radix out of range (2..=36)")
+  }
   if r == 10 {
     return x.to_string()
   }

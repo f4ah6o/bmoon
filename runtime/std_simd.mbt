@@ -136,7 +136,17 @@ pub fn simd_u16x16_load_slice(
   offset : UInt64,
 ) -> SimdU16x16 {
   let base = offset.to_int()
-  SimdU16x16::{ lanes: FixedArray::makei(16, fn(i) { xs[base + i] }) }
+  let n = xs.length()
+  SimdU16x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      let idx = base + i
+      if idx >= 0 && idx < n {
+        xs[idx]
+      } else {
+        (0U).to_uint16()
+      }
+    }),
+  }
 }
 
 ///|
