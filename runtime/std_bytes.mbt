@@ -670,23 +670,23 @@ pub fn[S : BloodStr] str_split(s : S, sep : String) -> Array[String] {
 
 ///|
 pub fn[S : BloodStr] str_trim(s : S) -> String {
-  s.blood_to_string().trim().to_string()
+  s.blood_to_string().trim().to_owned()
 }
 
 ///|
 pub fn[S : BloodStr] str_trim_start(s : S) -> String {
-  s.blood_to_string().trim_start().to_string()
+  s.blood_to_string().trim_start().to_owned()
 }
 
 ///|
 pub fn[S : BloodStr] str_trim_end(s : S) -> String {
-  s.blood_to_string().trim_end().to_string()
+  s.blood_to_string().trim_end().to_owned()
 }
 
 ///|
 pub fn[S : BloodStr] str_strip_prefix(s : S, pat : String) -> String? {
   match s.blood_to_string().strip_prefix(pat) {
-    Some(v) => Some(v.to_string())
+    Some(v) => Some(v.to_owned())
     None => None
   }
 }
@@ -694,7 +694,7 @@ pub fn[S : BloodStr] str_strip_prefix(s : S, pat : String) -> String? {
 ///|
 pub fn[S : BloodStr] str_strip_suffix(s : S, pat : String) -> String? {
   match s.blood_to_string().strip_suffix(pat) {
-    Some(v) => Some(v.to_string())
+    Some(v) => Some(v.to_owned())
     None => None
   }
 }

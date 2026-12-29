@@ -133,7 +133,7 @@ fn rewrite_std_callee(path : String) -> String? {
     "web.world_call" => Some("@runtime.web_world_call")
     "web.trace_binding" => Some("@runtime.web_trace_binding")
     "web.into_world" => Some("@runtime.web_into_world")
-    "std.text.Char" => Some("@runtime.to_i32")
+    "std.text.Char" => Some("@runtime.to_u32")
     "std.perf.now_ns" => Some("@runtime.perf_now_ns")
     "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
     "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
@@ -762,7 +762,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
           other => other
         }
       }
-    BlockExpr(blk) | TryCatch(blk, _) =>
+    BlockExpr(blk) =>
       if blk.stmts.length() > 0 {
         match blk.stmts[blk.stmts.length() - 1] {
           ExprStmt(last) => infer_expr_type(last, ctx)
@@ -771,6 +771,21 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       } else {
         @ir.Infer
       }
+    TryCatch(blk, arms) => {
+      let inner_ty = if blk.stmts.length() > 0 {
+        match blk.stmts[blk.stmts.length() - 1] {
+          ExprStmt(last) => infer_expr_type(last, ctx)
+          _ => @ir.Infer
+        }
+      } else {
+        @ir.Infer
+      }
+      if arms.length() == 0 {
+        @ir.Named("Result", [inner_ty, @ir.Named("Error", [])])
+      } else {
+        inner_ty
+      }
+    }
     If(_, tb, eb_opt) =>
       match eb_opt {
         None => @ir.Unit
@@ -3122,7 +3137,20 @@ fn emit_expr(
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        emit_operand_expr(buf, rhs, indent, ctx)
+        let rhs_ctx = if op == "&&" {
+          match lhs {
+            IsPattern(scrut, pat) => {
+              let rv : Map[String, @ir.TypeRef] = Map([])
+              ctx.var_types.each(fn(k, v) { rv[k] = v })
+              bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, rv)
+              { ..ctx, var_types: rv }
+            }
+            _ => ctx
+          }
+        } else {
+          ctx
+        }
+        emit_operand_expr(buf, rhs, indent, rhs_ctx)
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
@@ -3295,6 +3323,18 @@ fn emit_expr(
           }
           if dotted == "base.own" && args.length() == 1 {
             emit_expr(buf, args[0].value, indent, ctx)
+            return
+          }
+          if dotted == "web.node_projection" &&
+            args.length() == 3 &&
+            ctx.struct_defs.contains("Value") {
+            buf.write_string("(@runtime.web_node_projection(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_string(") : Value)")
             return
           }
           if dotted == "dbg" &&
@@ -3953,12 +3993,20 @@ fn emit_expr(
             return
           }
           if meth == "remove" && args.length() == 1 {
-            match infer_expr_type(recv, ctx) {
+            match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
               @ir.Array(_) => {
                 emit_operand_expr(buf, recv, indent, ctx)
                 buf.write_string(".remove((")
                 emit_expr(buf, args[0].value, indent, ctx)
                 buf.write_string(").to_int())")
+                return
+              }
+              @ir.Named("Map", _) => {
+                buf.write_string("@runtime.map_shift_remove(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_string(", ")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_char(')')
                 return
               }
               _ => ()
@@ -4850,12 +4898,36 @@ fn emit_expr(
         match fields[i].1 {
           Some(v) => {
             buf.write_string(": ")
-            if needs_value_copy(v, ctx) {
+            let field_ty : @ir.TypeRef = match
+              ctx.struct_defs.get(local_struct_name) {
+              Some(sd) => {
+                let mut ft = @ir.Infer
+                for fd in sd.fields {
+                  if fd.name == fname {
+                    ft = fd.ty
+                    break
+                  }
+                }
+                ft
+              }
+              None => @ir.Infer
+            }
+            let vty = infer_expr_type(v, ctx)
+            if field_ty == @ir.Array(@ir.U8) &&
+              (vty == @ir.Str ||
+                (match v {
+                  @ir.BytesLit(_) => true
+                  _ => false
+                })) {
+              buf.write_string("@runtime.to_byte_array(")
+              emit_expr(buf, v, indent, ctx)
+              buf.write_char(')')
+            } else if needs_value_copy(v, ctx) {
               buf.write_char('(')
               emit_expr(buf, v, indent, ctx)
               buf.write_string(")._bmoon_copy()")
             } else {
-              emit_expr(buf, v, indent, ctx)
+              emit_expr_with_hint(buf, v, field_ty, indent, ctx, false)
             }
           }
           None =>
@@ -5036,6 +5108,21 @@ fn emit_expr(
       buf.write_char('}')
     }
     TryCatch(body, arms) => {
+      if arms.length() == 0 {
+        buf.write_string("try {\n")
+        emit_indent(buf, indent + 1)
+        buf.write_string("Result::Ok({\n")
+        emit_block_stmts(buf, body, indent + 2, ctx)
+        emit_indent(buf, indent + 1)
+        buf.write_string("})\n")
+        emit_indent(buf, indent)
+        buf.write_string("} catch {\n")
+        emit_indent(buf, indent + 1)
+        buf.write_string("_e => Result::Err(_e)\n")
+        emit_indent(buf, indent)
+        buf.write_char('}')
+        return
+      }
       // Option unwrap: `try { opt_expr } catch { _ | NotFound => default }` -> `match opt_expr { Some(_v) => _v; None => default }`
       if body.stmts.length() == 1 && arms.length() == 1 {
         let arm_uses_err = match arms[0].pat {
@@ -5201,7 +5288,12 @@ fn emit_expr(
     Resume(inner_opt) =>
       match inner_opt {
         Some(e) => emit_expr(buf, e, indent, ctx)
-        None => buf.write_string("()")
+        None =>
+          if ctx.var_types.contains("resume") {
+            buf.write_string("resume")
+          } else {
+            buf.write_string("()")
+          }
       }
     Closure(params, ret, body) => {
       buf.write_string("fn(")
