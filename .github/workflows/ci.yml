@@ -90,9 +90,11 @@ jobs:
           moon test generated/js_parse --target native || {
             echo "=== JS target full test report ==="
             moon test generated/js_parse --target js || true
-            echo "=== .params assignments ==="
-            grep -n '\.params' generated/js_parse/module.mbt
-            echo "=== part_with & function_rest header ==="
-            grep -n 'fn part_with\|fn function_rest\|fn arrow_function\|fn open_function\|fn start_function\|fn begin_function' generated/js_parse/module.mbt
+            echo "=== Program::list (1320..1338) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '1320,1338p'
+            echo "=== params site 1 (3085..3135) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '3085,3135p'
+            echo "=== params site 2 (3335..3380) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '3335,3380p'
             exit 1
           }
