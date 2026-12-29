@@ -3,11 +3,64 @@ fn emit_type(ty : @ir.TypeRef) -> String {
   match ty {
     Unit => "Unit"
     Bool => "Bool"
-    I32 => "Int"
+    U8 => "Byte"
+    U16 => "UInt16"
+    U32 => "UInt"
+    U64 => "UInt64"
+    I8 | I16 | I32 => "Int"
     I64 => "Int64"
+    F32 => "Float"
     F64 => "Double"
+    Char => "Char"
     Str => "String"
-    Named(name) => name
+    Never => "Unit"
+    Array(elem) => "Array[" + emit_type(elem) + "]"
+    FixedArray(elem, _) => "FixedArray[" + emit_type(elem) + "]"
+    Tuple(elems) => {
+      let buf = StringBuilder()
+      buf.write_char('(')
+      for i = 0; i < elems.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        buf.write_string(emit_type(elems[i]))
+      }
+      buf.write_char(')')
+      buf.to_string()
+    }
+    Option(inner) => emit_type(inner) + "?"
+    Ref(inner) => "Ref[" + emit_type(inner) + "]"
+    Fn(params, ret, _, _) => {
+      let buf = StringBuilder()
+      buf.write_char('(')
+      for i = 0; i < params.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        buf.write_string(emit_type(params[i]))
+      }
+      buf.write_string(") -> ")
+      buf.write_string(emit_type(ret))
+      buf.to_string()
+    }
+    Named(name, args) =>
+      if args.length() == 0 {
+        name
+      } else {
+        let buf = StringBuilder()
+        buf.write_string(name)
+        buf.write_char('[')
+        for i = 0; i < args.length(); i = i + 1 {
+          if i > 0 {
+            buf.write_string(", ")
+          }
+          buf.write_string(emit_type(args[i]))
+        }
+        buf.write_char(']')
+        buf.to_string()
+      }
+    TypeParam(name) => name
+    Infer => "_"
   }
 }
 
@@ -29,7 +82,11 @@ pub fn emit_module(m : @ir.Module) -> String {
       let p = f.params[idx]
       buf.write_string(p.name)
       buf.write_string(" : ")
-      buf.write_string(emit_type(p.ty))
+      if p.pass_by_ref {
+        buf.write_string("Ref[" + emit_type(p.ty) + "]")
+      } else {
+        buf.write_string(emit_type(p.ty))
+      }
     }
     buf.write_string(") -> ")
     buf.write_string(emit_type(f.ret_type))

@@ -87,6 +87,7 @@ fn main {
   let mut total_errors = 0
   let mut printed_errors = 0
   let ext_counts : Map[String, Int] = Map([])
+  let parsed_files : Array[(String, @blood.SourceFile)] = []
   for path in files {
     let src = js_read_file(path)
     let toks = @blood.tokenize(src)
@@ -101,6 +102,7 @@ fn main {
       ok_lex = ok_lex + 1
     }
     let parsed = @blood.parse(src)
+    parsed_files.push((path, parsed))
     total_items = total_items + parsed.items.length()
     let stats = @blood.analyze_file(parsed)
     total_fns = total_fns + stats.fn_count
@@ -136,20 +138,31 @@ fn main {
   println(
     "CORPUS_SUMMARY files=\{files.length()} lex_ok=\{ok_lex}/\{files.length()} parse_ok=\{ok_parse}/\{files.length()} items=\{total_items} fns=\{total_fns} stmts=\{total_stmts} exprs=\{total_exprs} errors=\{total_errors} external_refs=\{ext_counts.length()}",
   )
-  let ext_keys : Array[String] = []
-  for k, _ in ext_counts {
-    ext_keys.push(k)
-  }
-  ext_keys.sort()
-  for k in ext_keys {
-    let c = match ext_counts.get(k) {
-      Some(v) => v
-      None => 0
+  // Stage 2: Lower all parsed files into Core IR
+  let lowered = @lower.lower_files(parsed_files)
+  let ls = lowered.stats
+  println(
+    "LOWER_SUMMARY modules=\{ls.modules_count} structs=\{ls.structs_count} enums=\{ls.enums_count} errors_decl=\{ls.errors_decl_count} services=\{ls.services_count} fns=\{ls.fns_count} tests=\{ls.tests_count} defers=\{ls.defers_desugared} interps=\{ls.interps_desugared} mut_lets=\{ls.mut_lets} imm_lets=\{ls.imm_lets} mut_ref_params=\{ls.mut_ref_params} shorthand_resolved=\{ls.shorthand_resolved}/\{ls.shorthand_total} lower_errors=\{lowered.errors.length()}",
+  )
+  for m in lowered.modules {
+    let imp_buf = StringBuilder()
+    for i = 0; i < m.imports.length(); i = i + 1 {
+      if i > 0 {
+        imp_buf.write_string(",")
+      }
+      imp_buf.write_string(m.imports[i])
     }
-    println("EXTERNAL_REF \{k} files=\{c}")
+    println(
+      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} imports=[\{imp_buf.to_string()}]",
+    )
   }
   let strict = js_env("BMOON_CORPUS_STRICT")
-  if strict == "1" && (ok_lex != files.length() || ok_parse != files.length()) {
+  if strict == "1" &&
+    (
+      ok_lex != files.length() ||
+      ok_parse != files.length() ||
+      lowered.errors.length() != 0
+    ) {
     js_exit(1)
   }
 }
