@@ -88,8 +88,8 @@ jobs:
           moon test generated/js_regexp --target native
           moon check generated/js_parse
           moon test generated/js_parse --target native || {
-            echo "=== Debug failing f in each_function ==="
-            sed -i 's/let b = (full.funcs\[(@runtime.to_u64(f)).to_int()\])._bmoon_copy()/let b = (full.funcs[(@runtime.to_u64(f)).to_int()])._bmoon_copy()\n    println("DBG f=" + f.to_string() + " a.params=" + a.params.to_string() + " b.params=" + b.params.to_string() + " t.lists=" + t.lists.length().to_string() + " full.lists=" + full.lists.length().to_string() + " span.first.funcs=" + t.spans[(@runtime.to_u64(f)).to_int()].first.funcs.to_string() + " from=" + a.from.to_string() + " to=" + a.to.to_string() + " open=" + t.spans[(@runtime.to_u64(f)).to_int()].open.to_string())/' generated/js_parse/module.mbt
-            moon test generated/js_parse/module.mbt --target js -i 0 || true
+            echo "=== HARD & arrow (3215..3336) ==="
+            grep -n 'const HARD' -A 5 generated/js_parse/module.mbt
+            nl -ba generated/js_parse/module.mbt | sed -n '3215,3336p'
             exit 1
           }
