@@ -5492,6 +5492,61 @@ fn emit_expr(
         }
       }
     Assert(inner) => {
+      match inner {
+        Binary("==", lhs, rhs) => {
+          let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
+          let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
+          let same_or_infer = lt == rt || lt == @ir.Infer || rt == @ir.Infer
+          let showable = same_or_infer && (match lt {
+            @ir.Str
+            | @ir.Bool
+            | @ir.I32
+            | @ir.I64
+            | @ir.U32
+            | @ir.U64
+            | @ir.U16
+            | @ir.U8
+            | @ir.F64
+            | @ir.F32 => true
+            _ =>
+              match rt {
+                @ir.Str
+                | @ir.Bool
+                | @ir.I32
+                | @ir.I64
+                | @ir.U32
+                | @ir.U64
+                | @ir.U16
+                | @ir.U8
+                | @ir.F64
+                | @ir.F32 => true
+                _ => false
+              }
+          })
+          if showable {
+            let cond_buf = StringBuilder()
+            emit_expr(cond_buf, inner, indent, ctx)
+            let cond_str = cond_buf.to_string()
+            buf.write_string("{ let _a = ")
+            if lt == @ir.Infer && rt != @ir.Infer {
+              emit_expr_with_hint(buf, lhs, rt, indent, ctx, false)
+            } else {
+              emit_expr(buf, lhs, indent, ctx)
+            }
+            buf.write_string("; let _b = ")
+            if rt == @ir.Infer && lt != @ir.Infer {
+              emit_expr_with_hint(buf, rhs, lt, indent, ctx, false)
+            } else {
+              emit_expr(buf, rhs, indent, ctx)
+            }
+            buf.write_string("; if !(_a == _b) { abort(\"assertion failed: ")
+            buf.write_string(escape_diag_str(cond_str))
+            buf.write_string(" | lhs=\\(_a) rhs=\\(_b)\") } }")
+            return
+          }
+        }
+        _ => ()
+      }
       let cond_buf = StringBuilder()
       emit_expr(cond_buf, inner, indent, ctx)
       let cond_str = cond_buf.to_string()
