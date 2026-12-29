@@ -297,19 +297,27 @@ jobs:
           git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
           git -C /tmp/blood-browser checkout FETCH_HEAD
 
-      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated
+      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated (production mode)
         env:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
-          BMOON_VFS_ROOT: /tmp/blood-browser
           BMOON_CORPUS_STRICT: "1"
-          BMOON_MAX_SKIPPED_TESTS: "0"
-          BMOON_MIN_EMITTED_TESTS: "391"
+          BMOON_PROD_MODE: "1"
           BMOON_OUT_DIR: packages/bmoon_js/generated
           BMOON_PKG_PREFIX: f4ah6o/bmoon_js/generated
           BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
         run: |
           set -euo pipefail
-          moon run tools/corpus_check --target js
+          moon run tools/corpus_check --target js | tee /tmp/prod_gen.log
+          grep -q '^PROD_MODE_AUDIT enabled=1 .* emitted_tests=0 vfs_files=0 prod_violations=0$' /tmp/prod_gen.log
+          if find packages/bmoon_js/generated -name '*.blood' -o -name 'vfs_init.mbt' | grep -q .; then
+            echo "ERROR: Blood source or vfs_init.mbt found in production packages/bmoon_js/generated"
+            exit 1
+          fi
+          if grep -rnE 'fs_register_text|fs_read_text|^test "' packages/bmoon_js/generated; then
+            echo "ERROR: test VFS or test blocks found in production packages/bmoon_js/generated"
+            exit 1
+          fi
+          echo "PROD_SEPARATION_SOURCE_CLEAN_PASS"
 
       - name: Test embeddable engine API across native, js, and wasm-gc
         working-directory: packages/bmoon_js
@@ -372,6 +380,11 @@ jobs:
             echo "ERROR: unexpected external JS runtime dependency"
             exit 1
           fi
+          if strings "${BIN}" | grep -E 'fs_register_text|pkg/engine/js/.*\.blood' | head -n 5 | grep -q .; then
+            echo "ERROR: Blood source or test VFS strings detected in production CLI binary"
+            exit 1
+          fi
+          echo "PROD_SEPARATION_BINARY_CLEAN_PASS"
 
           echo "=== CLI E2E verification ==="
           # 1. --version
@@ -482,13 +495,11 @@ jobs:
           git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
           git -C /tmp/blood-browser checkout FETCH_HEAD
 
-      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated
+      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated (production mode)
         env:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
-          BMOON_VFS_ROOT: /tmp/blood-browser
           BMOON_CORPUS_STRICT: "1"
-          BMOON_MAX_SKIPPED_TESTS: "0"
-          BMOON_MIN_EMITTED_TESTS: "391"
+          BMOON_PROD_MODE: "1"
           BMOON_OUT_DIR: packages/bmoon_js/generated
           BMOON_PKG_PREFIX: f4ah6o/bmoon_js/generated
           BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
@@ -538,8 +549,9 @@ jobs:
             FAIL=1
           fi
           (cd packages/bmoon_js && moon check diff_runner --target native > /tmp/warn_runner.log 2>&1)
-          if grep -E 'Warning: \[[0-9]+\]' -A 2 /tmp/warn_runner.log | grep -E '(^|[/[:space:]])(packages/bmoon_js/)?(engine|diff_runner)/'; then
-            echo "ERROR: warnings detected in hand-written engine/ or diff_runner/ packages"
+          (cd packages/bmoon_js && moon check bench --target native > /tmp/warn_bench.log 2>&1)
+          if grep -E 'Warning: \[[0-9]+\]' -A 2 /tmp/warn_runner.log /tmp/warn_bench.log | grep -E '(^|[/[:space:]])(packages/bmoon_js/)?(engine|diff_runner|bench)/'; then
+            echo "ERROR: warnings detected in hand-written engine/, diff_runner/, or bench/ packages"
             FAIL=1
           else
             echo "HANDWRITTEN_ZERO_WARNINGS_PASS"
@@ -554,3 +566,93 @@ jobs:
             FAIL=1
           fi
           exit "${FAIL}"
+
+  stage4c-benchmarks:
+    name: stage4c production artifact sizes & release benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned context-dot-dev/blood-browser
+        run: |
+          set -euo pipefail
+          git init /tmp/blood-browser
+          git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
+          git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
+          git -C /tmp/blood-browser checkout FETCH_HEAD
+
+      - name: Measure test-included vs production artifact sizes
+        run: |
+          set -euo pipefail
+          # 1. Test-included baseline
+          rm -rf packages/bmoon_js/generated packages/bmoon_js/_build
+          BMOON_CORPUS_DIR=/tmp/blood-browser/pkg/engine/js \
+          BMOON_VFS_ROOT=/tmp/blood-browser \
+          BMOON_CORPUS_STRICT=1 \
+          BMOON_MAX_SKIPPED_TESTS=0 \
+          BMOON_MIN_EMITTED_TESTS=391 \
+          BMOON_OUT_DIR=packages/bmoon_js/generated \
+          BMOON_PKG_PREFIX=f4ah6o/bmoon_js/generated \
+          BMOON_EMIT_MODULES=js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js \
+          moon run tools/corpus_check --target js > /dev/null
+          TEST_GEN_BYTES=$(du -sb packages/bmoon_js/generated | awk '{print $1}')
+          (cd packages/bmoon_js && moon build cmd/bmoon_js --target native --release > /dev/null 2>&1)
+          TEST_CLI_BIN=$(find packages/bmoon_js/_build/native/release/build -maxdepth 5 -type f \( -name 'bmoon_js.exe' -o -name 'bmoon_js' \) | head -n 1)
+          TEST_CLI_BYTES=$(stat -c%s "${TEST_CLI_BIN}")
+
+          # 2. Production mode (zero Blood source / VFS / tests)
+          rm -rf packages/bmoon_js/generated packages/bmoon_js/_build
+          BMOON_CORPUS_DIR=/tmp/blood-browser/pkg/engine/js \
+          BMOON_CORPUS_STRICT=1 \
+          BMOON_PROD_MODE=1 \
+          BMOON_OUT_DIR=packages/bmoon_js/generated \
+          BMOON_PKG_PREFIX=f4ah6o/bmoon_js/generated \
+          BMOON_EMIT_MODULES=js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js \
+          moon run tools/corpus_check --target js | tee /tmp/bench_prod_gen.log
+          PROD_GEN_BYTES=$(du -sb packages/bmoon_js/generated | awk '{print $1}')
+
+          (cd packages/bmoon_js && moon build cmd/bmoon_js --target native --release > /dev/null 2>&1)
+          PROD_CLI_BIN=$(find packages/bmoon_js/_build/native/release/build -maxdepth 5 -type f \( -name 'bmoon_js.exe' -o -name 'bmoon_js' \) | head -n 1)
+          PROD_CLI_BYTES=$(stat -c%s "${PROD_CLI_BIN}")
+          cp "${PROD_CLI_BIN}" /tmp/bmoon_js_stripped
+          strip /tmp/bmoon_js_stripped
+          PROD_CLI_STRIPPED_BYTES=$(stat -c%s /tmp/bmoon_js_stripped)
+
+          # 3. Cross-target production sizes (engine/diff_runner on js, wasm-gc, wasm)
+          (cd packages/bmoon_js && moon build engine --target js --release > /dev/null 2>&1)
+          (cd packages/bmoon_js && moon build engine --target wasm-gc --release > /dev/null 2>&1)
+          (cd packages/bmoon_js && moon build engine --target wasm --release > /dev/null 2>&1)
+          node scripts/gen_diff_corpus.mjs tests/differential/corpus.json packages/bmoon_js/diff_runner/cases_gen.mbt
+          (cd packages/bmoon_js && moon build diff_runner --target js --release > /dev/null 2>&1)
+          (cd packages/bmoon_js && moon build diff_runner --target wasm-gc --release > /dev/null 2>&1)
+          (cd packages/bmoon_js && moon build diff_runner --target wasm --release > /dev/null 2>&1)
+          JS_BUNDLE=$(find packages/bmoon_js/_build/js/release/build/diff_runner -maxdepth 2 -type f -name '*.js' | head -n 1 || true)
+          WASMGC_BUNDLE=$(find packages/bmoon_js/_build/wasm-gc/release/build/diff_runner -maxdepth 2 -type f -name '*.wasm' | head -n 1 || true)
+          WASM_BUNDLE=$(find packages/bmoon_js/_build/wasm/release/build/diff_runner -maxdepth 2 -type f -name '*.wasm' | head -n 1 || true)
+          JS_BYTES=$(test -n "${JS_BUNDLE}" && stat -c%s "${JS_BUNDLE}" || echo 0)
+          WASMGC_BYTES=$(test -n "${WASMGC_BUNDLE}" && stat -c%s "${WASMGC_BUNDLE}" || echo 0)
+          WASM_BYTES=$(test -n "${WASM_BUNDLE}" && stat -c%s "${WASM_BUNDLE}" || echo 0)
+
+          echo "SIZE_DELTA gen_test_bytes=${TEST_GEN_BYTES} gen_prod_bytes=${PROD_GEN_BYTES} cli_test_bytes=${TEST_CLI_BYTES} cli_prod_bytes=${PROD_CLI_BYTES} cli_prod_stripped_bytes=${PROD_CLI_STRIPPED_BYTES}"
+          echo "TARGET_SIZES js_bytes=${JS_BYTES} wasm_gc_bytes=${WASMGC_BYTES} wasm_bytes=${WASM_BYTES}"
+
+      - name: Build and run release benchmarks (bmoon native vs pinned Node.js / QuickJS)
+        run: |
+          set -euo pipefail
+          (cd packages/bmoon_js && moon build bench --target native --release > /dev/null 2>&1)
+          CLI_BIN=$(find packages/bmoon_js/_build/native/release/build -maxdepth 5 -type f \( -name 'bmoon_js.exe' -o -name 'bmoon_js' \) | head -n 1)
+          BENCH_BIN=$(find packages/bmoon_js/_build/native/release/build -maxdepth 5 -type f \( -name 'bench.exe' -o -name 'bench' \) | head -n 1)
+          node scripts/run_benchmarks.mjs --cli-bin "${CLI_BIN}" --bench-bin "${BENCH_BIN}" --out /tmp/bench_summary.json
+          echo "=== Runner Hardware ==="
+          lscpu | grep -E 'Model name|CPU\(s\):' || nproc
+          uname -a
+          moon version --all
