@@ -585,33 +585,8 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
 }
 
 ///|
-pub fn[T : Compare] slice_cmp(a : Array[T], b : Array[T]) -> Ordering {
-  let n = if a.length() < b.length() { a.length() } else { b.length() }
-  for i = 0; i < n; i = i + 1 {
-    if a[i] < b[i] {
-      return Ordering::Less
-    } else if a[i] > b[i] {
-      return Ordering::Greater
-    }
-  }
-  if a.length() < b.length() {
-    Ordering::Less
-  } else if a.length() > b.length() {
-    Ordering::Greater
-  } else {
-    Ordering::Equal
-  }
-}
-
-///|
-pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Unit {
-  arr.sort_by(fn(a, b) {
-    match cmp(a, b) {
-      Ordering::Less => -1
-      Ordering::Equal => 0
-      Ordering::Greater => 1
-    }
-  })
+pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Int) -> Unit {
+  arr.sort_by(cmp)
 }
 
 ///|
