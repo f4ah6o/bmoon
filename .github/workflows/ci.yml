@@ -501,19 +501,6 @@ jobs:
           set -euo pipefail
           node scripts/gen_diff_corpus.mjs tests/differential/corpus.json packages/bmoon_js/diff_runner/cases_gen.mbt
 
-      - name: Check warning ratchets (generated engine + hand-written engine/diff_runner)
-        working-directory: packages/bmoon_js
-        run: |
-          set -euo pipefail
-          moon check generated/js --target native > /tmp/warn_gen.log 2>&1
-          node ../../scripts/check_warning_ratchet.mjs /tmp/warn_gen.log ../../tests/differential/warning_baseline.json generated/js
-          moon check diff_runner --target native > /tmp/warn_runner.log 2>&1
-          if grep -E 'packages/bmoon_js/(engine|diff_runner)/' /tmp/warn_runner.log; then
-            echo "ERROR: warnings detected in hand-written engine/ or diff_runner/ packages"
-            exit 1
-          fi
-          echo "HANDWRITTEN_ZERO_WARNINGS_PASS"
-
       - name: Run pinned Node.js 24 reference on differential corpus
         run: |
           set -euo pipefail
@@ -542,13 +529,28 @@ jobs:
             rm -f /tmp/diff_wasm.jsonl
           fi
 
-      - name: Compare differential results and enforce zero-unexplained-diff ratchet
+      - name: Enforce warning ratchets and zero-unexplained-diff gate
         run: |
           set -euo pipefail
-          node scripts/compare_differential.mjs \
+          FAIL=0
+          (cd packages/bmoon_js && moon check generated/js --target native > /tmp/warn_gen.log 2>&1)
+          if ! node scripts/check_warning_ratchet.mjs /tmp/warn_gen.log tests/differential/warning_baseline.json generated/js; then
+            FAIL=1
+          fi
+          (cd packages/bmoon_js && moon check diff_runner --target native > /tmp/warn_runner.log 2>&1)
+          if grep -A 5 -B 1 -E 'packages/bmoon_js/(engine|diff_runner)/' /tmp/warn_runner.log; then
+            echo "ERROR: warnings detected in hand-written engine/ or diff_runner/ packages"
+            FAIL=1
+          else
+            echo "HANDWRITTEN_ZERO_WARNINGS_PASS"
+          fi
+          if ! node scripts/compare_differential.mjs \
             --node /tmp/diff_node.jsonl \
             --native /tmp/diff_native.jsonl \
             --js /tmp/diff_js.jsonl \
             --wasmgc /tmp/diff_wasmgc.jsonl \
             --wasm /tmp/diff_wasm.jsonl \
-            --known tests/differential/known_diffs.json
+            --known tests/differential/known_diffs.json; then
+            FAIL=1
+          fi
+          exit "${FAIL}"
