@@ -27,7 +27,7 @@ test "tokenize blood literals and operators" {
 }
 
 ///|
-test "parse blood-browser style module" {
+test "parse blood-browser style module with full AST" {
   let src =
     #|namespace js.json
     #|
@@ -43,13 +43,13 @@ test "parse blood-browser style module" {
     #|
     #|@derive(Eq, Clone)
     #|pub struct Pair<T> {
-    #|    a: T
-    #|    b: T
+    #|    a: T,
+    #|    b: T,
     #|}
     #|
     #|pub enum Kind {
-    #|    Empty
-    #|    Value(i32)
+    #|    Empty,
+    #|    Value(i32),
     #|}
     #|
     #|const MAX: u64 = 1024
@@ -57,12 +57,18 @@ test "parse blood-browser style module" {
   assert_eq(parsed.errors.length(), 0)
   assert_eq(parsed.namespace_path, ["js", "json"])
   assert_eq(parsed.items.length(), 4)
-  assert_eq(parsed.items[0].kind, FnItem("sample"))
+  assert_eq(parsed.items[0].name(), "sample")
   assert_eq(parsed.items[0].vis, Priv)
-  assert_eq(parsed.items[1].kind, StructItem("Pair"))
+  assert_eq(parsed.items[1].name(), "Pair")
   assert_eq(parsed.items[1].vis, Pub)
-  assert_eq(parsed.items[2].kind, EnumItem("Kind"))
-  assert_eq(parsed.items[3].kind, ConstItem("MAX"))
+  assert_eq(parsed.items[2].name(), "Kind")
+  assert_eq(parsed.items[3].name(), "MAX")
+  let stats = @blood.analyze_file(parsed)
+  assert_eq(stats.fn_count, 1)
+  assert_eq(stats.stmt_count, 3)
+  assert_true(stats.external_refs.contains("std.bytes.Bytes"))
+  assert_true(stats.external_refs.contains("std.sys.Fs"))
+  assert_true(stats.external_refs.contains("std.sys.IoError"))
 }
 
 ///|
@@ -74,8 +80,8 @@ test "parse blood dotted method declarations" {
   let parsed = @blood.parse(src)
   assert_eq(parsed.errors.length(), 0)
   assert_eq(parsed.items.length(), 2)
-  assert_eq(parsed.items[0].kind, FnItem("Runtime.eval"))
-  assert_eq(parsed.items[1].kind, FnItem("Vec.push_item"))
+  assert_eq(parsed.items[0].name(), "Runtime.eval")
+  assert_eq(parsed.items[1].name(), "Vec.push_item")
 }
 
 ///|
@@ -89,8 +95,8 @@ test "parse blood error and service declarations" {
   let parsed = @blood.parse(src)
   assert_eq(parsed.errors.length(), 0)
   assert_eq(parsed.items.length(), 2)
-  assert_eq(parsed.items[0].kind, ErrorItem("Throw"))
-  assert_eq(parsed.items[1].kind, ServiceItem("Clock"))
+  assert_eq(parsed.items[0].name(), "Throw")
+  assert_eq(parsed.items[1].name(), "Clock")
 }
 
 ///|
@@ -103,6 +109,77 @@ test "parse blood linear struct declaration" {
   let parsed = @blood.parse(src)
   assert_eq(parsed.errors.length(), 0)
   assert_eq(parsed.items.length(), 1)
-  assert_eq(parsed.items[0].kind, StructItem("Runtime"))
+  assert_eq(parsed.items[0].name(), "Runtime")
   assert_eq(parsed.items[0].vis, Pub)
+  match parsed.items[0].kind {
+    StructItem(s) => {
+      assert_true(s.is_linear)
+      assert_eq(s.fields.length(), 1)
+      assert_eq(s.fields[0].name, "gc_ns")
+    }
+    _ => fail("expected StructItem")
+  }
+}
+
+///|
+test "parse control flow, match, try-catch, generics, and mut args" {
+  let src =
+    #|namespace js
+    #|pub fn eval(mut vm: Vm, code: [u8]) -> i32 fails { Throw } {
+    #|    let mut acc = 0
+    #|    for i in 0..code.len() {
+    #|        let b = code[i] as i32
+    #|        acc += match b {
+    #|            0..=9 => b,
+    #|            _ => 1,
+    #|        }
+    #|    }
+    #|    let v = Vec<u8>.new()
+    #|    try {
+    #|        helper(mut vm, move v)?
+    #|    } catch {
+    #|        Throw { v } => return 0,
+    #|    }
+    #|    acc
+    #|}
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  let stats = @blood.analyze_file(parsed)
+  assert_eq(stats.fn_count, 1)
+  assert_true(stats.stmt_count >= 5)
+  assert_true(stats.expr_count >= 15)
+}
+
+///|
+test "parse blood dialect extensions: closures, nested generics, bounds, comprehensions, is/catch/assert/fail" {
+  let src =
+    #|namespace js.ext
+    #|
+    #|priv fn swap<T: ?Discard>(mut a: T, mut b: T) {
+    #|    let tmp = a
+    #|    a = b
+    #|    b = tmp
+    #|}
+    #|
+    #|priv fn build(strs: Vec<Vec<u32>>, v: view [u8]) -> Vec<u32> fails { Throw } {
+    #|    assert strs.any({ x => x.len() > 0 })
+    #|    let ys = [x + 1 for x in v if x > 0]
+    #|    strs.drain_with { move s => s.clear() }
+    #|    strs.sort_by { (a: Vec<u32>, b: Vec<u32>) -> Ordering => std.slice.cmp(a, b) }
+    #|    if v is .Empty {
+    #|        fail Throw { v: 0 }
+    #|    }
+    #|    let res = helper() catch { _ => 0 }
+    #|    ys
+    #|}
+    #|
+    #|test "seeded" (seed: u64) {
+    #|    assert seed >= 0
+    #|}
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  assert_eq(parsed.items.length(), 3)
+  let stats = @blood.analyze_file(parsed)
+  assert_eq(stats.fn_count, 2)
+  assert_true(stats.external_refs.contains("std.slice.cmp"))
 }

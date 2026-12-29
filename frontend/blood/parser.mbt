@@ -2,12 +2,13 @@
 priv struct Parser {
   tokens : Array[Token]
   mut pos : Int
+  mut gt_pending : Int
   errors : Array[ParseError]
 }
 
 ///|
 fn Parser::new(tokens : Array[Token]) -> Parser {
-  { tokens, pos: 0, errors: [] }
+  { tokens, pos: 0, gt_pending: 0, errors: [] }
 }
 
 ///|
@@ -77,7 +78,6 @@ fn Parser::parse_dotted_path(self : Parser) -> Array[String] {
 
 ///|
 /// Consume a balanced delimiter group `( ... )`, `{ ... }`, or `[ ... ]`.
-/// Reports an error on mismatched or unclosed delimiters.
 fn Parser::consume_balanced(
   self : Parser,
   open_kind : TokenKind,
@@ -110,7 +110,6 @@ fn Parser::consume_balanced(
           let _ = stack.pop()
         } else {
           self.push_error("mismatched closing delimiter", tok.span)
-          // Attempt recovery: pop if present deeper on stack
           let mut found = -1
           for idx = stack.length() - 1; idx >= 0; idx = idx - 1 {
             if stack[idx] == tok.kind {
@@ -129,55 +128,6 @@ fn Parser::consume_balanced(
     }
   }
   count
-}
-
-///|
-/// Skip an angle-bracket generic parameter/argument list `<...>` if present.
-fn Parser::skip_angles_if_present(self : Parser) -> Unit {
-  if self.peek().kind != Lt {
-    return
-  }
-  let open_tok = self.advance()
-  let mut depth = 1
-  while depth > 0 {
-    let tok = self.peek()
-    if tok.kind == Eof {
-      self.push_error("unclosed generic parameter list '<'", open_tok.span)
-      return
-    }
-    match tok.kind {
-      Lt => {
-        depth = depth + 1
-        let _ = self.advance()
-      }
-      Gt => {
-        depth = depth - 1
-        let _ = self.advance()
-      }
-      Shr => {
-        // Handle nested generics like Vec<Vec<u8>>
-        if depth >= 2 {
-          depth = depth - 2
-          let _ = self.advance()
-        } else {
-          depth = 0
-          let _ = self.advance()
-        }
-      }
-      LParen => {
-        let _ = self.consume_balanced(LParen, RParen, "'('")
-      }
-      LBracket => {
-        let _ = self.consume_balanced(LBracket, RBracket, "'['")
-      }
-      LBrace => {
-        let _ = self.consume_balanced(LBrace, RBrace, "'{'")
-      }
-      _ => {
-        let _ = self.advance()
-      }
-    }
-  }
 }
 
 ///|
@@ -209,8 +159,6 @@ fn Parser::parse_attributes(self : Parser) -> Array[Attribute] {
 }
 
 ///|
-/// Skip tokens of an expression or declaration tail until a top-level newline
-/// or semicolon (respecting balanced delimiters).
 fn Parser::skip_until_stmt_end(self : Parser) -> Unit {
   while true {
     let tok = self.peek()
@@ -238,53 +186,204 @@ fn Parser::skip_until_stmt_end(self : Parser) -> Unit {
 }
 
 ///|
-/// Skip signature/header clauses (return type, `needs { ... }`, `fails { ... }`,
-/// `where ...`) until the opening `{` of a body, or a `;`/newline for
-/// bodyless declarations (e.g. trait/extern signatures).
-fn Parser::skip_fn_clauses_and_body(self : Parser) -> Unit {
-  while true {
-    let tok = self.peek()
-    match tok.kind {
-      Eof => return
-      Semi => {
-        let _ = self.advance()
-        return
-      }
-      Newline => {
-        // Check if next non-newline token continues the signature or starts `{`
-        let saved = self.pos
-        self.skip_newlines()
-        match self.peek().kind {
-          LBrace | Arrow => continue
-          Ident("needs") | Ident("fails") | Ident("where") => continue
-          _ => {
-            self.pos = saved
-            return
-          }
-        }
-      }
-      Ident("needs") | Ident("fails") => {
-        let _ = self.advance()
-        self.skip_newlines()
-        if self.peek().kind == LBrace {
-          let _ = self.consume_balanced(LBrace, RBrace, "effect/error set")
-        }
-      }
-      LBrace => {
-        let _ = self.consume_balanced(LBrace, RBrace, "function body")
-        return
-      }
-      LParen => {
-        let _ = self.consume_balanced(LParen, RParen, "'('")
-      }
-      LBracket => {
-        let _ = self.consume_balanced(LBracket, RBracket, "'['")
-      }
-      _ => {
-        let _ = self.advance()
-      }
+fn Parser::skip_where_clause(self : Parser) -> Unit {
+  if self.peek().kind != Ident("where") {
+    return
+  }
+  let _ = self.advance()
+  while self.peek().kind != Eof &&
+    self.peek().kind != LBrace &&
+    self.peek().kind != Semi {
+    if self.peek().kind == LParen {
+      let _ = self.consume_balanced(LParen, RParen, "'('")
+    } else if self.peek().kind == LBracket {
+      let _ = self.consume_balanced(LBracket, RBracket, "'['")
+    } else {
+      let _ = self.advance()
     }
   }
+}
+
+///|
+fn Parser::parse_field_list(self : Parser) -> Array[FieldDecl] {
+  let fields : Array[FieldDecl] = []
+  let open_tok = self.advance() // consume `{`
+  while true {
+    self.skip_newlines_and_semis()
+    if self.peek().kind == RBrace {
+      let _ = self.advance()
+      break
+    }
+    if self.peek().kind == Eof {
+      self.push_error("unclosed field list '{'", open_tok.span)
+      break
+    }
+    let attrs = self.parse_attributes()
+    self.skip_newlines()
+    let f_span = self.peek().span
+    let mut vis : Visibility = Default
+    match self.peek().kind {
+      Ident("pub") => {
+        vis = Pub
+        let _ = self.advance()
+        if self.peek().kind == LParen {
+          let _ = self.consume_balanced(LParen, RParen, "visibility scope")
+        }
+      }
+      Ident("priv") => {
+        vis = Priv
+        let _ = self.advance()
+      }
+      _ => ()
+    }
+    let name = match self.peek().kind {
+      Ident(n) => {
+        let _ = self.advance()
+        n
+      }
+      _ => {
+        self.push_error("expected field name", self.peek().span)
+        let _ = self.advance()
+        "<err>"
+      }
+    }
+    if self.peek().kind == Colon {
+      let _ = self.advance()
+    } else {
+      self.push_error("expected ':' after field name '" + name + "'", self.peek().span)
+    }
+    let ty = self.parse_type()
+    let default_val : Expr? = if self.peek().kind == Eq {
+      let _ = self.advance()
+      Some(self.parse_expr(true))
+    } else {
+      None
+    }
+    fields.push({ attrs, vis, name, ty, default_val, span: f_span })
+    if self.peek().kind == Comma {
+      let _ = self.advance()
+    }
+  }
+  fields
+}
+
+///|
+fn Parser::parse_tuple_type_list(self : Parser) -> Array[TypeExpr] {
+  let tys : Array[TypeExpr] = []
+  let open_tok = self.advance() // consume `(`
+  while true {
+    self.skip_newlines()
+    if self.peek().kind == RParen {
+      let _ = self.advance()
+      break
+    }
+    if self.peek().kind == Eof {
+      self.push_error("unclosed tuple field list '('", open_tok.span)
+      break
+    }
+    if self.peek().kind == Ident("pub") || self.peek().kind == Ident("priv") {
+      let _ = self.advance()
+    }
+    tys.push(self.parse_type())
+    self.skip_newlines()
+    if self.peek().kind == Comma {
+      let _ = self.advance()
+    } else if self.peek().kind == RParen {
+      let _ = self.advance()
+      break
+    } else {
+      self.push_error("expected ',' or ')' in tuple fields", self.peek().span)
+      break
+    }
+  }
+  tys
+}
+
+///|
+fn Parser::parse_enum_variants(self : Parser) -> Array[VariantDecl] {
+  let variants : Array[VariantDecl] = []
+  let open_tok = self.advance() // consume `{`
+  while true {
+    self.skip_newlines_and_semis()
+    if self.peek().kind == RBrace {
+      let _ = self.advance()
+      break
+    }
+    if self.peek().kind == Eof {
+      self.push_error("unclosed enum body '{'", open_tok.span)
+      break
+    }
+    let attrs = self.parse_attributes()
+    self.skip_newlines()
+    let v_span = self.peek().span
+    let name = match self.peek().kind {
+      Ident(n) => {
+        let _ = self.advance()
+        n
+      }
+      _ => {
+        self.push_error("expected enum variant name", self.peek().span)
+        let _ = self.advance()
+        "<err>"
+      }
+    }
+    let mut tuple_fields : Array[TypeExpr] = []
+    let mut record_fields : Array[FieldDecl] = []
+    if self.peek().kind == LParen {
+      tuple_fields = self.parse_tuple_type_list()
+    } else if self.peek().kind == LBrace {
+      record_fields = self.parse_field_list()
+    }
+    let discriminant : Expr? = if self.peek().kind == Eq {
+      let _ = self.advance()
+      Some(self.parse_expr(true))
+    } else {
+      None
+    }
+    variants.push({
+      attrs,
+      name,
+      tuple_fields,
+      record_fields,
+      discriminant,
+      span: v_span,
+    })
+    if self.peek().kind == Comma {
+      let _ = self.advance()
+    }
+  }
+  variants
+}
+
+///|
+fn Parser::parse_member_block(self : Parser) -> Array[Item] {
+  let members : Array[Item] = []
+  let open_tok = self.peek()
+  if open_tok.kind != LBrace {
+    return members
+  }
+  let _ = self.advance()
+  while true {
+    self.skip_newlines_and_semis()
+    if self.peek().kind == RBrace {
+      let _ = self.advance()
+      break
+    }
+    if self.peek().kind == Eof {
+      self.push_error("unclosed member block '{'", open_tok.span)
+      break
+    }
+    let before = self.pos
+    match self.parse_item() {
+      Some(item) => members.push(item)
+      None => ()
+    }
+    if self.pos == before {
+      self.push_error("unexpected token in member block", self.peek().span)
+      let _ = self.advance()
+    }
+  }
+  members
 }
 
 ///|
@@ -295,14 +394,20 @@ fn Parser::parse_item(self : Parser) -> Item? {
   }
   let attrs = self.parse_attributes()
   self.skip_newlines()
+  self.parse_item_with_attrs(attrs)
+}
+
+///|
+fn Parser::parse_item_with_attrs(
+  self : Parser,
+  attrs : Array[Attribute],
+) -> Item? {
   let start_span = self.peek().span
-  // Optional visibility modifier
   let mut vis : Visibility = Default
   match self.peek().kind {
     Ident("pub") => {
       vis = Pub
       let _ = self.advance()
-      // Handle pub(crate) / pub(super) if ever used
       if self.peek().kind == LParen {
         let _ = self.consume_balanced(LParen, RParen, "visibility scope")
       }
@@ -313,10 +418,19 @@ fn Parser::parse_item(self : Parser) -> Item? {
     }
     _ => ()
   }
-  // Optional async / unsafe / linear / affine / extern qualifiers
+  let mut is_linear = false
+  let mut is_affine = false
   while true {
     match self.peek().kind {
-      Ident("async") | Ident("unsafe") | Ident("linear") | Ident("affine") => {
+      Ident("async") | Ident("unsafe") => {
+        let _ = self.advance()
+      }
+      Ident("linear") => {
+        is_linear = true
+        let _ = self.advance()
+      }
+      Ident("affine") => {
+        is_affine = true
         let _ = self.advance()
       }
       Ident("extern") => {
@@ -350,8 +464,8 @@ fn Parser::parse_item(self : Parser) -> Item? {
           name_buf.write_string("<anon>")
         }
       }
-      self.skip_angles_if_present()
-      // Blood method syntax: `fn Receiver.method_name(...)` or `fn Receiver<T>.method<U>(...)`
+      let type_params = self.parse_type_params()
+      // Blood method syntax: `fn Receiver.method(...)` or `fn Receiver<T>.method<U>(...)`
       while self.peek().kind == Dot || self.peek().kind == ColonColon {
         let _ = self.advance()
         name_buf.write_char('.')
@@ -365,19 +479,60 @@ fn Parser::parse_item(self : Parser) -> Item? {
             break
           }
         }
-        self.skip_angles_if_present()
+        let extra_tp = self.parse_type_params()
+        for tp in extra_tp {
+          type_params.push(tp)
+        }
       }
       let name = name_buf.to_string()
-      if self.peek().kind == LParen {
-        let _ = self.consume_balanced(LParen, RParen, "function parameters")
-      } else {
-        self.push_error(
-          "expected '(' after function name '" + name + "'",
-          self.peek().span,
-        )
+      let params = self.parse_param_list()
+      let mut ret_type : TypeExpr? = None
+      let needs : Array[TypeExpr] = []
+      let fails : Array[TypeExpr] = []
+      while true {
+        let saved = self.pos
+        self.skip_newlines()
+        match self.peek().kind {
+          Arrow => {
+            let _ = self.advance()
+            ret_type = Some(self.parse_type())
+          }
+          Ident("needs") => {
+            let _ = self.advance()
+            for t in self.parse_type_set() {
+              needs.push(t)
+            }
+          }
+          Ident("fails") => {
+            let _ = self.advance()
+            for t in self.parse_type_set() {
+              fails.push(t)
+            }
+          }
+          Ident("where") => self.skip_where_clause()
+          _ => {
+            self.pos = saved
+            break
+          }
+        }
       }
-      self.skip_fn_clauses_and_body()
-      Some({ attrs, vis, kind: FnItem(name), span: start_span })
+      let saved_before_body = self.pos
+      self.skip_newlines()
+      let body : Block? = if self.peek().kind == LBrace {
+        Some(self.parse_block())
+      } else {
+        self.pos = saved_before_body
+        if self.peek().kind == Semi {
+          let _ = self.advance()
+        }
+        None
+      }
+      Some({
+        attrs,
+        vis,
+        kind: FnItem({ name, type_params, params, ret_type, needs, fails, body }),
+        span: start_span,
+      })
     }
     Ident("struct") => {
       let _ = self.advance()
@@ -391,22 +546,30 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_angles_if_present()
+      let type_params = self.parse_type_params()
       self.skip_newlines()
-      // Optional `where` clause before `{`
-      while self.peek().kind != Eof &&
-        self.peek().kind != LBrace &&
-        self.peek().kind != LParen &&
-        self.peek().kind != Semi &&
-        self.peek().kind != Newline {
-        let _ = self.advance()
-      }
+      self.skip_where_clause()
+      self.skip_newlines()
+      let mut fields : Array[FieldDecl] = []
+      let mut tuple_fields : Array[TypeExpr] = []
       if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "struct body")
+        fields = self.parse_field_list()
       } else if self.peek().kind == LParen {
-        let _ = self.consume_balanced(LParen, RParen, "tuple struct body")
+        tuple_fields = self.parse_tuple_type_list()
       }
-      Some({ attrs, vis, kind: StructItem(name), span: start_span })
+      Some({
+        attrs,
+        vis,
+        kind: StructItem({
+          name,
+          is_linear,
+          is_affine,
+          type_params,
+          fields,
+          tuple_fields,
+        }),
+        span: start_span,
+      })
     }
     Ident("enum") => {
       let _ = self.advance()
@@ -420,18 +583,21 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_angles_if_present()
+      let type_params = self.parse_type_params()
       self.skip_newlines()
-      while self.peek().kind != Eof &&
-        self.peek().kind != LBrace &&
-        self.peek().kind != Semi &&
-        self.peek().kind != Newline {
-        let _ = self.advance()
+      self.skip_where_clause()
+      self.skip_newlines()
+      let variants = if self.peek().kind == LBrace {
+        self.parse_enum_variants()
+      } else {
+        []
       }
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "enum body")
-      }
-      Some({ attrs, vis, kind: EnumItem(name), span: start_span })
+      Some({
+        attrs,
+        vis,
+        kind: EnumItem({ name, type_params, variants }),
+        span: start_span,
+      })
     }
     Ident("const") => {
       let _ = self.advance()
@@ -445,13 +611,36 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_until_stmt_end()
-      Some({ attrs, vis, kind: ConstItem(name), span: start_span })
+      let ty : TypeExpr? = if self.peek().kind == Colon {
+        let _ = self.advance()
+        Some(self.parse_type())
+      } else {
+        None
+      }
+      let value : Expr? = if self.peek().kind == Eq {
+        let _ = self.advance()
+        self.skip_newlines()
+        Some(self.parse_expr(true))
+      } else {
+        None
+      }
+      if self.peek().kind == Semi {
+        let _ = self.advance()
+      }
+      Some({
+        attrs,
+        vis,
+        kind: ConstItem({ name, ty, value }),
+        span: start_span,
+      })
     }
     Ident("static") => {
       let _ = self.advance()
-      if self.peek().kind == Ident("mut") {
+      let is_mut = if self.peek().kind == Ident("mut") {
         let _ = self.advance()
+        true
+      } else {
+        false
       }
       let name = match self.peek().kind {
         Ident(n) => {
@@ -463,8 +652,28 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_until_stmt_end()
-      Some({ attrs, vis, kind: StaticItem(name), span: start_span })
+      let ty : TypeExpr? = if self.peek().kind == Colon {
+        let _ = self.advance()
+        Some(self.parse_type())
+      } else {
+        None
+      }
+      let value : Expr? = if self.peek().kind == Eq {
+        let _ = self.advance()
+        self.skip_newlines()
+        Some(self.parse_expr(true))
+      } else {
+        None
+      }
+      if self.peek().kind == Semi {
+        let _ = self.advance()
+      }
+      Some({
+        attrs,
+        vis,
+        kind: StaticItem({ name, is_mut, ty, value }),
+        span: start_span,
+      })
     }
     Ident("type") => {
       let _ = self.advance()
@@ -478,8 +687,22 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_until_stmt_end()
-      Some({ attrs, vis, kind: TypeItem(name), span: start_span })
+      let type_params = self.parse_type_params()
+      let target : TypeExpr? = if self.peek().kind == Eq {
+        let _ = self.advance()
+        Some(self.parse_type())
+      } else {
+        None
+      }
+      if self.peek().kind == Semi {
+        let _ = self.advance()
+      }
+      Some({
+        attrs,
+        vis,
+        kind: TypeItem({ name, type_params, target }),
+        span: start_span,
+      })
     }
     Ident("trait") => {
       let _ = self.advance()
@@ -493,36 +716,39 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
+      let type_params = self.parse_type_params()
       while self.peek().kind != Eof && self.peek().kind != LBrace {
-        if self.peek().kind == LParen {
-          let _ = self.consume_balanced(LParen, RParen, "'('")
-        } else {
-          let _ = self.advance()
-        }
+        let _ = self.advance()
       }
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "trait body")
-      }
-      Some({ attrs, vis, kind: TraitItem(name), span: start_span })
+      let members = self.parse_member_block()
+      Some({
+        attrs,
+        vis,
+        kind: TraitItem({ name, type_params, members }),
+        span: start_span,
+      })
     }
     Ident("impl") => {
       let _ = self.advance()
-      self.skip_angles_if_present()
-      let target = match self.peek().kind {
-        Ident(n) => n
-        _ => "<impl>"
+      let type_params = self.parse_type_params()
+      let first_ty = self.parse_type()
+      let mut trait_ref : TypeExpr? = None
+      let mut target = first_ty
+      if self.peek().kind == Ident("for") {
+        let _ = self.advance()
+        trait_ref = Some(first_ty)
+        target = self.parse_type()
       }
-      while self.peek().kind != Eof && self.peek().kind != LBrace {
-        if self.peek().kind == LParen {
-          let _ = self.consume_balanced(LParen, RParen, "'('")
-        } else {
-          let _ = self.advance()
-        }
-      }
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "impl body")
-      }
-      Some({ attrs, vis, kind: ImplItem(target), span: start_span })
+      self.skip_newlines()
+      self.skip_where_clause()
+      self.skip_newlines()
+      let members = self.parse_member_block()
+      Some({
+        attrs,
+        vis,
+        kind: ImplItem({ type_params, trait_ref, target, members }),
+        span: start_span,
+      })
     }
     Ident("effect") => {
       let _ = self.advance()
@@ -533,13 +759,15 @@ fn Parser::parse_item(self : Parser) -> Item? {
         }
         _ => "<anon>"
       }
-      while self.peek().kind != Eof && self.peek().kind != LBrace {
-        let _ = self.advance()
-      }
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "effect body")
-      }
-      Some({ attrs, vis, kind: EffectItem(name), span: start_span })
+      let type_params = self.parse_type_params()
+      self.skip_newlines()
+      let members = self.parse_member_block()
+      Some({
+        attrs,
+        vis,
+        kind: EffectItem({ name, type_params, members }),
+        span: start_span,
+      })
     }
     Ident("handler") => {
       let _ = self.advance()
@@ -550,13 +778,21 @@ fn Parser::parse_item(self : Parser) -> Item? {
         }
         _ => "<anon>"
       }
-      while self.peek().kind != Eof && self.peek().kind != LBrace {
+      let type_params = self.parse_type_params()
+      let target : TypeExpr? = if self.peek().kind == Ident("for") {
         let _ = self.advance()
+        Some(self.parse_type())
+      } else {
+        None
       }
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "handler body")
-      }
-      Some({ attrs, vis, kind: HandlerItem(name), span: start_span })
+      self.skip_newlines()
+      let members = self.parse_member_block()
+      Some({
+        attrs,
+        vis,
+        kind: HandlerItem({ name, type_params, target, members }),
+        span: start_span,
+      })
     }
     Ident("error") => {
       let _ = self.advance()
@@ -570,14 +806,21 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_angles_if_present()
+      let type_params = self.parse_type_params()
       self.skip_newlines()
+      let mut fields : Array[FieldDecl] = []
+      let mut tuple_fields : Array[TypeExpr] = []
       if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "error body")
+        fields = self.parse_field_list()
       } else if self.peek().kind == LParen {
-        let _ = self.consume_balanced(LParen, RParen, "error tuple body")
+        tuple_fields = self.parse_tuple_type_list()
       }
-      Some({ attrs, vis, kind: ErrorItem(name), span: start_span })
+      Some({
+        attrs,
+        vis,
+        kind: ErrorItem({ name, type_params, fields, tuple_fields }),
+        span: start_span,
+      })
     }
     Ident("service") => {
       let _ = self.advance()
@@ -591,12 +834,15 @@ fn Parser::parse_item(self : Parser) -> Item? {
           "<anon>"
         }
       }
-      self.skip_angles_if_present()
+      let type_params = self.parse_type_params()
       self.skip_newlines()
-      if self.peek().kind == LBrace {
-        let _ = self.consume_balanced(LBrace, RBrace, "service body")
-      }
-      Some({ attrs, vis, kind: ServiceItem(name), span: start_span })
+      let members = self.parse_member_block()
+      Some({
+        attrs,
+        vis,
+        kind: ServiceItem({ name, type_params, members }),
+        span: start_span,
+      })
     }
     Ident("test") => {
       let _ = self.advance()
@@ -611,21 +857,33 @@ fn Parser::parse_item(self : Parser) -> Item? {
         }
         _ => "<test>"
       }
-      self.skip_fn_clauses_and_body()
-      Some({ attrs, vis, kind: TestItem(name), span: start_span })
+      let params = if self.peek().kind == LParen {
+        self.parse_param_list()
+      } else {
+        []
+      }
+      while true {
+        let saved = self.pos
+        self.skip_newlines()
+        match self.peek().kind {
+          Ident("needs") | Ident("fails") => {
+            let _ = self.advance()
+            let _ = self.parse_type_set()
+          }
+          _ => {
+            self.pos = saved
+            break
+          }
+        }
+      }
+      let body = self.parse_block()
+      Some({ attrs, vis, kind: TestItem({ name, params, body }), span: start_span })
     }
     Ident("use") | Ident("import") => {
       let _ = self.advance()
       let path = self.parse_dotted_path()
       self.skip_until_stmt_end()
-      let joined = StringBuilder()
-      for idx = 0; idx < path.length(); idx = idx + 1 {
-        if idx > 0 {
-          joined.write_char('.')
-        }
-        joined.write_string(path[idx])
-      }
-      Some({ attrs, vis, kind: UseItem(joined.to_string()), span: start_span })
+      Some({ attrs, vis, kind: UseItem({ path, }), span: start_span })
     }
     Ident("mod") => {
       let _ = self.advance()
@@ -671,14 +929,13 @@ fn Parser::parse_item(self : Parser) -> Item? {
 }
 
 ///|
-/// Parse a Blood source file into a Surface AST `SourceFile`.
+/// Parse a Blood source file into a structured Surface AST `SourceFile`.
 pub fn parse(
   source : String,
   dialect? : BloodDialect = BloodDialect::latest(),
 ) -> SourceFile {
   let tokens = tokenize(source, dialect~)
   let p = Parser::new(tokens)
-  // Check for Unknown tokens from lexing
   for tok in tokens {
     match tok.kind {
       Unknown(s) => p.push_error("unknown token '" + s + "'", tok.span)
