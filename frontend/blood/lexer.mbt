@@ -305,13 +305,30 @@ pub fn tokenize(
           col = col + 3
           break
         }
-        if chars[i] == '\n' {
+        let tch = chars[i]
+        if tch == '\n' {
           line = line + 1
           col = 1
+          buf.write_string("\\n")
+        } else if tch == '\r' {
+          col = col + 1
+          buf.write_string("\\r")
+        } else if tch == '\t' {
+          col = col + 1
+          buf.write_string("\\t")
+        } else if tch == '"' {
+          col = col + 1
+          buf.write_string("\\\"")
+        } else if tch == '\\' {
+          col = col + 1
+          buf.write_string("\\\\")
+        } else if tch == '$' {
+          col = col + 1
+          buf.write_string("\\$")
         } else {
           col = col + 1
+          buf.write_char(tch)
         }
-        buf.write_char(chars[i])
         i = i + 1
       }
       tokens.push({

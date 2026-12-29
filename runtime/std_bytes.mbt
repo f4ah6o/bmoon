@@ -181,6 +181,28 @@ pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
 }
 
 ///|
+pub trait ByteSink {
+  blood_push_bytes(Self, Array[Byte]) -> Unit
+}
+
+///|
+pub impl ByteSink for Array[Byte] with blood_push_bytes(self, bs) {
+  for b in bs {
+    self.push(b)
+  }
+}
+
+///|
+pub impl ByteSink for BytesBuf with blood_push_bytes(self, bs) {
+  self.push_bytes(bs)
+}
+
+///|
+pub fn[D : ByteSink, S : ToByteArray] push_bytes(dst : D, src : S) -> Unit {
+  dst.blood_push_bytes(src.to_byte_array())
+}
+
+///|
 pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
   x.to_byte_array()
 }
@@ -348,6 +370,13 @@ pub fn str_find(s : String, pat : String) -> UInt64? {
 }
 
 ///|
+pub fn[T : ToByteArray] text_from_utf8_lossy(b : T) -> String {
+  let bs = b.to_byte_array()
+  let buf : BytesBuf = { buf: bs }
+  buf.to_str()
+}
+
+///|
 pub fn[T : ToByteArray] text_from_utf8_slice(
   b : T,
 ) -> String raise Malformed {
@@ -478,26 +507,46 @@ pub fn bytes_decode_utf8_at(
 }
 
 ///|
-pub fn bytes_load_u16_le(buf : Array[Byte], offset : Int) -> UInt16 {
-  let b0 = buf[offset].to_int()
-  let b1 = buf[offset + 1].to_int()
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
+  buf : B,
+  offset : T,
+) -> UInt16 {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let b0 = bs[off].to_int()
+  let b1 = bs[off + 1].to_int()
   (b0 | (b1 << 8)).to_uint16()
 }
 
 ///|
-pub fn bytes_load_u32_le(buf : Array[Byte], offset : Int) -> UInt {
-  let b0 = buf[offset].to_uint()
-  let b1 = buf[offset + 1].to_uint()
-  let b2 = buf[offset + 2].to_uint()
-  let b3 = buf[offset + 3].to_uint()
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_le(
+  buf : B,
+  offset : T,
+) -> UInt {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let b0 = bs[off].to_uint()
+  let b1 = bs[off + 1].to_uint()
+  let b2 = bs[off + 2].to_uint()
+  let b3 = bs[off + 3].to_uint()
   b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
 ///|
-pub fn bytes_load_u64_le(buf : Array[Byte], offset : Int) -> UInt64 {
-  let lo = bytes_load_u32_le(buf, offset).to_uint64()
-  let hi = bytes_load_u32_le(buf, offset + 4).to_uint64()
-  lo | (hi << 32)
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_le(
+  buf : B,
+  offset : T,
+) -> UInt64 {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let n = bs.length()
+  let mut acc = 0UL
+  for i = 0; i < 8; i = i + 1 {
+    if off + i >= 0 && off + i < n {
+      acc = acc | (bs[off + i].to_uint64() << (i * 8))
+    }
+  }
+  acc
 }
 
 ///|
@@ -582,6 +631,51 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
   let buf = StringBuilder()
   buf.write_char(Int::unsafe_to_char(cp.blood_to_i32()))
   buf.to_string()
+}
+
+///|
+pub fn[T : Hash + Eq] set_insert(s : Set[T], x : T) -> Bool {
+  if s.contains(x) {
+    false
+  } else {
+    s.insert(x)
+    true
+  }
+}
+
+///|
+pub fn[T : ToByteArray] bytes_is_valid_utf8(b : T) -> Bool {
+  let bs = b.to_byte_array()
+  let n = bs.length().to_uint64()
+  let mut i = 0UL
+  try {
+    while i < n {
+      let step = bytes_utf8_step(bs, i)
+      i = i + step
+    }
+    true
+  } catch {
+    _ => false
+  }
+}
+
+///|
+pub fn[T] array_append_copy(dst : Array[T], src : Array[T]) -> Unit {
+  for x in src {
+    dst.push(x)
+  }
+}
+
+///|
+pub fn[T : Compare] blood_cmp(a : T, b : T) -> Ordering {
+  let c = a.compare(b)
+  if c < 0 {
+    Ordering::Less
+  } else if c > 0 {
+    Ordering::Greater
+  } else {
+    Ordering::Equal
+  }
 }
 
 ///|

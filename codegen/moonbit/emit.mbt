@@ -1,8 +1,11 @@
 ///|
 priv struct EmitCtx {
   error_types : Map[String, Bool]
+  error_field_types : Map[String, @ir.TypeRef]
   struct_defs : Map[String, @ir.StructDef]
+  plain_structs : Map[String, Bool]
   enum_defs : Map[String, Bool]
+  type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
@@ -36,6 +39,21 @@ pub fn collect_renamed_consts(m : @ir.Module) -> Map[String, String] {
 }
 
 ///|
+fn rewrite_type_dot_to_colon(s : String) -> String {
+  if !starts_with_upper(s) {
+    return s
+  }
+  match s.find(".") {
+    Some(dot) => {
+      let head = str_slice(s, 0, dot)
+      let tail = str_slice(s, dot + 1, s.length())
+      escape_type_name(head) + "::" + escape_ident(tail)
+    }
+    None => s
+  }
+}
+
+///|
 fn rewrite_pkg_qualified(
   name : String,
   pkg_imports : Map[String, String],
@@ -51,11 +69,16 @@ fn rewrite_pkg_qualified(
     }
   })
   if best_mod.length() > 0 {
-    let rest = match pkg_renamed_consts.get(name) {
+    let raw_rest = match pkg_renamed_consts.get(name) {
       Some(renamed) => renamed
       None => str_slice(name, best_mod.length() + 1, name.length())
     }
-    best_alias + "." + rest
+    let rest = rewrite_type_dot_to_colon(raw_rest)
+    if best_alias.length() == 0 {
+      rest
+    } else {
+      best_alias + "." + rest
+    }
   } else {
     name
   }
@@ -224,6 +247,7 @@ fn emit_type_with_imports(
       }
       if name == "simd" && args.length() == 2 {
         match (args[0], args[1]) {
+          (@ir.U8, @ir.Named("16", _)) => return "@runtime.SimdU8x16"
           (@ir.U8, @ir.Named("32", _)) => return "@runtime.SimdU8x32"
           (@ir.U16, @ir.Named("16", _)) => return "@runtime.SimdU16x16"
           _ => ()
@@ -284,12 +308,20 @@ fn emit_fn_type_params(
     buf.write_string(tp)
     for bpair in bounds {
       if bpair.0 == tp && bpair.1.length() > 0 {
-        buf.write_string(" : ")
-        for j = 0; j < bpair.1.length(); j = j + 1 {
-          if j > 0 {
-            buf.write_string(" + ")
+        let kept : Array[String] = []
+        for b in bpair.1 {
+          if b != "Copy" && b != "Send" && b != "Sync" && b != "Sized" {
+            kept.push(escape_type_name(b))
           }
-          buf.write_string(escape_type_name(bpair.1[j]))
+        }
+        if kept.length() > 0 {
+          buf.write_string(" : ")
+          for j = 0; j < kept.length(); j = j + 1 {
+            if j > 0 {
+              buf.write_string(" + ")
+            }
+            buf.write_string(kept[j])
+          }
         }
         break
       }
@@ -394,18 +426,139 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 }
 
 ///|
+fn is_eq_derivable_type(
+  ty : @ir.TypeRef,
+  unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str => true
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if unit_enums.contains(q) || plain_structs.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_eq_derivable_type(
+            target,
+            unit_enums,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_plain_struct_field_ref(
+  ty : @ir.TypeRef,
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if plain_structs.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_plain_struct_field_ref(
+            target,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_plain_eq_struct(
+  s : @ir.StructDef,
+  unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if s.type_params.length() > 0 {
+    return false
+  }
+  for f in s.fields {
+    if !is_eq_derivable_type(
+      f.ty,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  for t in s.tuple_fields {
+    if !is_eq_derivable_type(
+      t,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
+  let error_field_types : Map[String, @ir.TypeRef] = Map([])
   for e in m.errors {
     error_types[e.name] = true
+    for fd in e.fields {
+      error_field_types[e.name + "." + fd.name] = fd.ty
+    }
+  }
+  for s in m.structs {
+    if error_types.contains(s.name) {
+      for fd in s.fields {
+        error_field_types[s.name + "." + fd.name] = fd.ty
+      }
+    }
   }
   for f in m.functions {
     for err in f.errors {
       error_types[err] = true
+      let q = rewrite_pkg_qualified(err, pkg_imports, Map([]))
+      error_types[q] = true
     }
   }
   let struct_defs : Map[String, @ir.StructDef] = Map([])
@@ -413,8 +566,38 @@ fn build_emit_ctx(
     struct_defs[s.name] = s
   }
   let enum_defs : Map[String, Bool] = Map([])
+  let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
+    if is_unit_only_enum(e) {
+      unit_enums[e.name] = true
+    }
+  }
+  let type_aliases : Map[String, @ir.TypeRef] = Map([])
+  for ta in m.type_aliases {
+    if ta.type_params.length() == 0 {
+      type_aliases[ta.name] = ta.target
+    }
+  }
+  let plain_structs : Map[String, Bool] = Map([])
+  let mut ps_changed = true
+  while ps_changed {
+    ps_changed = false
+    for s in m.structs {
+      if !plain_structs.contains(s.name) &&
+        !error_types.contains(s.name) &&
+        s.fields.length() > 0 &&
+        is_plain_eq_struct(
+          s,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
+        plain_structs[s.name] = true
+        ps_changed = true
+      }
+    }
   }
   let renamed_consts : Map[String, String] = Map([])
   for c in m.consts {
@@ -456,12 +639,35 @@ fn build_emit_ctx(
   for c in m.consts {
     if c.ty != @ir.Infer {
       var_types[c.name] = c.ty
+    } else {
+      match c.value {
+        Some(@ir.IntLit(s)) =>
+          if s.has_suffix("u64") {
+            var_types[c.name] = @ir.U64
+          } else if s.has_suffix("i64") {
+            var_types[c.name] = @ir.I64
+          } else if s.has_suffix("u32") {
+            var_types[c.name] = @ir.U32
+          } else if s.has_suffix("u16") {
+            var_types[c.name] = @ir.U16
+          } else if s.has_suffix("u8") {
+            var_types[c.name] = @ir.U8
+          }
+        Some(@ir.FloatLit(s)) =>
+          var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
+        Some(@ir.StringLit(_)) => var_types[c.name] = @ir.Str
+        Some(@ir.BoolLit(_)) => var_types[c.name] = @ir.Bool
+        _ => ()
+      }
     }
   }
   let ctx : EmitCtx = {
     error_types,
+    error_field_types,
     struct_defs,
+    plain_structs,
     enum_defs,
+    type_aliases,
     renamed_consts,
     pkg_renamed_consts,
     ref_params: Map([]),
@@ -731,6 +937,12 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string(emit_type_with_imports(ta.target, pkg_imports))
     buf.write_char('\n')
   }
+  let unit_enums : Map[String, Bool] = Map([])
+  for e in m.enums {
+    if is_unit_only_enum(e) {
+      unit_enums[e.name] = true
+    }
+  }
   // Structs (or suberror if used in `fails` clauses)
   for s in m.structs {
     if ctx.error_types.contains(s.name) && s.type_params.length() == 0 {
@@ -745,6 +957,15 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
+    if is_plain_eq_struct(
+      s,
+      unit_enums,
+      ctx.plain_structs,
+      ctx.type_aliases,
+      pkg_imports,
+    ) {
+      buf.write_string("#derive(Eq)\n")
+    }
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
     buf.write_string(escape_type_name(s.name))
@@ -768,6 +989,36 @@ pub fn emit_module_with_imports_and_consts(
       }
     }
     buf.write_string("}\n")
+    if ctx.plain_structs.contains(s.name) {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn ")
+      buf.write_string(sname)
+      buf.write_string("::_bmoon_copy(self : ")
+      buf.write_string(sname)
+      buf.write_string(") -> ")
+      buf.write_string(sname)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fn_i = escape_ident(s.fields[i].name)
+        buf.write_string(fn_i)
+        buf.write_string(": self.")
+        buf.write_string(fn_i)
+        if is_plain_struct_field_ref(
+          s.fields[i].ty,
+          ctx.plain_structs,
+          ctx.type_aliases,
+          pkg_imports,
+        ) {
+          buf.write_string("._bmoon_copy()")
+        }
+      }
+      buf.write_string(" }\n}\n")
+    }
   }
   // Enums
   for e in m.enums {
@@ -998,7 +1249,11 @@ pub fn emit_module_with_imports_and_consts(
             buf.write_char('\n')
           }
         }
-        emit_block_stmts(buf, blk, 1, fn_ctx)
+        if f.ret_type == @ir.Unit || f.ret_type == @ir.Never {
+          emit_unit_block_stmts(buf, blk, 1, fn_ctx)
+        } else {
+          emit_block_stmts(buf, blk, 1, fn_ctx)
+        }
       }
       None => buf.write_string("  abort(\"unimplemented\")\n")
     }
@@ -1008,11 +1263,17 @@ pub fn emit_module_with_imports_and_consts(
   for t in m.tests {
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
-      buf.write_string("test \"")
-      buf.write_string(t.name)
-      buf.write_string("\" {\n")
-      emit_block_stmts(buf, t.body, 1, ctx)
-      buf.write_string("}\n")
+      if block_uses_root_js(t.body) && !ctx.pkg_imports.contains("js") {
+        buf.write_string("// skipped integration test requiring root module 'js': ")
+        buf.write_string(t.name)
+        buf.write_char('\n')
+      } else {
+        buf.write_string("test \"")
+        buf.write_string(t.name)
+        buf.write_string("\" {\n")
+        emit_unit_block_stmts(buf, t.body, 1, ctx)
+        buf.write_string("}\n")
+      }
     } else {
       buf.write_string("// parameterized test: ")
       buf.write_string(t.name)
