@@ -69,6 +69,22 @@ fn rewrite_std_callee(path : String) -> String? {
 }
 
 ///|
+fn escape_diag_str(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    match ch {
+      '\\' => buf.write_string("\\\\")
+      '"' => buf.write_string("\\\"")
+      '\n' => buf.write_string("\\n")
+      '\r' => buf.write_string("\\r")
+      '\t' => buf.write_string("\\t")
+      _ => buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
 fn unwrap_ref_var(e : @ir.Expr) -> String? {
   match e {
     Var(name) => Some(name)
@@ -1343,9 +1359,14 @@ fn emit_expr(
     }
     Propagate(inner) => emit_expr(buf, inner, indent, ctx)
     Assert(inner) => {
+      let cond_buf = StringBuilder()
+      emit_expr(cond_buf, inner, indent, ctx)
+      let cond_str = cond_buf.to_string()
       buf.write_string("if !(")
-      emit_expr(buf, inner, indent, ctx)
-      buf.write_string(") { abort(\"assertion failed\") }")
+      buf.write_string(cond_str)
+      buf.write_string(") { abort(\"assertion failed: ")
+      buf.write_string(escape_diag_str(cond_str))
+      buf.write_string("\") }")
     }
     WithContext(_, body) => {
       buf.write_string("{\n")
