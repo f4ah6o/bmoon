@@ -89,9 +89,11 @@ jobs:
           moon check generated/js_parse
           moon test generated/js_parse --target native
           moon check generated/js 2>&1 | tee /tmp/js_check.log || {
-            echo "=== Error summary (top 40) ==="
-            grep -E '^Error:' -A 5 /tmp/js_check.log | head -n 240
-            echo "=== Total error count ==="
-            grep -c '^Error:' /tmp/js_check.log || true
+            echo "=== Error code histogram ==="
+            grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
+            echo "=== Top 50 error messages (grouped) ==="
+            grep -E '╰─' /tmp/js_check.log | sed 's/.*╰─* //' | sort | uniq -c | sort -rn | head -n 50
+            echo "=== Duplicate declarations (4051/4056) ==="
+            grep -E '^Error: \[(4051|4056)\]' -A 5 /tmp/js_check.log | grep -E '╰─' | sed 's/.*╰─* //' | head -n 40
             exit 1
           }

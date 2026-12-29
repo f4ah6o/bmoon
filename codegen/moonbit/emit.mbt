@@ -236,6 +236,12 @@ fn emit_type_with_imports(
       if name == "std.time.Date" && args.length() == 0 {
         return "@runtime.TimeDate"
       }
+      if name == "web.Host" && args.length() == 0 {
+        return "@runtime.WebHost"
+      }
+      if name == "web.Cause" && args.length() == 0 {
+        return "@runtime.WebCause"
+      }
       if name == "std.time.Month" && args.length() == 0 {
         return "Byte"
       }
