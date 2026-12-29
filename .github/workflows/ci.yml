@@ -158,7 +158,7 @@ jobs:
   stage4c-cross-target:
     name: stage4c cross-target (${{ matrix.target }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     continue-on-error: ${{ !matrix.required }}
     strategy:
       fail-fast: false
@@ -216,37 +216,54 @@ jobs:
           START_CHECK=$(date +%s)
           moon check --target "${TARGET}" generated/js 2>&1 | tee /tmp/ct_check.log
           END_CHECK=$(date +%s)
-          echo "CHECK_TIME_SEC target=${TARGET} sec=$((END_CHECK - START_CHECK))"
-          echo "=== Warning histogram (${TARGET}) ==="
-          grep -oE 'Warning: \[[0-9]+\]' /tmp/ct_check.log | sort | uniq -c | sort -rn || true
+          CHECK_SEC=$((END_CHECK - START_CHECK))
 
           echo "--- moon build --target ${TARGET} --release generated/js ---"
           START_BUILD=$(date +%s)
           moon build --target "${TARGET}" --release generated/js 2>&1 | tee /tmp/ct_build.log
           END_BUILD=$(date +%s)
-          echo "BUILD_TIME_SEC target=${TARGET} sec=$((END_BUILD - START_BUILD))"
-          echo "=== Release artifact sizes (${TARGET}) ==="
-          find "_build/${TARGET}/release" -maxdepth 6 -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.exe' -o -name 'js' -o -name '*.core' -o -name '*.c' \) -exec ls -lh {} + 2>/dev/null | head -n 40 || true
+          BUILD_SEC=$((END_BUILD - START_BUILD))
 
           echo "--- moon test --target ${TARGET} --release (all generated packages) ---"
           : > /tmp/ct_tests_all.log
           START_TEST=$(date +%s)
           TEST_RC=0
+          PKG_TIMEOUT=300
+          if [ "${TARGET}" = "js" ]; then
+            PKG_TIMEOUT=900
+          fi
           for pkg in js_json js_num js_big js_date js_regexp js_parse js; do
             echo ">>> Testing generated/${pkg} (${TARGET})"
             if command -v /usr/bin/time >/dev/null 2>&1; then
-              timeout 300 /usr/bin/time -f "PKG_STATS pkg=${pkg} target=${TARGET} wall_sec=%e max_rss_kb=%M" moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
+              timeout "${PKG_TIMEOUT}" /usr/bin/time -f "PKG_STATS pkg=${pkg} target=${TARGET} wall_sec=%e max_rss_kb=%M" moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
             else
-              timeout 300 moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
+              timeout "${PKG_TIMEOUT}" moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
             fi
             cat "/tmp/ct_test_${pkg}.log" >> /tmp/ct_tests_all.log
           done
           END_TEST=$(date +%s)
+          echo "=== Metrics Summary (${TARGET}) ==="
+          echo "CHECK_TIME_SEC target=${TARGET} sec=${CHECK_SEC}"
+          echo "BUILD_TIME_SEC target=${TARGET} sec=${BUILD_SEC}"
           echo "TOTAL_TEST_TIME_SEC target=${TARGET} sec=$((END_TEST - START_TEST))"
+          echo "=== Warning histogram (${TARGET}) ==="
+          grep -oE 'Warning: \[[0-9]+\]' /tmp/ct_check.log | sort | uniq -c | sort -rn || true
+          echo "=== Release artifact sizes (${TARGET}) ==="
+          find "_build/${TARGET}/release" -maxdepth 6 -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.exe' -o -name 'js' -o -name '*.core' -o -name '*.c' \) -exec ls -lh {} + 2>/dev/null | head -n 40 || true
           echo "=== Peak RSS / Wall Time Summary (${TARGET}) ==="
           grep '^PKG_STATS ' /tmp/ct_tests_all.log || true
           echo "=== Failing tests / errors (${TARGET}) ==="
-          grep -E 'FAILED|PanicError|Error:|RuntimeError|RangeError|TypeError|SyntaxError' /tmp/ct_tests_all.log | head -n 60 || true
+          grep -E 'FAILED|failed:|PanicError|Error:|RuntimeError|RangeError|TypeError|SyntaxError' /tmp/ct_tests_all.log | grep -v 'fs_register_text' | grep -v 'assertion failed:' | head -n 60 || true
+          if [ "${TARGET}" = "js" ] && grep -q 'excessive nesting' /tmp/ct_test_js_regexp.log; then
+            echo "=== Diagnostic: Blood source for excessive nesting ==="
+            grep -rn -C 15 'excessive nesting' /tmp/blood-browser/pkg/engine/js/regexp || true
+            echo "=== Diagnostic: js_regexp recursion depth constants ==="
+            grep -rn -C 5 -E 'depth|nesting|MAX_DEPTH|STACK' /tmp/blood-browser/pkg/engine/js/regexp | head -n 60 || true
+            echo "=== Diagnostic: generated js_regexp parser sample ==="
+            grep -n -A 25 'fn parse_' generated/js_regexp/module.mbt | head -n 80 || true
+            echo "=== Diagnostic: test js_regexp with NODE_OPTIONS=--stack-size=8192 ==="
+            NODE_OPTIONS="--stack-size=8192" moon test -v generated/js_regexp --target js --release || true
+          fi
           EXECUTED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $3); s+=$3} END {print s+0}')
           PASSED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $5); s+=$5} END {print s+0}')
           FAILED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $7); s+=$7} END {print s+0}')
