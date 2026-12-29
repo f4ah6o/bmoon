@@ -755,6 +755,156 @@ fn is_plain_eq_struct(
 }
 
 ///|
+fn make_mod_path_expr(mod_name : String, sym : String) -> @ir.Expr {
+  let parts : Array[String] = []
+  let mut start = 0
+  let n = mod_name.length()
+  for i = 0; i < n; i = i + 1 {
+    if mod_name.code_unit_at(i).to_int() == '.'.to_int() {
+      parts.push(str_slice(mod_name, start, i))
+      start = i + 1
+    }
+  }
+  parts.push(str_slice(mod_name, start, n))
+  let mut acc : @ir.Expr = @ir.Var(parts[0])
+  for i = 1; i < parts.length(); i = i + 1 {
+    acc = @ir.Field(acc, parts[i])
+  }
+  @ir.Field(acc, sym)
+}
+
+///|
+fn qualify_ext_type_for_mod(
+  ty : @ir.TypeRef,
+  em_name : String,
+  em_types : Map[String, Bool],
+) -> @ir.TypeRef {
+  match ty {
+    @ir.Named(n, args) => {
+      let qargs = args.map(fn(a) {
+        qualify_ext_type_for_mod(a, em_name, em_types)
+      })
+      if !n.contains(".") && em_types.contains(n) {
+        @ir.Named(em_name + "." + n, qargs)
+      } else {
+        @ir.Named(n, qargs)
+      }
+    }
+    @ir.Array(elem) =>
+      @ir.Array(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.FixedArray(elem, len) =>
+      @ir.FixedArray(qualify_ext_type_for_mod(elem, em_name, em_types), len)
+    @ir.Tuple(elems) =>
+      @ir.Tuple(
+        elems.map(fn(e) { qualify_ext_type_for_mod(e, em_name, em_types) }),
+      )
+    @ir.Option(elem) =>
+      @ir.Option(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.Ref(elem) =>
+      @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
+    _ => ty
+  }
+}
+
+///|
+fn qualify_ext_expr(
+  e : @ir.Expr,
+  em_name : String,
+  em_syms : Map[String, Bool],
+  em_types : Map[String, Bool],
+) -> @ir.Expr {
+  match e {
+    @ir.Var(name) =>
+      if em_syms.contains(name) {
+        make_mod_path_expr(em_name, name)
+      } else {
+        e
+      }
+    @ir.EnumCtor(enum_name, variant_name) =>
+      if enum_name.length() > 0 &&
+        !enum_name.contains(".") &&
+        em_types.contains(enum_name) {
+        @ir.EnumCtor(em_name + "." + enum_name, variant_name)
+      } else if enum_name.length() == 0 && em_types.contains(variant_name) {
+        @ir.EnumCtor(em_name, variant_name)
+      } else {
+        e
+      }
+    @ir.StructLit(name, fields, spread) => {
+      let qname = if !name.contains(".") && em_types.contains(name) {
+        em_name + "." + name
+      } else {
+        name
+      }
+      let qfields = fields.map(fn(f) {
+        match f.1 {
+          Some(v) =>
+            (f.0, Some(qualify_ext_expr(v, em_name, em_syms, em_types)))
+          None =>
+            if em_syms.contains(f.0) {
+              (f.0, Some(make_mod_path_expr(em_name, f.0)))
+            } else {
+              (f.0, None)
+            }
+        }
+      })
+      let qspread = spread.map(fn(s) {
+        qualify_ext_expr(s, em_name, em_syms, em_types)
+      })
+      @ir.StructLit(qname, qfields, qspread)
+    }
+    @ir.Field(recv, fname) =>
+      @ir.Field(qualify_ext_expr(recv, em_name, em_syms, em_types), fname)
+    @ir.Unary(op, inner) =>
+      @ir.Unary(op, qualify_ext_expr(inner, em_name, em_syms, em_types))
+    @ir.Binary(op, a, b) =>
+      @ir.Binary(
+        op,
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Call(callee, targs, args) =>
+      @ir.Call(
+        qualify_ext_expr(callee, em_name, em_syms, em_types),
+        targs.map(fn(t) { qualify_ext_type_for_mod(t, em_name, em_types) }),
+        args.map(fn(a) {
+          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types) }
+        }),
+      )
+    @ir.Index(a, b) =>
+      @ir.Index(
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Cast(inner, ty) =>
+      @ir.Cast(
+        qualify_ext_expr(inner, em_name, em_syms, em_types),
+        qualify_ext_type_for_mod(ty, em_name, em_types),
+      )
+    @ir.TupleExpr(es) =>
+      @ir.TupleExpr(
+        es.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+      )
+    @ir.ArrayLit(es) =>
+      @ir.ArrayLit(
+        es.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+      )
+    @ir.ArrayRepeat(a, b) =>
+      @ir.ArrayRepeat(
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Range(s, e2, inc) =>
+      @ir.Range(
+        s.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+        e2.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+        inc,
+      )
+    _ => e
+  }
+}
+
+///|
 fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
@@ -904,13 +1054,19 @@ fn build_emit_ctx(
       Some(a) if a.length() > 0 => a + "."
       _ => continue
     }
+    let em_types : Map[String, Bool] = Map([])
+    let em_syms : Map[String, Bool] = Map([])
     for s in em.structs {
+      em_types[s.name] = true
+      em_syms[s.name] = true
       let sk = prefix + s.name
       if !struct_defs.contains(sk) {
         struct_defs[sk] = s
       }
     }
     for e in em.enums {
+      em_types[e.name] = true
+      em_syms[e.name] = true
       let ek = prefix + e.name
       if !enum_defs.contains(ek) {
         enum_defs[ek] = true
@@ -924,6 +1080,21 @@ fn build_emit_ctx(
         }
       }
     }
+    for er in em.errors {
+      em_types[er.name] = true
+      em_syms[er.name] = true
+    }
+    for ta in em.type_aliases {
+      em_types[ta.name] = true
+    }
+    for c in em.consts {
+      em_syms[c.name] = true
+    }
+    for f in em.functions {
+      if f.receiver is None {
+        em_syms[f.name] = true
+      }
+    }
     for f in em.functions {
       let key = match f.receiver {
         None => prefix + f.name
@@ -932,14 +1103,27 @@ fn build_emit_ctx(
       if !fn_param_types.contains(key) {
         let bs : Array[Bool] = []
         let pt : Array[@ir.TypeRef] = []
+        let pd : Array[@ir.Expr?] = []
         for p in f.params {
           bs.push(p.ty == @ir.Array(@ir.U8))
-          pt.push(p.ty)
+          pt.push(qualify_ext_type_for_mod(p.ty, em.name, em_types))
+          pd.push(
+            match p.default_val {
+              Some(dv) =>
+                Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
+              None => None
+            },
+          )
         }
         fn_byte_slice_params[key] = bs
         fn_param_types[key] = pt
+        fn_param_defaults[key] = pd
         if f.ret_type != @ir.Infer {
-          fn_ret_types[key] = f.ret_type
+          fn_ret_types[key] = qualify_ext_type_for_mod(
+            f.ret_type,
+            em.name,
+            em_types,
+          )
         }
         fn_has_errors[key] = f.errors.length() > 0
       }

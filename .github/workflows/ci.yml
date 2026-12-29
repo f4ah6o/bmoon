@@ -72,6 +72,14 @@ jobs:
           set -euo pipefail
           moon run tools/corpus_check --target js
 
+      - name: Run codegen regression packages (defer/?, NotFound catch, cross-pkg defaults)
+        run: |
+          set -euo pipefail
+          moon run tools/codegen_regression --target js
+          moon check generated/regress_dep
+          moon check generated/regress_app
+          moon test -v generated/regress_app --target native
+
       - name: Stage 4A compile-check & test generated modules
         run: |
           set -euo pipefail
