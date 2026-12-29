@@ -1728,6 +1728,11 @@ fn emit_block_stmts_impl(
           emit_indent(buf, indent)
           emit_unit_expr(buf, e, indent, blk_ctx)
           buf.write_char('\n')
+        } else if needs_value_copy(e, blk_ctx) {
+          emit_indent(buf, indent)
+          buf.write_char('(')
+          emit_expr(buf, e, indent, blk_ctx)
+          buf.write_string(")._bmoon_copy()\n")
         } else {
           emit_stmt(buf, stmt, indent, blk_ctx)
         }
@@ -1957,7 +1962,13 @@ fn emit_stmt(
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent, ctx)
+          if needs_value_copy(e, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, e, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
+          } else {
+            emit_expr(buf, e, indent, ctx)
+          }
         }
         None => ()
       }
@@ -1969,7 +1980,13 @@ fn emit_stmt(
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent, ctx)
+          if needs_value_copy(e, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, e, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
+          } else {
+            emit_expr(buf, e, indent, ctx)
+          }
         }
         None => ()
       }
@@ -3930,7 +3947,13 @@ fn emit_expr(
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent, ctx)
+          if needs_value_copy(e, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, e, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
+          } else {
+            emit_expr(buf, e, indent, ctx)
+          }
         }
         None => ()
       }
@@ -3940,7 +3963,13 @@ fn emit_expr(
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent, ctx)
+          if needs_value_copy(e, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, e, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
+          } else {
+            emit_expr(buf, e, indent, ctx)
+          }
         }
         None => ()
       }
