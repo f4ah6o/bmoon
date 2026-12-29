@@ -142,11 +142,15 @@ test "emit_module_with_ext_info audits emitted and skipped tests" {
     #|    assert 1 + 1 == 2
     #|}
     #|
+    #|test "prop_u64"(seed: u64) {
+    #|    assert (seed | 1) != 0
+    #|}
+    #|
     #|test "needs_root_js" {
     #|    let _ = js.Runtime.new()
     #|}
     #|
-    #|test "param_test"(x: i32) {
+    #|test "param_multi"(x: i32, y: str) {
     #|    assert x == x
     #|}
   let sf = @blood.parse(src)
@@ -160,13 +164,15 @@ test "emit_module_with_ext_info audits emitted and skipped tests" {
     Map([]),
     lowered.modules,
   )
-  assert_eq(emitted.emitted_tests, 1)
+  assert_eq(emitted.emitted_tests, 2)
+  assert_true(emitted.code.contains("test \"prop_u64\""))
+  assert_true(emitted.code.contains("_bmoon_seeds"))
   assert_eq(emitted.skipped_tests.length(), 2)
   assert_eq(emitted.skipped_tests[0].module_name, "js.parse")
   assert_eq(emitted.skipped_tests[0].name, "needs_root_js")
   assert_eq(emitted.skipped_tests[0].reason, "requires_root_js")
   assert_eq(emitted.skipped_tests[1].module_name, "js.parse")
-  assert_eq(emitted.skipped_tests[1].name, "param_test")
-  assert_eq(emitted.skipped_tests[1].reason, "parameterized(x: i32)")
+  assert_eq(emitted.skipped_tests[1].name, "param_multi")
+  assert_eq(emitted.skipped_tests[1].reason, "parameterized(x: Int, y: String)")
 }
 

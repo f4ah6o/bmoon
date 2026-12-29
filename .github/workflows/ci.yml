@@ -67,8 +67,8 @@ jobs:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
           BMOON_VFS_ROOT: /tmp/blood-browser
           BMOON_CORPUS_STRICT: "1"
-          BMOON_MAX_SKIPPED_TESTS: "2"
-          BMOON_MIN_EMITTED_TESTS: "389"
+          BMOON_MAX_SKIPPED_TESTS: "0"
+          BMOON_MIN_EMITTED_TESTS: "391"
           BMOON_OUT_DIR: generated
           BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
         run: |
