@@ -269,8 +269,8 @@ pub fn[R, P] web_handled_rejection(_rt : R, _p : P) -> Unit {
 }
 
 ///|
-pub fn[R, F, A, T] web_all_call(_rt : R, _f : F, _a : A) -> T {
-  abort("web.all_call")
+pub fn[R, F, A, T] web_all_call(_rt : R, _f : F, _a : A, fallback : T) -> T {
+  fallback
 }
 
 ///|

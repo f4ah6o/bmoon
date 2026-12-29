@@ -3520,6 +3520,24 @@ fn emit_expr(
             emit_expr(buf, args[0].value, indent, ctx)
             return
           }
+          if dotted == "web.all_call" &&
+            args.length() == 3 &&
+            ctx.struct_defs.contains("Value") {
+            let null_name = match ctx.renamed_consts.get("NULL") {
+              Some(rn) => rn
+              None => "c_NULL"
+            }
+            buf.write_string("@runtime.web_all_call(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_string(", ")
+            buf.write_string(null_name)
+            buf.write_char(')')
+            return
+          }
           if dotted == "web.node_projection" &&
             args.length() == 3 &&
             ctx.struct_defs.contains("Value") {
