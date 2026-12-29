@@ -1918,7 +1918,17 @@ fn emit_expr(
       } else {
         let lt = infer_expr_type(lhs, ctx)
         let rt = infer_expr_type(rhs, ctx)
-        if lt == @ir.Infer && rt != @ir.Infer {
+        let is_cmp = op == "==" ||
+          op == "!=" ||
+          op == "<" ||
+          op == "<=" ||
+          op == ">" ||
+          op == ">="
+        if is_cmp && lt == @ir.U32 && rt == @ir.U64 {
+          buf.write_char('(')
+          emit_operand_expr(buf, lhs, indent, ctx)
+          buf.write_string(").to_uint64()")
+        } else if lt == @ir.Infer && rt != @ir.Infer {
           emit_expr_with_hint(buf, lhs, rt, indent, ctx, true)
         } else {
           emit_operand_expr(buf, lhs, indent, ctx)
@@ -1926,7 +1936,11 @@ fn emit_expr(
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        if rt == @ir.Infer && lt != @ir.Infer {
+        if is_cmp && lt == @ir.U64 && rt == @ir.U32 {
+          buf.write_char('(')
+          emit_operand_expr(buf, rhs, indent, ctx)
+          buf.write_string(").to_uint64()")
+        } else if rt == @ir.Infer && lt != @ir.Infer {
           emit_expr_with_hint(buf, rhs, lt, indent, ctx, true)
         } else {
           emit_operand_expr(buf, rhs, indent, ctx)

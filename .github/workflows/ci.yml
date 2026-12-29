@@ -84,8 +84,5 @@ jobs:
           moon test generated/js_big --target js
           moon check generated/js_date
           moon test generated/js_date --target js
-          echo "=== PROBE js_regexp ==="
-          OUT=$(moon check generated/js_regexp 2>&1 || true)
-          echo "$OUT" | tail -n 5
-          echo "$OUT" | grep -A 8 "^Error:" | head -n 60 || true
-          sed -n '2330,2360p' generated/js_regexp/module.mbt || true
+          moon check generated/js_regexp
+          moon test generated/js_regexp --target js
