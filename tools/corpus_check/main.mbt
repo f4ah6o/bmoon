@@ -144,6 +144,8 @@ fn main {
   println(
     "LOWER_SUMMARY modules=\{ls.modules_count} structs=\{ls.structs_count} enums=\{ls.enums_count} errors_decl=\{ls.errors_decl_count} services=\{ls.services_count} fns=\{ls.fns_count} tests=\{ls.tests_count} defers=\{ls.defers_desugared} interps=\{ls.interps_desugared} mut_lets=\{ls.mut_lets} imm_lets=\{ls.imm_lets} mut_ref_params=\{ls.mut_ref_params} shorthand_resolved=\{ls.shorthand_resolved}/\{ls.shorthand_total} lower_errors=\{lowered.errors.length()}",
   )
+  let mut total_gen_lines = 0
+  let mut total_gen_bytes = 0
   for m in lowered.modules {
     let imp_buf = StringBuilder()
     for i = 0; i < m.imports.length(); i = i + 1 {
@@ -152,10 +154,22 @@ fn main {
       }
       imp_buf.write_string(m.imports[i])
     }
+    let mbt_code = @moonbit.emit_module(m)
+    let mut lines = 1
+    for ch in mbt_code {
+      if ch == '\n' {
+        lines = lines + 1
+      }
+    }
+    total_gen_lines = total_gen_lines + lines
+    total_gen_bytes = total_gen_bytes + mbt_code.length()
     println(
-      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} imports=[\{imp_buf.to_string()}]",
+      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
     )
   }
+  println(
+    "CODEGEN_SUMMARY modules=\{lowered.modules.length()} lines=\{total_gen_lines} chars=\{total_gen_bytes}",
+  )
   let strict = js_env("BMOON_CORPUS_STRICT")
   if strict == "1" &&
     (

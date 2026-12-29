@@ -1,0 +1,46 @@
+///|
+test "runtime std.num and f64 shims" {
+  assert_eq(@runtime.num_min(3, 7), 3)
+  assert_eq(@runtime.num_max(3, 7), 7)
+  assert_eq(@runtime.num_clamp(15, 0, 10), 10)
+  assert_eq(@runtime.num_parse_i64("-42"), Some(-42L))
+  assert_eq(@runtime.num_parse_u64("123456"), Some(123456UL))
+  assert_eq(@runtime.num_parse_u32("99"), Some(99U))
+  assert_eq(@runtime.f64_from_bits(0x3ff0_0000_0000_0000UL), 1.0)
+  assert_eq(@runtime.f64_to_bits(1.0), 0x3ff0_0000_0000_0000UL)
+}
+
+///|
+test "runtime std.bytes and std.text shims" {
+  let bs = @runtime.bytes_of_str("AB")
+  assert_eq(bs.length(), 2)
+  assert_eq(@runtime.bytes_load_u16_le(bs, 0), 0x4241U.to_uint16())
+  let buf : Array[Byte] = [b'\x00', b'\x00', b'\x00', b'\x00']
+  @runtime.bytes_store_u32_le(buf, 0, 0x1234_5678U)
+  assert_eq(@runtime.bytes_load_u32_le(buf, 0), 0x1234_5678U)
+  assert_eq(@runtime.bytes_find_byte(buf, b'\x56'), Some(1))
+  assert_eq(@runtime.bytes_rfind_byte(buf, b'\x12'), Some(3))
+  assert_eq(@runtime.text_repeat("ab", 3), "ababab")
+  assert_eq(@runtime.text_join(["a", "b", "c"], ","), "a,b,c")
+  assert_eq(@runtime.text_ascii_lower("HelloJS!"), "hellojs!")
+}
+
+///|
+test "runtime std.mem, std.slice, and std.time shims" {
+  let a : Ref[Int] = { val: 1 }
+  let b : Ref[Int] = { val: 2 }
+  @runtime.mem_swap(a, b)
+  assert_eq(a.val, 2)
+  assert_eq(b.val, 1)
+  assert_eq(@runtime.mem_replace(a, 9), 2)
+  assert_eq(a.val, 9)
+  assert_true(@runtime.slice_cmp([1, 2], [1, 3]) < 0)
+  assert_true(@runtime.time_is_leap(2024L))
+  assert_true(!@runtime.time_is_leap(2025L))
+  assert_eq(@runtime.time_days_in_month(2024L, 2), 29)
+  let epoch = @runtime.time_days_from_civil(1970L, 1, 1)
+  assert_eq(epoch, 0L)
+  assert_eq(@runtime.time_civil_from_days(epoch), (1970L, 1, 1))
+  let d = @runtime.time_days_from_civil(2026L, 12, 29)
+  assert_eq(@runtime.time_civil_from_days(d), (2026L, 12, 29))
+}
