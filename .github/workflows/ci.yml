@@ -90,7 +90,7 @@ jobs:
           moon test generated/js_parse --target native || {
             echo "=== JS target full test report ==="
             moon test generated/js_parse --target js || true
-            echo "=== finish_function (3160..3215) ==="
-            nl -ba generated/js_parse/module.mbt | sed -n '3160,3215p'
+            echo "=== each_function & reparse (5015..5160) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '5015,5160p'
             exit 1
           }

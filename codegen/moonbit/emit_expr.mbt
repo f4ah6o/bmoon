@@ -273,6 +273,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
     FloatLit(s) => if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
     StringLit(_) | StringInterp(_) => @ir.Str
     BoolLit(_) => @ir.Bool
+    StructLit(name, _, _) => @ir.Named(name, [])
     Var(name) =>
       match ctx.var_types.get(name) {
         Some(ty) => ty
@@ -2715,11 +2716,19 @@ fn emit_expr(
             return
           }
           if dotted == "Vec.filled" && args.length() == 2 {
-            buf.write_string("Array::make((")
-            emit_expr(buf, args[0].value, indent, ctx)
-            buf.write_string(").to_int(), ")
-            emit_expr(buf, args[1].value, indent, ctx)
-            buf.write_char(')')
+            if is_plain_struct_type(infer_expr_type(args[1].value, ctx), ctx) {
+              buf.write_string("Array::makei((")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(").to_int(), fn(_) { (")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_string(")._bmoon_copy() })")
+            } else {
+              buf.write_string("Array::make((")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(").to_int(), ")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_char(')')
+            }
             return
           }
           if dotted == "Vec.new" && args.length() == 0 {
@@ -2975,6 +2984,13 @@ fn emit_expr(
               emit_expr(buf, recv, indent, ctx)
               buf.write_string(" + ")
               emit_operand_expr(buf, args[0].value, indent, ctx)
+              return
+            }
+            if needs_value_copy(args[0].value, ctx) {
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(".push((")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(")._bmoon_copy())")
               return
             }
           }
@@ -3494,11 +3510,19 @@ fn emit_expr(
       buf.write_char(']')
     }
     ArrayRepeat(val, len) => {
-      buf.write_string("FixedArray::make((")
-      emit_expr(buf, len, indent, ctx)
-      buf.write_string(").to_int(), ")
-      emit_expr(buf, val, indent, ctx)
-      buf.write_char(')')
+      if is_plain_struct_type(infer_expr_type(val, ctx), ctx) {
+        buf.write_string("FixedArray::makei((")
+        emit_expr(buf, len, indent, ctx)
+        buf.write_string(").to_int(), fn(_) { (")
+        emit_expr(buf, val, indent, ctx)
+        buf.write_string(")._bmoon_copy() })")
+      } else {
+        buf.write_string("FixedArray::make((")
+        emit_expr(buf, len, indent, ctx)
+        buf.write_string(").to_int(), ")
+        emit_expr(buf, val, indent, ctx)
+        buf.write_char(')')
+      }
     }
     ListComp(body, pat, iter, guard_opt) => {
       buf.write_string("{ let _out = []; for ")

@@ -429,6 +429,7 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 fn is_eq_derivable_type(
   ty : @ir.TypeRef,
   unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
   type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
@@ -449,12 +450,46 @@ fn is_eq_derivable_type(
     | Str => true
     Named(n, args) if args.length() == 0 => {
       let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
-      if unit_enums.contains(q) {
+      if unit_enums.contains(q) || plain_structs.contains(q) {
         return true
       }
       match type_aliases.get(q) {
         Some(target) =>
-          is_eq_derivable_type(target, unit_enums, type_aliases, pkg_imports)
+          is_eq_derivable_type(
+            target,
+            unit_enums,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_plain_struct_field_ref(
+  ty : @ir.TypeRef,
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if plain_structs.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_plain_struct_field_ref(
+            target,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
+          )
         None => false
       }
     }
@@ -466,6 +501,7 @@ fn is_eq_derivable_type(
 fn is_plain_eq_struct(
   s : @ir.StructDef,
   unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
   type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
@@ -473,12 +509,24 @@ fn is_plain_eq_struct(
     return false
   }
   for f in s.fields {
-    if !is_eq_derivable_type(f.ty, unit_enums, type_aliases, pkg_imports) {
+    if !is_eq_derivable_type(
+      f.ty,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
       return false
     }
   }
   for t in s.tuple_fields {
-    if !is_eq_derivable_type(t, unit_enums, type_aliases, pkg_imports) {
+    if !is_eq_derivable_type(
+      t,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
       return false
     }
   }
@@ -532,11 +580,23 @@ fn build_emit_ctx(
     }
   }
   let plain_structs : Map[String, Bool] = Map([])
-  for s in m.structs {
-    if !error_types.contains(s.name) &&
-      s.fields.length() > 0 &&
-      is_plain_eq_struct(s, unit_enums, type_aliases, pkg_imports) {
-      plain_structs[s.name] = true
+  let mut ps_changed = true
+  while ps_changed {
+    ps_changed = false
+    for s in m.structs {
+      if !plain_structs.contains(s.name) &&
+        !error_types.contains(s.name) &&
+        s.fields.length() > 0 &&
+        is_plain_eq_struct(
+          s,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
+        plain_structs[s.name] = true
+        ps_changed = true
+      }
     }
   }
   let renamed_consts : Map[String, String] = Map([])
@@ -897,7 +957,13 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
-    if is_plain_eq_struct(s, unit_enums, ctx.type_aliases, pkg_imports) {
+    if is_plain_eq_struct(
+      s,
+      unit_enums,
+      ctx.plain_structs,
+      ctx.type_aliases,
+      pkg_imports,
+    ) {
       buf.write_string("#derive(Eq)\n")
     }
     buf.write_string("pub(all) ")
@@ -942,6 +1008,14 @@ pub fn emit_module_with_imports_and_consts(
         buf.write_string(fn_i)
         buf.write_string(": self.")
         buf.write_string(fn_i)
+        if is_plain_struct_field_ref(
+          s.fields[i].ty,
+          ctx.plain_structs,
+          ctx.type_aliases,
+          pkg_imports,
+        ) {
+          buf.write_string("._bmoon_copy()")
+        }
       }
       buf.write_string(" }\n}\n")
     }
