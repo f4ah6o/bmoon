@@ -10,15 +10,18 @@ extern "C" fn bmoon_host_argc() -> Int = "bmoon_host_argc"
 extern "C" fn bmoon_host_argv(index : Int) -> Bytes = "bmoon_host_argv"
 
 ///|
+#borrow(path)
 extern "C" fn bmoon_host_read_file(path : Bytes) -> Bytes = "bmoon_host_read_file"
 
 ///|
 extern "C" fn bmoon_host_read_stdin() -> Bytes = "bmoon_host_read_stdin"
 
 ///|
+#borrow(data)
 extern "C" fn bmoon_host_write_stdout(data : Bytes) -> Unit = "bmoon_host_write_stdout"
 
 ///|
+#borrow(data)
 extern "C" fn bmoon_host_write_stderr(data : Bytes) -> Unit = "bmoon_host_write_stderr"
 
 ///|
