@@ -332,6 +332,7 @@ fn emit_func_sig(
   f : @ir.Func,
   is_trait_method : Bool,
   pkg_imports : Map[String, String],
+  ref_flags : Array[Bool],
 ) -> Unit {
   if is_trait_method {
     emit_trait_method_sig(buf, f, pkg_imports)
@@ -357,9 +358,14 @@ fn emit_func_sig(
       buf.write_string(", ")
     }
     let p = f.params[idx]
+    let by_ref = if idx < ref_flags.length() {
+      ref_flags[idx]
+    } else {
+      p.pass_by_ref
+    }
     buf.write_string(escape_ident(p.name))
     buf.write_string(" : ")
-    if p.pass_by_ref {
+    if by_ref {
       buf.write_string("Ref[" + emit_type_with_imports(p.ty, pkg_imports) + "]")
     } else if p.name == "self" && p.ty == @ir.Infer {
       match f.receiver {
@@ -452,7 +458,7 @@ fn build_emit_ctx(
       var_types[c.name] = c.ty
     }
   }
-  {
+  let ctx : EmitCtx = {
     error_types,
     struct_defs,
     enum_defs,
@@ -469,6 +475,48 @@ fn build_emit_ctx(
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
   }
+  // Fixed-point: promote any `mut` non-self param whose binding is directly
+  // reassigned (or forwarded to a Ref param) to pass-by-Ref so mutations
+  // propagate back to the caller.
+  let mut changed = true
+  while changed {
+    changed = false
+    for f in m.functions {
+      match f.body {
+        Some(blk) => {
+          let key = match f.receiver {
+            None => f.name
+            Some(recv) => recv + "::" + f.name
+          }
+          match fn_ref_params.get(key) {
+            Some(flags) => {
+              let fn_vars : Map[String, @ir.TypeRef] = Map([])
+              var_types.each(fn(k, v) { fn_vars[k] = v })
+              for p in f.params {
+                if p.ty != @ir.Infer {
+                  fn_vars[p.name] = p.ty
+                }
+              }
+              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
+              for idx = 0; idx < f.params.length(); idx = idx + 1 {
+                let p = f.params[idx]
+                if !flags[idx] &&
+                  p.is_mut &&
+                  p.name != "self" &&
+                  block_directly_mutates_var(blk, p.name, tmp_ctx) {
+                  flags[idx] = true
+                  changed = true
+                }
+              }
+            }
+            None => ()
+          }
+        }
+        None => ()
+      }
+    }
+  }
+  ctx
 }
 
 ///|
@@ -775,7 +823,7 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string(" {\n")
     for meth in svc.methods {
       buf.write_string("  ")
-      emit_func_sig(buf, meth, true, pkg_imports)
+      emit_func_sig(buf, meth, true, pkg_imports, [])
       buf.write_char('\n')
     }
     buf.write_string("}\n")
@@ -887,8 +935,16 @@ pub fn emit_module_with_imports_and_consts(
   }
   // Functions
   for f in m.functions {
+    let fkey = match f.receiver {
+      None => f.name
+      Some(recv) => recv + "::" + f.name
+    }
+    let f_ref_flags : Array[Bool] = match ctx.fn_ref_params.get(fkey) {
+      Some(fl) => fl
+      None => []
+    }
     buf.write_string("\n///|\n")
-    emit_func_sig(buf, f, false, pkg_imports)
+    emit_func_sig(buf, f, false, pkg_imports, f_ref_flags)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
     let fn_vars : Map[String, @ir.TypeRef] = Map([])
@@ -897,8 +953,14 @@ pub fn emit_module_with_imports_and_consts(
       fn_tps[tp] = true
     }
     ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
-    for p in f.params {
-      if p.pass_by_ref {
+    for idx = 0; idx < f.params.length(); idx = idx + 1 {
+      let p = f.params[idx]
+      let by_ref = if idx < f_ref_flags.length() {
+        f_ref_flags[idx]
+      } else {
+        p.pass_by_ref
+      }
+      if by_ref {
         fn_refs[p.name] = true
       }
       if p.ty != @ir.Infer {
@@ -920,8 +982,14 @@ pub fn emit_module_with_imports_and_consts(
     }
     match f.body {
       Some(blk) => {
-        for p in f.params {
-          if !p.pass_by_ref && block_directly_mutates_var(blk, p.name, fn_ctx) {
+        for idx = 0; idx < f.params.length(); idx = idx + 1 {
+          let p = f.params[idx]
+          let by_ref = if idx < f_ref_flags.length() {
+            f_ref_flags[idx]
+          } else {
+            p.pass_by_ref
+          }
+          if !by_ref && block_directly_mutates_var(blk, p.name, fn_ctx) {
             let pname = escape_ident(p.name)
             buf.write_string("  let mut ")
             buf.write_string(pname)

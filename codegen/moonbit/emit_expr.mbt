@@ -637,6 +637,20 @@ fn unwrap_ref_var(e : @ir.Expr) -> String? {
 }
 
 ///|
+fn unwrap_ref_lvalue(e : @ir.Expr) -> @ir.Expr? {
+  match e {
+    Var(_) | Field(_, _) | Index(_, _) => Some(e)
+    Unary(op, inner) =>
+      if op == "mut" || op == "&mut" || op == "&" {
+        unwrap_ref_lvalue(inner)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
 fn expr_uses_var(e : @ir.Expr, name : String) -> Bool {
   match e {
     Var(v) => v == name
@@ -2469,18 +2483,19 @@ fn emit_expr(
         Some(k) => ctx.fn_param_types.get(k)
         None => None
       }
-      // Collect copy-back ref wrappers for local mut vars passed by ref
-      let ref_binds : Array[(Int, String)] = []
+      // Collect copy-back ref wrappers for local mut vars / lvalues passed by ref
+      let ref_binds : Array[(Int, @ir.Expr)] = []
       match ref_flags {
         Some(flags) =>
           for i = 0; i < args.length(); i = i + 1 {
             let pidx = i + arg_offset
             if pidx < flags.length() && flags[pidx] {
-              match unwrap_ref_var(args[i].value) {
-                Some(vname) =>
+              match unwrap_ref_lvalue(args[i].value) {
+                Some(@ir.Var(vname)) =>
                   if !ctx.ref_params.contains(vname) {
-                    ref_binds.push((i, vname))
+                    ref_binds.push((i, @ir.Var(vname)))
                   }
+                Some(lv) => ref_binds.push((i, lv))
                 None => ()
               }
             }
@@ -2493,7 +2508,7 @@ fn emit_expr(
           buf.write_string("let _ref_")
           buf.write_string(pair.0.to_string())
           buf.write_string(" = Ref(")
-          buf.write_string(escape_ident(pair.1))
+          emit_expr(buf, pair.1, indent, ctx)
           buf.write_string("); ")
         }
         buf.write_string("let _res = ")
@@ -2545,7 +2560,7 @@ fn emit_expr(
         }
         buf.write_string("); ")
         for pair in ref_binds {
-          buf.write_string(escape_ident(pair.1))
+          emit_expr(buf, pair.1, indent, ctx)
           buf.write_string(" = _ref_")
           buf.write_string(pair.0.to_string())
           buf.write_string(".val; ")

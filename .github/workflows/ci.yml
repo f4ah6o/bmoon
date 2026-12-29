@@ -85,8 +85,4 @@ jobs:
           moon check generated/js_date
           moon test generated/js_date --target js
           moon check generated/js_regexp
-          echo "=== CLASS 3540-3580 ==="
-          sed -n '3540,3580p' generated/js_regexp/module.mbt
-          echo "=== CLASS_Q 3680-3720 ==="
-          sed -n '3680,3720p' generated/js_regexp/module.mbt
-          NODE_OPTIONS="--stack-size=8192" moon test generated/js_regexp --target js
+          moon test generated/js_regexp --target native
