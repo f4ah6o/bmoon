@@ -778,6 +778,16 @@ pub fn[T : BloodNum] to_i32(x : T) -> Int {
 }
 
 ///|
+pub fn[T : BloodNum] to_i16(x : T) -> Int {
+  (x.blood_to_i32() << 16) >> 16
+}
+
+///|
+pub fn[T : BloodNum] to_i8(x : T) -> Int {
+  (x.blood_to_i32() << 24) >> 24
+}
+
+///|
 pub fn[T : BloodNum] to_i64(x : T) -> Int64 {
   x.blood_to_i64()
 }

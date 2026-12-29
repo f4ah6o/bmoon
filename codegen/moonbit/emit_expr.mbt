@@ -126,6 +126,10 @@ fn rewrite_std_callee(path : String) -> String? {
     "web.crosses" => Some("@runtime.web_crosses")
     "web.lazy_global" => Some("@runtime.web_lazy_global")
     "web.free_binding" => Some("@runtime.web_free_binding")
+    "web.world_call" => Some("@runtime.web_world_call")
+    "web.trace_binding" => Some("@runtime.web_trace_binding")
+    "web.into_world" => Some("@runtime.web_into_world")
+    "std.text.Char" => Some("@runtime.to_i32")
     "std.perf.now_ns" => Some("@runtime.perf_now_ns")
     "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
     "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
@@ -139,6 +143,7 @@ fn rewrite_std_callee(path : String) -> String? {
     "unorm.lower" => Some("@runtime.unorm_lower")
     "unorm.lower_locale" => Some("@runtime.unorm_lower_locale")
     "unorm.upper" => Some("@runtime.unorm_upper")
+    "unorm.upper_locale" => Some("@runtime.unorm_upper_locale")
     "unorm.nfc" => Some("@runtime.unorm_nfc")
     "unorm.nfd" => Some("@runtime.unorm_nfd")
     "unorm.nfkc" => Some("@runtime.unorm_nfkc")
@@ -555,10 +560,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               } else {
                 @ir.U64
               }
-            "find" => @ir.Option(@ir.U64)
+            "find" | "find_from" => @ir.Option(@ir.U64)
             "to_i64" => @ir.I64
             "to_u32" => @ir.U32
-            "to_i32" => @ir.I32
+            "to_i32" | "to_i16" | "to_i8" => @ir.I32
             "to_u16" => @ir.U16
             "to_u8" | "byte" => @ir.U8
             "to_f64" => @ir.F64
@@ -668,12 +673,20 @@ fn emit_operand_expr(
   indent : Int,
   ctx : EmitCtx,
 ) -> Unit {
-  if needs_operand_parens(e) {
-    buf.write_char('(')
-    emit_expr(buf, e, indent, ctx)
-    buf.write_char(')')
-  } else {
-    emit_expr(buf, e, indent, ctx)
+  match e {
+    WhileExpr(_) | ForExpr(_) | LoopExpr(_) => {
+      buf.write_string("{ ")
+      emit_expr(buf, e, indent, ctx)
+      buf.write_string(" }")
+    }
+    _ =>
+      if needs_operand_parens(e) {
+        buf.write_char('(')
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+      } else {
+        emit_expr(buf, e, indent, ctx)
+      }
   }
 }
 
@@ -1869,7 +1882,7 @@ fn emit_stmt(
           emit_indent(buf, indent)
           if bound.length() == 0 {
             buf.write_string("match ")
-            emit_expr(buf, init, indent, ctx)
+            emit_operand_expr(buf, init, indent, ctx)
             buf.write_string(" {\n")
             emit_indent(buf, indent + 1)
             emit_pattern(buf, pat, ctx)
@@ -1900,7 +1913,7 @@ fn emit_stmt(
             buf.write_char(')')
           }
           buf.write_string(" = match ")
-          emit_expr(buf, init, indent, ctx)
+          emit_operand_expr(buf, init, indent, ctx)
           buf.write_string(" {\n")
           emit_indent(buf, indent + 1)
           emit_pattern(buf, pat, ctx)
@@ -2112,7 +2125,7 @@ fn emit_stmt(
       buf.write_string("while true {\n")
       emit_indent(buf, indent + 1)
       buf.write_string("match ")
-      emit_expr(buf, expr, indent + 1, ctx)
+      emit_operand_expr(buf, expr, indent + 1, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 2)
       emit_pattern(buf, pat, ctx)
@@ -2581,6 +2594,21 @@ fn emit_expr(
       }
     }
     Binary(op, lhs, rhs) => {
+      if op == "=" ||
+        op == "+=" ||
+        op == "-=" ||
+        op == "*=" ||
+        op == "/=" ||
+        op == "%=" {
+        buf.write_string("{ ")
+        emit_expr(buf, lhs, indent, ctx)
+        buf.write_char(' ')
+        buf.write_string(op)
+        buf.write_char(' ')
+        emit_expr(buf, rhs, indent, ctx)
+        buf.write_string(" }")
+        return
+      }
       let lt_pre = infer_expr_type(lhs, ctx)
       let rt_pre = infer_expr_type(rhs, ctx)
       let simd_splat : String? = match lt_pre {
@@ -3021,6 +3049,18 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
+          if meth == "to_i16" && args.length() == 0 {
+            buf.write_string("@runtime.to_i16(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "to_i8" && args.length() == 0 {
+            buf.write_string("@runtime.to_i8(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if meth == "to_i64" && args.length() == 0 {
             buf.write_string("@runtime.to_i64(")
             emit_expr(buf, recv, indent, ctx)
@@ -3309,6 +3349,51 @@ fn emit_expr(
               buf.write_string(", ")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_char(')')
+              return
+            }
+          }
+          if meth == "find_from" && args.length() == 2 {
+            buf.write_string("@runtime.str_find_from(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "copy_within" && args.length() == 3 {
+            buf.write_string("@runtime.buf_copy_within(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "slice" && args.length() == 2 {
+            let has_user_slice = match infer_expr_type(recv, ctx) {
+              @ir.Named(tname, _) => {
+                let local_t = rewrite_pkg_qualified(
+                  tname,
+                  ctx.pkg_imports,
+                  Map([]),
+                )
+                ctx.fn_param_types.contains(local_t + "::slice")
+              }
+              _ => false
+            }
+            if !has_user_slice {
+              buf.write_string("@runtime.slice(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", @runtime.to_i32(")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string("), @runtime.to_i32(")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_string("))")
               return
             }
           }
@@ -3884,6 +3969,8 @@ fn emit_expr(
       }
       let struct_qname = if name == "std.time.Date" {
         "@runtime.TimeDate"
+      } else if name == "std.text.Decoded" {
+        "@runtime.Utf8Decoded"
       } else if name == "web.Cause" {
         "@runtime.WebCause"
       } else if name == "web.Host" {
@@ -3942,7 +4029,7 @@ fn emit_expr(
         None =>
           if name == "web.Cause" {
             let defaults : Array[(String, String)] = [
-              ("epoch", "0UL"),
+              ("epoch", "0U"),
               ("action", "0U"),
               ("response", "0UL"),
             ]

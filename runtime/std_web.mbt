@@ -1,7 +1,7 @@
 ///|
 /// Pure MoonBit stub types and shims for Blood `web.*` host interfaces.
 pub(all) struct WebCause {
-  mut epoch : UInt64
+  mut epoch : UInt
   mut action : UInt
   mut response : UInt64
 }
@@ -30,7 +30,8 @@ pub(all) struct WebHost {
   mut o : Array[UInt]
   mut cause : WebCause
   mut tools : Bool
-  mut observation : Bool
+  mut observation : UInt
+  mut view : Bool
 }
 
 ///|
@@ -40,9 +41,10 @@ pub fn WebHost::offline() -> WebHost {
     html_api: false,
     script_cache: Map([]),
     o: [],
-    cause: { epoch: 0UL, action: 0U, response: 0UL },
+    cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: false,
-    observation: false,
+    observation: 0U,
+    view: false,
   }
 }
 
@@ -142,4 +144,26 @@ pub fn[R, I, K, D] web_lazy_global(_rt : R, _ix : I, _k : K, _d : D) -> Unit {
 ///|
 pub fn[R, A] web_free_binding(_rt : R, _at : A) -> Unit {
   ()
+}
+
+///|
+pub fn[R, F, T, A, G, L, V] web_world_call(
+  _rt : R,
+  _f : F,
+  _this : T,
+  _args : A,
+  _target : G,
+  _realm : L,
+) -> V {
+  abort("web.world_call")
+}
+
+///|
+pub fn[R, A] web_trace_binding(_rt : R, _at : A) -> Unit {
+  ()
+}
+
+///|
+pub fn[R, V, L] web_into_world(_rt : R, v : V, _realm : L) -> V {
+  v
 }

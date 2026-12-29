@@ -458,6 +458,19 @@ pub fn str_find(s : String, pat : String) -> UInt64? {
 }
 
 ///|
+pub fn[T : BloodNum] str_find_from(s : String, pat : String, from : T) -> UInt64? {
+  let start = from.blood_to_i32()
+  if start < 0 || start > s.length() {
+    return None
+  }
+  let sub = s.clamped_view(start~, end=s.length()).to_owned()
+  match sub.find(pat) {
+    Some(i) => Some((start + i).to_uint64())
+    None => None
+  }
+}
+
+///|
 pub fn str_split(s : String, sep : String) -> Array[String] {
   let out : Array[String] = []
   for part in s.split(sep) {

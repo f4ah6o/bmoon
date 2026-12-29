@@ -130,7 +130,8 @@ fn escape_ident(name : String) -> String {
     | "fnalias"
     | "local"
     | "lazy"
-    | "declare" => name + "_"
+    | "declare"
+    | "extend" => name + "_"
     _ => name
   }
 }
@@ -234,6 +235,9 @@ fn emit_type_with_imports(
     Named(name, args) => {
       if name == "std.bytes.Bytes" && args.length() == 0 {
         return "@runtime.BytesBuf"
+      }
+      if name == "std.text.Decoded" && args.length() == 0 {
+        return "@runtime.Utf8Decoded"
       }
       if name == "std.time.Date" && args.length() == 0 {
         return "@runtime.TimeDate"
