@@ -373,7 +373,7 @@ pub fn str_find(s : String, pat : String) -> UInt64? {
 pub fn str_split(s : String, sep : String) -> Array[String] {
   let out : Array[String] = []
   for part in s.split(sep) {
-    out.push(part.to_string())
+    out.push(part.to_owned())
   }
   out
 }

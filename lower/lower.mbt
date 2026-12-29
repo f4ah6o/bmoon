@@ -515,6 +515,35 @@ fn pattern_is_mutated(pat : @blood.Pattern, mutated : Map[String, Bool]) -> Bool
 }
 
 ///|
+/// Lower a block from `start`, nesting each `defer` around only the following statements
+/// so bindings declared before `defer` remain in scope for the deferred expression.
+fn Lowerer::lower_block_from(
+  self : Lowerer,
+  block : @blood.Block,
+  start : Int,
+  mutated : Map[String, Bool],
+  expected_enum : String?,
+) -> Array[@ir.Stmt] {
+  let stmts : Array[@ir.Stmt] = []
+  let n = block.stmts.length()
+  for i = start; i < n; i = i + 1 {
+    let is_last = i == n - 1
+    let hint = if is_last { expected_enum } else { None }
+    match block.stmts[i] {
+      Defer(e, _) => {
+        self.stats.defers_desugared = self.stats.defers_desugared + 1
+        let d = self.lower_expr(e, None)
+        let rest = self.lower_block_from(block, i + 1, mutated, expected_enum)
+        stmts.push(@ir.TryFinally({ stmts: rest }, [d]))
+        break
+      }
+      other => stmts.push(self.lower_stmt(other, mutated, hint))
+    }
+  }
+  stmts
+}
+
+///|
 /// Lower a block: performs `let` mutability analysis and desugars `defer` into `TryFinally`.
 fn Lowerer::lower_block(
   self : Lowerer,
@@ -523,32 +552,7 @@ fn Lowerer::lower_block(
 ) -> @ir.Block {
   let mutated : Map[String, Bool] = Map([])
   collect_mutated_vars_block(block, mutated)
-  let stmts : Array[@ir.Stmt] = []
-  let defers : Array[@ir.Expr] = []
-  let n = block.stmts.length()
-  for i = 0; i < n; i = i + 1 {
-    let is_last = i == n - 1
-    let hint = if is_last { expected_enum } else { None }
-    match block.stmts[i] {
-      Defer(e, _) => {
-        self.stats.defers_desugared = self.stats.defers_desugared + 1
-        defers.push(self.lower_expr(e, None))
-      }
-      other => stmts.push(self.lower_stmt(other, mutated, hint))
-    }
-  }
-  if defers.length() == 0 {
-    { stmts, }
-  } else {
-    // Reverse defer list so defers execute in LIFO order
-    let rev_defers : Array[@ir.Expr] = []
-    let mut k = defers.length() - 1
-    while k >= 0 {
-      rev_defers.push(defers[k])
-      k = k - 1
-    }
-    { stmts: [@ir.TryFinally({ stmts, }, rev_defers)] }
-  }
+  { stmts: self.lower_block_from(block, 0, mutated, expected_enum) }
 }
 
 ///|
