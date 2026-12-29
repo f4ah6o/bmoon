@@ -242,7 +242,11 @@ fn is_plain_struct_type(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
 ///|
 fn needs_value_copy(e : @ir.Expr, ctx : EmitCtx) -> Bool {
   match e {
-    StructLit(_, _, _) | Call(_, _, _) => false
+    StructLit(_, _, _)
+    | Call(_, _, _)
+    | Unary("&mut", _)
+    | Unary("mut", _)
+    | Unary("&", _) => false
     _ => is_plain_struct_type(infer_expr_type(e, ctx), ctx)
   }
 }
