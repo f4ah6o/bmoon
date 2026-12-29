@@ -849,21 +849,26 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       if arms.length() == 0 {
         @ir.Named("Result", [inner_ty, @ir.Named("Error", [])])
       } else if arms.length() == 1 && blk.stmts.length() == 1 {
-        match (blk.stmts[0], inner_ty) {
-          (ExprStmt(last), @ir.Option(elem_ty)) =>
-            if !expr_can_raise(last, ctx) {
-              elem_ty
-            } else {
-              match infer_expr_type(arms[0].body, ctx) {
-                @ir.Option(_) => inner_ty
-                _ =>
-                  match arms[0].body {
-                    EnumCtor(_, "None") | Var("None") => inner_ty
-                    _ => elem_ty
-                  }
+        let arm_uses_err = match arms[0].pat {
+          Some(@ir.PatIdent(ename, _)) => expr_uses_var(arms[0].body, ename)
+          Some(@ir.PatVariant(_, vname, _, _, _)) => vname != "NotFound"
+          _ => false
+        }
+        if !arm_uses_err {
+          match (blk.stmts[0], inner_ty) {
+            (ExprStmt(last), @ir.Option(elem_ty)) =>
+              if !expr_can_raise(last, ctx) {
+                elem_ty
+              } else {
+                match infer_expr_type(arms[0].body, ctx) {
+                  @ir.Option(_) | @ir.Infer | @ir.Never => inner_ty
+                  _ => elem_ty
+                }
               }
-            }
-          _ => inner_ty
+            _ => inner_ty
+          }
+        } else {
+          inner_ty
         }
       } else {
         inner_ty
@@ -5346,12 +5351,8 @@ fn emit_expr(
                     return
                   } else {
                     let arm_is_opt = match infer_expr_type(arms[0].body, ctx) {
-                      @ir.Option(_) => true
-                      _ =>
-                        match arms[0].body {
-                          EnumCtor(_, "None") | Var("None") => true
-                          _ => false
-                        }
+                      @ir.Option(_) | @ir.Infer | @ir.Never => true
+                      _ => false
                     }
                     if !arm_is_opt {
                       buf.write_string("match (try { ")
