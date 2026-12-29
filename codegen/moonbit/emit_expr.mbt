@@ -2613,7 +2613,7 @@ fn emit_stmt(
         return
       }
       emit_indent(buf, indent)
-      buf.write_string("let _defer_res = try {\n")
+      buf.write_string("try {\n")
       emit_block_stmts(buf, body, indent + 1, body_ctx)
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
@@ -2629,14 +2629,20 @@ fn emit_stmt(
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent)
-      buf.write_string("}\n")
+      buf.write_string("} noraise {\n")
+      emit_indent(buf, indent + 1)
+      buf.write_string("_defer_res => {\n")
       for d in defers {
-        emit_indent(buf, indent)
-        emit_unit_expr(buf, d, indent, ctx)
+        emit_indent(buf, indent + 2)
+        emit_unit_expr(buf, d, indent + 2, ctx)
         buf.write_char('\n')
       }
-      emit_indent(buf, indent)
+      emit_indent(buf, indent + 2)
       buf.write_string("_defer_res\n")
+      emit_indent(buf, indent + 1)
+      buf.write_string("}\n")
+      emit_indent(buf, indent)
+      buf.write_string("}\n")
     }
     Assign(op, lhs, rhs) => {
       // Desugar mutable tuple element assignment: `t.k = v` -> `{ let _t = t; t = (_t.0, ..., v, ...) }`

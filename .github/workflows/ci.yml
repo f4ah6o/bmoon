@@ -255,23 +255,11 @@ jobs:
           echo "=== Failing tests / errors (${TARGET}) ==="
           grep -E 'FAILED|failed:|PanicError|Error:|RuntimeError|RangeError|TypeError|SyntaxError' /tmp/ct_tests_all.log | grep -v 'fs_register_text' | grep -v 'assertion failed:' | head -n 60 || true
           if [ "${TARGET}" = "js" ] && [ "${TEST_RC}" -ne 0 ]; then
-            echo "=== Diagnostic: Blood source for excessive nesting ==="
-            grep -rn -C 15 'excessive nesting' /tmp/blood-browser/pkg/engine/js || true
-            echo "=== Diagnostic: Blood source for running out of stack ==="
-            grep -rn -C 15 'running out of stack' /tmp/blood-browser/pkg/engine/js || true
+            echo "=== Diagnostic: js failing tests ==="
+            grep -B 1 -A 18 'FAILED' /tmp/ct_tests_all.log | head -n 60 || true
             echo "=== Diagnostic: Blood regexp depth limit ==="
-            grep -rn -C 10 -E 'MAX_DEPTH|max_depth|nesting|depth >' /tmp/blood-browser/pkg/engine/js | head -n 80 || true
-            echo "=== Diagnostic: generated js_regexp failing test & parser ==="
-            nl -ba generated/js_regexp/module.mbt | sed -n '4970,5010p' || true
-            echo "=== Diagnostic: generated js run_frames/execute/call_rooted/protect ==="
-            nl -ba generated/js/module.mbt | sed -n '13825,13950p' || true
-            nl -ba generated/js/module.mbt | sed -n '4125,4160p' || true
-            echo "=== Diagnostic: js_regexp stack trace ==="
-            node --enable-source-maps ./_build/js/release/test/generated/js_regexp/js_regexp.internal_test.js module.mbt:0-15 2>&1 | head -n 60 || true
-            echo "=== Diagnostic: js_regexp with --stack-size=4096 ==="
-            node --stack-size=4096 ./_build/js/release/test/generated/js_regexp/js_regexp.internal_test.js module.mbt:0-15 2>&1 | tail -n 20 || true
-            echo "=== Diagnostic: js single failing test with --stack-size=4096 ==="
-            node --stack-size=4096 ./_build/js/release/test/generated/js/js.internal_test.js module.mbt:300-339 2>&1 | grep -E 'running out of stack|Total tests:' || true
+            grep -rn -C 5 'excessive nesting' /tmp/blood-browser/pkg/engine/js | head -n 30 || true
+            grep -rn -E 'MAX_.*DEPTH|max_depth|depth >=' /tmp/blood-browser/pkg/engine/js/regexp | head -n 20 || true
           fi
           EXECUTED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $3); s+=$3} END {print s+0}')
           PASSED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $5); s+=$5} END {print s+0}')
