@@ -356,52 +356,40 @@ pub impl Sliceable for Bytes with blood_slice_from(self, start) {
 }
 
 ///|
+fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
+  let bs = bytes_of_str(s)
+  let n = bs.length()
+  let lo = if start < 0 { 0 } else if start > n { n } else { start }
+  let hi = if end < lo { lo } else if end > n { n } else { end }
+  let sub : Array[Byte] = Array(capacity=hi - lo)
+  for i = lo; i < hi; i = i + 1 {
+    sub.push(bs[i])
+  }
+  let buf : BytesBuf = { buf: sub }
+  buf.to_str()
+}
+
+///|
 pub impl Sliceable for String with blood_slice(self, start, end) {
-  let lo = if start < 0 {
-    0
-  } else if start > self.length() {
-    self.length()
-  } else {
-    start
-  }
-  let hi = if end < lo {
-    lo
-  } else if end > self.length() {
-    self.length()
-  } else {
-    end
-  }
-  self.clamped_view(start=lo, end=hi).to_owned()
+  utf8_slice_str(self, start, end)
 }
 
 ///|
 pub impl Sliceable for String with blood_slice_from(self, start) {
-  Sliceable::blood_slice(self, start, self.length())
+  utf8_slice_str(self, start, bytes_of_str(self).length())
 }
 
 ///|
 pub impl Sliceable for StringView with blood_slice(self, start, end) {
-  let s = self.to_owned()
-  let lo = if start < 0 {
-    0
-  } else if start > s.length() {
-    s.length()
-  } else {
-    start
-  }
-  let hi = if end < lo {
-    lo
-  } else if end > s.length() {
-    s.length()
-  } else {
-    end
-  }
-  s.clamped_view(start=lo, end=hi)
+  let out = utf8_slice_str(self.to_owned(), start, end)
+  out.clamped_view(start=0, end=out.length())
 }
 
 ///|
 pub impl Sliceable for StringView with blood_slice_from(self, start) {
-  Sliceable::blood_slice(self, start, self.length())
+  let s = self.to_owned()
+  let out = utf8_slice_str(s, start, bytes_of_str(s).length())
+  out.clamped_view(start=0, end=out.length())
 }
 
 ///|
@@ -629,10 +617,68 @@ pub fn[S : BloodStr] fonts_grapheme_breaks(s : S) -> Array[UInt64] {
 }
 
 ///|
+fn bytes_find_sub(hay : Array[Byte], needle : Array[Byte], from : Int) -> Int? {
+  let hlen = hay.length()
+  let nlen = needle.length()
+  if from < 0 || from > hlen {
+    return None
+  }
+  if nlen == 0 {
+    return Some(from)
+  }
+  if nlen > hlen - from {
+    return None
+  }
+  let limit = hlen - nlen
+  for i = from; i <= limit; i = i + 1 {
+    let mut ok = true
+    for j = 0; j < nlen; j = j + 1 {
+      if hay[i + j] != needle[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+fn bytes_rfind_sub(hay : Array[Byte], needle : Array[Byte]) -> Int? {
+  let hlen = hay.length()
+  let nlen = needle.length()
+  if nlen == 0 {
+    return Some(hlen)
+  }
+  if nlen > hlen {
+    return None
+  }
+  let mut i = hlen - nlen
+  while i >= 0 {
+    let mut ok = true
+    for j = 0; j < nlen; j = j + 1 {
+      if hay[i + j] != needle[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return Some(i)
+    }
+    i = i - 1
+  }
+  None
+}
+
+///|
 pub fn[S : BloodStr, P : BloodStr] str_rfind(s : S, pat : P) -> UInt64? {
-  let hs = s.blood_to_string()
-  let ps = pat.blood_to_string()
-  match hs.rev_find(ps) {
+  match
+    bytes_rfind_sub(
+      bytes_of_str(s.blood_to_string()),
+      bytes_of_str(pat.blood_to_string()),
+    ) {
     Some(i) => Some(i.to_uint64())
     None => None
   }
@@ -640,7 +686,8 @@ pub fn[S : BloodStr, P : BloodStr] str_rfind(s : S, pat : P) -> UInt64? {
 
 ///|
 pub fn[S : BloodStr] str_find(s : S, pat : String) -> UInt64? {
-  match s.blood_to_string().find(pat) {
+  match
+    bytes_find_sub(bytes_of_str(s.blood_to_string()), bytes_of_str(pat), 0) {
     Some(i) => Some(i.to_uint64())
     None => None
   }
@@ -652,14 +699,13 @@ pub fn[S : BloodStr, T : BloodNum] str_find_from(
   pat : String,
   from : T,
 ) -> UInt64? {
-  let hs = s.blood_to_string()
-  let start = from.blood_to_i32()
-  if start < 0 || start > hs.length() {
-    return None
-  }
-  let sub = hs.clamped_view(start~, end=hs.length()).to_owned()
-  match sub.find(pat) {
-    Some(i) => Some((start + i).to_uint64())
+  match
+    bytes_find_sub(
+      bytes_of_str(s.blood_to_string()),
+      bytes_of_str(pat),
+      from.blood_to_i32(),
+    ) {
+    Some(i) => Some(i.to_uint64())
     None => None
   }
 }
