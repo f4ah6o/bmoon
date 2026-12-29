@@ -634,6 +634,25 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
 }
 
 ///|
+pub fn[T] array_append_copy(dst : Array[T], src : Array[T]) -> Unit {
+  for x in src {
+    dst.push(x)
+  }
+}
+
+///|
+pub fn[T : Compare] blood_cmp(a : T, b : T) -> Ordering {
+  let c = a.compare(b)
+  if c < 0 {
+    Ordering::Less
+  } else if c > 0 {
+    Ordering::Greater
+  } else {
+    Ordering::Equal
+  }
+}
+
+///|
 pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Unit {
   arr.sort_by(fn(a, b) {
     match cmp(a, b) {

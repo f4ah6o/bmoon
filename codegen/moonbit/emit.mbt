@@ -305,12 +305,20 @@ fn emit_fn_type_params(
     buf.write_string(tp)
     for bpair in bounds {
       if bpair.0 == tp && bpair.1.length() > 0 {
-        buf.write_string(" : ")
-        for j = 0; j < bpair.1.length(); j = j + 1 {
-          if j > 0 {
-            buf.write_string(" + ")
+        let kept : Array[String] = []
+        for b in bpair.1 {
+          if b != "Copy" && b != "Send" && b != "Sync" && b != "Sized" {
+            kept.push(escape_type_name(b))
           }
-          buf.write_string(escape_type_name(bpair.1[j]))
+        }
+        if kept.length() > 0 {
+          buf.write_string(" : ")
+          for j = 0; j < kept.length(); j = j + 1 {
+            if j > 0 {
+              buf.write_string(" + ")
+            }
+            buf.write_string(kept[j])
+          }
         }
         break
       }
@@ -1021,7 +1029,11 @@ pub fn emit_module_with_imports_and_consts(
             buf.write_char('\n')
           }
         }
-        emit_block_stmts(buf, blk, 1, fn_ctx)
+        if f.ret_type == @ir.Unit || f.ret_type == @ir.Never {
+          emit_unit_block_stmts(buf, blk, 1, fn_ctx)
+        } else {
+          emit_block_stmts(buf, blk, 1, fn_ctx)
+        }
       }
       None => buf.write_string("  abort(\"unimplemented\")\n")
     }
