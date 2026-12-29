@@ -182,8 +182,15 @@ moonbit_bytes_t bmoon_host_read_stdin(void) {
     return moonbit_make_bytes(0, 0);
   }
   for (;;) {
+    if (len >= (size_t)INT32_MAX) {
+      break;
+    }
     if (len + 4096 > cap) {
-      cap *= 2;
+      size_t new_cap = cap > (size_t)INT32_MAX / 2 ? (size_t)INT32_MAX : cap * 2;
+      if (new_cap <= cap) {
+        break;
+      }
+      cap = new_cap;
       uint8_t *nb = (uint8_t *)realloc(buf, cap);
       if (!nb) {
         free(buf);

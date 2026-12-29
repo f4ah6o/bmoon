@@ -193,3 +193,89 @@ test "engine enforces instruction budget and heap limit" {
   ctx_budget.dispose()
   ctx_wall.dispose()
 }
+
+///|
+test "engine call_global releases temporary roots and reuses slots with generation guard" {
+  let ctx = Context::new()
+  ignore(
+    ctx.eval(
+      "function inc(x) { return x + 1; }\n" +
+      "function boom(x) { throw new TypeError('boom:' + x); }\n" +
+      "var notFnObj = { a: 1 };\n" +
+      "var notFnArr = [1, 2, 3];\n",
+      filename="roots.js",
+    ),
+  )
+
+  // Stale handle rejection across slot reuse (generation counter prevents resurrection)
+  let h1 = ctx.new_object()
+  ctx.set_property(h1, "tag", String("first"))
+  assert_eq(ctx.active_handle_count(), 1)
+  ctx.release_handle(h1)
+  assert_eq(ctx.active_handle_count(), 0)
+
+  let h2 = ctx.new_object()
+  ctx.set_property(h2, "tag", String("second"))
+  assert_eq(h2.id, h1.id)
+  assert_true(h2.generation != h1.generation)
+  assert_eq(ctx.active_handle_count(), 1)
+  assert_eq(ctx.root_slot_capacity(), 1)
+
+  let stale_rejected = try {
+    ignore(ctx.get_property(h1, "tag"))
+    false
+  } catch {
+    EngineError(err) => err.kind == ReferenceError
+  }
+  assert_true(stale_rejected)
+  // Releasing stale handle must NOT release the newly allocated occupant of the same slot
+  ctx.release_handle(h1)
+  assert_eq(ctx.active_handle_count(), 1)
+  assert_eq(ctx.get_property(h2, "tag"), String("second"))
+  ctx.release_handle(h2)
+  assert_eq(ctx.active_handle_count(), 0)
+
+  // Exception path and non-function object/array paths must not leak roots
+  for i = 0; i < 50; i = i + 1 {
+    let threw = try {
+      ignore(ctx.call_global("boom", [Number(i.to_double())]))
+      false
+    } catch {
+      EngineError(err) => err.kind == TypeError
+    }
+    assert_true(threw)
+    let non_fn_obj = try {
+      ignore(ctx.call_global("notFnObj", []))
+      false
+    } catch {
+      EngineError(err) => err.kind == TypeError
+    }
+    assert_true(non_fn_obj)
+    let non_fn_arr = try {
+      ignore(ctx.call_global("notFnArr", []))
+      false
+    } catch {
+      EngineError(err) => err.kind == TypeError
+    }
+    assert_true(non_fn_arr)
+  }
+  assert_eq(ctx.active_handle_count(), 0)
+  assert_true(ctx.root_slot_capacity() <= 2)
+
+  // 100,000 call_global iterations with periodic GC must keep roots bounded
+  let mut last = 0.0
+  for i = 0; i < 100_000; i = i + 1 {
+    match ctx.call_global("inc", [Number(i.to_double())]) {
+      Number(n) => last = n
+      _ => abort("expected number from inc")
+    }
+    if i % 25_000 == 24_999 {
+      ctx.collect_garbage()
+    }
+  }
+  assert_eq(last, 100_000.0)
+  ctx.collect_garbage()
+  assert_eq(ctx.active_handle_count(), 0)
+  assert_true(ctx.root_slot_capacity() <= 2)
+  ctx.dispose()
+}

@@ -117,6 +117,11 @@ fn main {
       host_exit(0)
       return
     } else if a == "-e" || a == "--eval" {
+      if read_stdin || file_path is Some(_) || eval_code is Some(_) {
+        host_write_stderr_line("bmoon-js: conflicting input sources")
+        host_exit(64)
+        return
+      }
       if i + 1 >= args.length() {
         host_write_stderr_line("bmoon-js: missing argument for " + a)
         host_exit(64)

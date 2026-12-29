@@ -80,6 +80,7 @@ pub(all) enum JsHandleKind {
 pub(all) struct JsHandle {
   context_id : Int
   id : Int
+  generation : Int
   kind : JsHandleKind
 } derive(Eq, Debug)
 
@@ -134,11 +135,18 @@ let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map::new()
 let next_context_id : Ref[Int] = { val: 1 }
 
 ///|
+struct RootSlot {
+  mut root : @js.Root?
+  mut generation : Int
+}
+
+///|
 pub struct Context {
   id : Int
   rt : @js.Runtime
   mut disposed : Bool
-  roots : Array[@js.Root?]
+  roots : Array[RootSlot]
+  free_root_slots : Array[Int]
   console_entries : Array[ConsoleEntry]
   mut on_console : ((ConsoleLevel, String) -> Unit)?
   mut heap_limit_bytes : UInt64
@@ -217,6 +225,7 @@ pub fn Context::new(
     rt,
     disposed: false,
     roots: [],
+    free_root_slots: [],
     console_entries: entries,
     on_console: None,
     heap_limit_bytes: config.heap_limit_bytes,
@@ -274,18 +283,37 @@ pub fn Context::dispose(self : Context) -> Unit {
     return
   }
   for i = 0; i < self.roots.length(); i = i + 1 {
-    match self.roots[i] {
+    let slot = self.roots[i]
+    match slot.root {
       Some(r) => {
         self.rt.unroot(r)
-        self.roots[i] = None
+        slot.root = None
+        slot.generation = slot.generation + 1
       }
       None => ()
     }
   }
+  self.free_root_slots.clear()
   console_sinks.remove(self.id)
   self.on_console = None
   self.rt.close()
   self.disposed = true
+}
+
+///|
+pub fn Context::active_handle_count(self : Context) -> Int {
+  let mut n = 0
+  for slot in self.roots {
+    if slot.root is Some(_) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+pub fn Context::root_slot_capacity(self : Context) -> Int {
+  self.roots.length()
 }
 
 ///|
@@ -385,9 +413,18 @@ fn Context::root_handle(
   kind : JsHandleKind,
 ) -> JsHandle {
   let r = self.rt.root(raw)
-  let id = self.roots.length()
-  self.roots.push(Some(r))
-  { context_id: self.id, id, kind }
+  match self.free_root_slots.pop() {
+    Some(id) => {
+      let slot = self.roots[id]
+      slot.root = Some(r)
+      { context_id: self.id, id, generation: slot.generation, kind }
+    }
+    None => {
+      let id = self.roots.length()
+      self.roots.push({ root: Some(r), generation: 1 })
+      { context_id: self.id, id, generation: 1, kind }
+    }
+  }
 }
 
 ///|
@@ -409,7 +446,19 @@ fn Context::resolve_handle(
       stack: "",
     })
   }
-  match self.roots[handle.id] {
+  let slot = self.roots[handle.id]
+  if slot.generation != handle.generation {
+    raise EngineError({
+      kind: ReferenceError,
+      name: "ReferenceError",
+      message: "JsHandle is stale or has been released",
+      filename: "<handle>",
+      line: 0,
+      column: 0,
+      stack: "",
+    })
+  }
+  match slot.root {
     Some(r) => self.rt.rooted(r)
     None =>
       raise EngineError({
@@ -432,13 +481,27 @@ pub fn Context::release_handle(self : Context, handle : JsHandle) -> Unit {
   if handle.context_id == self.id &&
     handle.id >= 0 &&
     handle.id < self.roots.length() {
-    match self.roots[handle.id] {
-      Some(r) => {
-        self.rt.unroot(r)
-        self.roots[handle.id] = None
+    let slot = self.roots[handle.id]
+    if slot.generation == handle.generation {
+      match slot.root {
+        Some(r) => {
+          self.rt.unroot(r)
+          slot.root = None
+          slot.generation = slot.generation + 1
+          self.free_root_slots.push(handle.id)
+        }
+        None => ()
       }
-      None => ()
     }
+  }
+}
+
+///|
+fn Context::release_value_if_handle(self : Context, v : JsValue) -> Unit {
+  match v {
+    Object(h) | Array(h) | Function(h) | Symbol(h) | Exception(h) =>
+      self.release_handle(h)
+    _ => ()
   }
 }
 
@@ -784,8 +847,19 @@ pub fn Context::call_global(
 ) -> JsValue raise EngineError {
   let gval = self.get_global(name)
   match gval {
-    Function(f) => self.call_function(f, args)
-    _ =>
+    Function(f) =>
+      try {
+        let res = self.call_function(f, args)
+        self.release_handle(f)
+        res
+      } catch {
+        err => {
+          self.release_handle(f)
+          raise err
+        }
+      }
+    other => {
+      self.release_value_if_handle(other)
       raise EngineError({
         kind: TypeError,
         name: "TypeError",
@@ -795,6 +869,7 @@ pub fn Context::call_global(
         column: 0,
         stack: "",
       })
+    }
   }
 }
 
@@ -861,9 +936,13 @@ pub fn Context::array_length(
   if self.rt.class_of(arr) == @js.CLASS_ARRAY {
     self.rt.array_len(arr.ix()).reinterpret_as_int()
   } else {
-    match self.get_property(handle, "length") {
+    let len_val = self.get_property(handle, "length")
+    match len_val {
       Number(n) => n.to_int()
-      _ => 0
+      other => {
+        self.release_value_if_handle(other)
+        0
+      }
     }
   }
 }
