@@ -2494,15 +2494,22 @@ fn emit_stmt(
       buf.write_char('\n')
     }
     TryFinally(body, defers) => {
+      let body_defers : Array[@ir.Expr] = ctx.active_defers.copy()
+      let mut push_i = defers.length() - 1
+      while push_i >= 0 {
+        body_defers.push(defers[push_i])
+        push_i = push_i - 1
+      }
+      let body_ctx : EmitCtx = { ..ctx, active_defers: body_defers }
       if !ctx.cur_fn_has_errors {
         emit_indent(buf, indent)
         buf.write_string("let _defer_res = {\n")
-        emit_block_stmts(buf, body, indent + 1, ctx)
+        emit_block_stmts(buf, body, indent + 1, body_ctx)
         emit_indent(buf, indent)
         buf.write_string("}\n")
         for d in defers {
           emit_indent(buf, indent)
-          emit_expr(buf, d, indent, ctx)
+          emit_unit_expr(buf, d, indent, ctx)
           buf.write_char('\n')
         }
         emit_indent(buf, indent)
@@ -2511,14 +2518,14 @@ fn emit_stmt(
       }
       emit_indent(buf, indent)
       buf.write_string("let _defer_res = try {\n")
-      emit_block_stmts(buf, body, indent + 1, ctx)
+      emit_block_stmts(buf, body, indent + 1, body_ctx)
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
       emit_indent(buf, indent + 1)
       buf.write_string("_err => {\n")
       for d in defers {
         emit_indent(buf, indent + 2)
-        emit_expr(buf, d, indent + 2, ctx)
+        emit_unit_expr(buf, d, indent + 2, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent + 2)
@@ -2529,7 +2536,7 @@ fn emit_stmt(
       buf.write_string("}\n")
       for d in defers {
         emit_indent(buf, indent)
-        emit_expr(buf, d, indent, ctx)
+        emit_unit_expr(buf, d, indent, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -2628,6 +2635,40 @@ fn emit_stmt(
     }
     Return(e_opt) => {
       emit_indent(buf, indent)
+      if ctx.active_defers.length() > 0 {
+        let defer_ctx : EmitCtx = { ..ctx, active_defers: [] }
+        match e_opt {
+          Some(e) => {
+            buf.write_string("{ let _ret_val = ")
+            if needs_value_copy(e, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, e, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr(buf, e, indent, ctx)
+            }
+            buf.write_string("; ")
+            let mut di = ctx.active_defers.length() - 1
+            while di >= 0 {
+              emit_unit_expr(buf, ctx.active_defers[di], indent, defer_ctx)
+              buf.write_string("; ")
+              di = di - 1
+            }
+            buf.write_string("return _ret_val }\n")
+          }
+          None => {
+            buf.write_string("{ ")
+            let mut di = ctx.active_defers.length() - 1
+            while di >= 0 {
+              emit_unit_expr(buf, ctx.active_defers[di], indent, defer_ctx)
+              buf.write_string("; ")
+              di = di - 1
+            }
+            buf.write_string("return }\n")
+          }
+        }
+        return
+      }
       buf.write_string("return")
       match e_opt {
         Some(e) => {
@@ -5600,7 +5641,8 @@ fn emit_expr(
         buf.write_string(emit_type_with_imports(ret, ctx.pkg_imports))
       }
       buf.write_string(" { ")
-      emit_expr(buf, body, indent, ctx)
+      let closure_ctx : EmitCtx = { ..ctx, active_defers: [] }
+      emit_expr(buf, body, indent, closure_ctx)
       buf.write_string(" }")
     }
     Range(s, e, inc) => {
@@ -5627,6 +5669,40 @@ fn emit_expr(
       }
     }
     ReturnExpr(e_opt) => {
+      if ctx.active_defers.length() > 0 {
+        let defer_ctx : EmitCtx = { ..ctx, active_defers: [] }
+        match e_opt {
+          Some(e) => {
+            buf.write_string("{ let _ret_val = ")
+            if needs_value_copy(e, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, e, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr(buf, e, indent, ctx)
+            }
+            buf.write_string("; ")
+            let mut di = ctx.active_defers.length() - 1
+            while di >= 0 {
+              emit_unit_expr(buf, ctx.active_defers[di], indent, defer_ctx)
+              buf.write_string("; ")
+              di = di - 1
+            }
+            buf.write_string("return _ret_val }")
+          }
+          None => {
+            buf.write_string("{ ")
+            let mut di = ctx.active_defers.length() - 1
+            while di >= 0 {
+              emit_unit_expr(buf, ctx.active_defers[di], indent, defer_ctx)
+              buf.write_string("; ")
+              di = di - 1
+            }
+            buf.write_string("return }")
+          }
+        }
+        return
+      }
       buf.write_string("return")
       match e_opt {
         Some(e) => {
