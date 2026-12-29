@@ -62,7 +62,7 @@ jobs:
           git -C /tmp/blood-browser checkout FETCH_HEAD
           git -C /tmp/blood-browser log -1 --format="%H %ci %s"
 
-      - name: Run bmoon Stage 1+2 lex, parse & lower on pkg/engine/js
+      - name: Run bmoon Stage 1+2+3A lex, parse, lower & codegen on pkg/engine/js
         env:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
           BMOON_CORPUS_STRICT: "1"
