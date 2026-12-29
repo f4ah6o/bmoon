@@ -1660,7 +1660,7 @@ pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
 }
 
 ///|
-let vfs_files : Map[String, String] = {}
+let vfs_files : Map[String, String] = Map([])
 
 ///|
 fn fs_normalize_path(path : String) -> String {

@@ -167,6 +167,15 @@ fn main {
         ),
       )
       js_write_file("generated/regress_app/module.mbt", emitted.code)
+      let vfs_sample = "a\u{2028}b\u{2029}c\\u{2028}\\u{2029}\\{x}\n\"\\"
+      js_write_file(
+        "generated/regress_app/vfs_init.mbt",
+        @moonbit.emit_vfs_init([("pkg/regress/seps.blood", vfs_sample)]),
+      )
+      js_write_file(
+        "generated/regress_app/vfs_regression_test.mbt",
+        "///|\ntest \"vfs_init preserves U+2028/U+2029 and literal backslash escapes\" {\n  let expected = \"a\\u{2028}b\\u{2029}c\\\\u{2028}\\\\u{2029}\\\\{x}\\n\\\"\\\\\"\n  assert_eq(@runtime.fs_read_text(\"pkg/regress/seps.blood\"), expected)\n  let missing = try {\n    ignore(@runtime.fs_read_text(\"pkg/regress/missing.blood\"))\n    false\n  } catch {\n    @runtime.NotFound => true\n    _ => false\n  }\n  assert_true(missing)\n}\n",
+      )
     }
   }
   println("REGRESS_EMIT_OK")

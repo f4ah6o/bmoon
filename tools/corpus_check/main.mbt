@@ -757,44 +757,6 @@ fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
 }
 
 ///|
-fn hex_digit(n : Int) -> Char {
-  if n < 10 {
-    Int::unsafe_to_char(48 + n)
-  } else {
-    Int::unsafe_to_char(87 + n)
-  }
-}
-
-///|
-fn write_mbt_string_lit(sb : StringBuilder, s : String) -> Unit {
-  sb.write_char('"')
-  for ch in s {
-    if ch == '\\' {
-      sb.write_string("\\\\")
-    } else if ch == '"' {
-      sb.write_string("\\\"")
-    } else if ch == '\n' {
-      sb.write_string("\\n")
-    } else if ch == '\r' {
-      sb.write_string("\\r")
-    } else if ch == '\t' {
-      sb.write_string("\\t")
-    } else {
-      let cp = ch.to_int()
-      if cp < 0x20 {
-        sb.write_string("\\u{")
-        sb.write_char(hex_digit((cp >> 4) & 0xf))
-        sb.write_char(hex_digit(cp & 0xf))
-        sb.write_char('}')
-      } else {
-        sb.write_char(ch)
-      }
-    }
-  }
-  sb.write_char('"')
-}
-
-///|
 fn rel_vfs_path(
   path : String,
   vfs_root : String,
@@ -825,21 +787,6 @@ fn rel_vfs_path(
     Some(rest) => rest.to_owned()
     None => path
   }
-}
-
-///|
-fn emit_vfs_init_mbt(vfs_entries : Array[(String, String)]) -> String {
-  let sb = StringBuilder()
-  sb.write_string("///|\nfn init {\n")
-  for entry in vfs_entries {
-    sb.write_string("  @runtime.fs_register_text(")
-    write_mbt_string_lit(sb, entry.0)
-    sb.write_string(", ")
-    write_mbt_string_lit(sb, entry.1)
-    sb.write_string(")\n")
-  }
-  sb.write_string("}\n")
-  sb.to_string()
 }
 
 ///|
@@ -1097,7 +1044,7 @@ fn main {
           vfs_entries.length() > 0 {
           js_write_file(
             pkg_dir + "/vfs_init.mbt",
-            emit_vfs_init_mbt(vfs_entries),
+            @moonbit.emit_vfs_init(vfs_entries),
           )
         }
         written_modules = written_modules + 1

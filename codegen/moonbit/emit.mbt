@@ -1977,3 +1977,76 @@ pub fn emit_moon_pkg_with_deps_and_runtime(
   }
   buf.to_string()
 }
+
+///|
+fn vfs_hex_digit(n : Int) -> Char {
+  if n < 10 {
+    Int::unsafe_to_char(48 + n)
+  } else {
+    Int::unsafe_to_char(87 + n)
+  }
+}
+
+///|
+fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int) -> Unit {
+  sb.write_string("\\u{")
+  if cp <= 0xff {
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  } else if cp <= 0xffff {
+    sb.write_char(vfs_hex_digit((cp >> 12) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 8) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  } else {
+    sb.write_char(vfs_hex_digit((cp >> 20) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 16) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 12) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 8) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  }
+  sb.write_char('}')
+}
+
+///|
+fn write_mbt_string_lit(sb : StringBuilder, s : String) -> Unit {
+  sb.write_char('"')
+  for ch in s {
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else {
+      let cp = ch.to_int()
+      if cp < 0x20 || cp == 0x7f || cp == 0x2028 || cp == 0x2029 {
+        write_vfs_unicode_escape(sb, cp)
+      } else {
+        sb.write_char(ch)
+      }
+    }
+  }
+  sb.write_char('"')
+}
+
+///|
+/// Emit a `vfs_init.mbt` file registering read-only virtual FS entries in `fn init`.
+pub fn emit_vfs_init(entries : Array[(String, String)]) -> String {
+  let sb = StringBuilder()
+  sb.write_string("///|\nfn init {\n")
+  for entry in entries {
+    sb.write_string("  @runtime.fs_register_text(")
+    write_mbt_string_lit(sb, entry.0)
+    sb.write_string(", ")
+    write_mbt_string_lit(sb, entry.1)
+    sb.write_string(")\n")
+  }
+  sb.write_string("}\n")
+  sb.to_string()
+}
