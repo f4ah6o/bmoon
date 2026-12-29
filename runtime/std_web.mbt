@@ -59,6 +59,11 @@ pub(all) struct WebTools {
 }
 
 ///|
+pub(all) struct WebBindings {
+  mut realm : UInt
+}
+
+///|
 pub(all) struct WebHost[P] {
   mut id : Int
   mut html_api : WebHtmlApi[P]
@@ -69,7 +74,10 @@ pub(all) struct WebHost[P] {
   mut observation : UInt
   mut observe : Bool
   mut view : WebView
-  mut bindings : Array[UInt]
+  mut bindings : WebBindings
+  mut slots : Array[UInt]
+  mut dom : Array[UInt]
+  mut io : Array[UInt]
 }
 
 ///|
@@ -86,7 +94,10 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     observation: 0U,
     observe: false,
     view: { debug_evals: false },
-    bindings: [],
+    bindings: { realm: 0U },
+    slots: [],
+    dom: [],
+    io: [],
   }
 }
 

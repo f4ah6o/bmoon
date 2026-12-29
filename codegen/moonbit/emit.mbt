@@ -257,7 +257,7 @@ fn emit_type_with_imports(
       }
       if name == "web.Host" && args.length() == 0 {
         if pkg_imports.contains("js.parse") {
-          return "@runtime.WebHost[@js_parse.Tree]"
+          return "@runtime.WebHost[@js_parse.Program]"
         }
         return "@runtime.WebHost[Unit]"
       }
@@ -586,18 +586,18 @@ fn build_emit_ctx(
       error_field_types[e.name + "." + fd.name] = fd.ty
     }
   }
-  for s in m.structs {
-    if error_types.contains(s.name) {
-      for fd in s.fields {
-        error_field_types[s.name + "." + fd.name] = fd.ty
-      }
-    }
-  }
   for f in m.functions {
     for err in f.errors {
       error_types[err] = true
       let q = rewrite_pkg_qualified(err, pkg_imports, Map([]))
       error_types[q] = true
+    }
+  }
+  for s in m.structs {
+    if error_types.contains(s.name) {
+      for fd in s.fields {
+        error_field_types[s.name + "." + fd.name] = fd.ty
+      }
     }
   }
   let struct_defs : Map[String, @ir.StructDef] = Map([])

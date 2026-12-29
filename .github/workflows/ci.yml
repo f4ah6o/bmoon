@@ -94,15 +94,13 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Sample: 3001 lexing errors ==="
-            grep -A 5 'Error: \[3001\]' /tmp/js_check.log | head -n 35
-            echo "=== Sample: Block? & 4015 not a struct ==="
+            echo "=== Debug: Unit.tree & Block? & Link ==="
+            grep -nE 'mut tree :|pub\(all\) struct Link' generated/js/module.mbt | head -n 10
+            echo "=== Sample: 4015 not a struct ==="
             grep -B 2 -E 'not a struct' /tmp/js_check.log | grep -E '[0-9]+ │' | sed 's/^[ 0-9]*│ //' | sort | uniq -c | sort -rn | head -n 25
-            echo "=== Sample: 3002 parse errors ==="
-            grep -A 6 'Error: \[3002\]' /tmp/js_check.log | head -n 35
-            echo "=== Sample: 4028/4021/4018/4091 ==="
-            grep -A 5 -E 'Error: \[(4028|4021|4018|4091)\]' /tmp/js_check.log | head -n 55
+            echo "=== Sample: 4018/4091/4021/4015 ==="
+            grep -A 5 -E 'Error: \[(4018|4091|4021|4015|4028)\]' /tmp/js_check.log | head -n 65
             echo "=== Sample: 4014 type mismatches ==="
-            grep -A 8 'Error: \[4014\]' /tmp/js_check.log | head -n 55
+            grep -A 8 'Error: \[4014\]' /tmp/js_check.log | head -n 65
             exit 1
           }

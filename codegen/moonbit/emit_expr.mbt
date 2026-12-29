@@ -225,6 +225,15 @@ fn sanitize_mbt_str_lit(s : String) -> String {
         buf.write_char(next)
       }
       i = i + 2
+    } else if chars[i] == '\n' {
+      buf.write_string("\\n")
+      i = i + 1
+    } else if chars[i] == '\r' {
+      buf.write_string("\\r")
+      i = i + 1
+    } else if chars[i] == '\t' {
+      buf.write_string("\\t")
+      i = i + 1
     } else if chars[i].to_int() == 0x2028 {
       buf.write_string("\\u{2028}")
       i = i + 1
@@ -565,7 +574,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
                 @ir.U64
               }
             "find" | "find_from" => @ir.Option(@ir.U64)
-            "to_i64" => @ir.I64
+            "to_i64" | "to_i64_wrapping" => @ir.I64
             "to_u32" => @ir.U32
             "to_i32" | "to_i16" | "to_i8" => @ir.I32
             "to_u16" => @ir.U16
@@ -1543,6 +1552,15 @@ fn bind_pat_var_types(
 ) -> Unit {
   match pat {
     PatVariant(_, vname, args, fields, _) => {
+      if vname == "Err" && args.length() == 1 {
+        match args[0] {
+          PatIdent(ename, _) => {
+            out[ename] = @ir.Named("__bmoon_catch_err__", [])
+            return
+          }
+          _ => ()
+        }
+      }
       for a in args {
         bind_pat_var_types(a, ctx, out)
       }
@@ -3417,6 +3435,12 @@ fn emit_expr(
               emit_expr(buf, recv, indent, ctx)
               return
             }
+            if is_plain_struct_type(rt, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+              return
+            }
             match rt {
               @ir.Array(elem) => {
                 emit_operand_expr(buf, recv, indent, ctx)
@@ -3525,6 +3549,12 @@ fn emit_expr(
             }
             if meth == "to_u64_wrapping" && args.length() == 0 {
               buf.write_string("@runtime.bigint_to_u64_wrapping(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "to_i64_wrapping" && args.length() == 0 {
+              buf.write_string("@runtime.bigint_to_i64_wrapping(")
               emit_expr(buf, recv, indent, ctx)
               buf.write_char(')')
               return
@@ -3894,6 +3924,15 @@ fn emit_expr(
             return
           }
         _ => ()
+      }
+      if name == "items" {
+        match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+          @ir.Array(_) => {
+            emit_operand_expr(buf, recv, indent, ctx)
+            return
+          }
+          _ => ()
+        }
       }
       // Suberror field access: e.g. Throw.v or catch-bound Error.v
       match infer_expr_type(recv, ctx) {

@@ -950,6 +950,7 @@ pub(all) struct ParsedUrl {
   mut host : String
   mut path : String
   mut raw : String
+  mut text : String
 }
 
 ///|
@@ -957,7 +958,7 @@ pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
   if s.length() == 0 {
     raise Malformed(at=0UL)
   }
-  { scheme: "", host: "", path: s, raw: s }
+  { scheme: "", host: "", path: s, raw: s, text: s }
 }
 
 ///|
