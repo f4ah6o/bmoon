@@ -131,7 +131,7 @@ fn main {
   }
   for m in lowered.modules {
     if m.name == "regress.dep" {
-      let code = @moonbit.emit_module_with_ext(
+      let emitted = @moonbit.emit_module_with_ext_info(
         m,
         Map([]),
         all_renamed_consts,
@@ -139,14 +139,19 @@ fn main {
       )
       js_write_file(
         "generated/regress_dep/moon.pkg",
-        @moonbit.emit_moon_pkg_with_deps(m, "f4ah6o/bmoon/runtime", []),
+        @moonbit.emit_moon_pkg_with_deps_and_runtime(
+          m,
+          "f4ah6o/bmoon/runtime",
+          [],
+          emitted.uses_runtime,
+        ),
       )
-      js_write_file("generated/regress_dep/module.mbt", code)
+      js_write_file("generated/regress_dep/module.mbt", emitted.code)
     } else if m.name == "regress.app" {
       let pkg_imports : Map[String, String] = Map([
         ("regress.dep", "@regress_dep"),
       ])
-      let code = @moonbit.emit_module_with_ext(
+      let emitted = @moonbit.emit_module_with_ext_info(
         m,
         pkg_imports,
         all_renamed_consts,
@@ -154,11 +159,14 @@ fn main {
       )
       js_write_file(
         "generated/regress_app/moon.pkg",
-        @moonbit.emit_moon_pkg_with_deps(m, "f4ah6o/bmoon/runtime", [
-          "f4ah6o/bmoon/generated/regress_dep",
-        ]),
+        @moonbit.emit_moon_pkg_with_deps_and_runtime(
+          m,
+          "f4ah6o/bmoon/runtime",
+          ["f4ah6o/bmoon/generated/regress_dep"],
+          emitted.uses_runtime,
+        ),
       )
-      js_write_file("generated/regress_app/module.mbt", code)
+      js_write_file("generated/regress_app/module.mbt", emitted.code)
     }
   }
   println("REGRESS_EMIT_OK")

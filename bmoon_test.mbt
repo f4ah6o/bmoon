@@ -103,6 +103,7 @@ test "option propagate runs active defers inner to outer on None" {
     ),
   )
   assert_false(out.contains("None => return None"))
+  assert_false(out.contains("{ {"))
 }
 
 ///|

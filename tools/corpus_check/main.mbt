@@ -977,9 +977,10 @@ fn main {
         }
       }
     }
-    let mbt_code = @moonbit.emit_module_with_ext(
+    let emitted = @moonbit.emit_module_with_ext_info(
       emit_mod, pkg_imports, all_renamed_consts, lowered.modules,
     )
+    let mbt_code = emitted.code
     let mut lines = 1
     for ch in mbt_code {
       if ch == '\n' {
@@ -995,8 +996,11 @@ fn main {
         let pkg_dir = out_dir + "/" + module_dir_name(m.name)
         js_write_file(
           pkg_dir + "/moon.pkg",
-          @moonbit.emit_moon_pkg_with_deps(
-            emit_mod, "f4ah6o/bmoon/runtime", dep_pkgs,
+          @moonbit.emit_moon_pkg_with_deps_and_runtime(
+            emit_mod,
+            "f4ah6o/bmoon/runtime",
+            dep_pkgs,
+            emitted.uses_runtime,
           ),
         )
         js_write_file(pkg_dir + "/module.mbt", mbt_code)

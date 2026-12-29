@@ -442,6 +442,40 @@ fn expr_can_raise(e : @ir.Expr, ctx : EmitCtx) -> Bool {
 }
 
 ///|
+fn is_option_expr(e : @ir.Expr, ctx : EmitCtx) -> Bool {
+  match infer_expr_type(e, ctx) {
+    @ir.Option(_) => return true
+    _ => ()
+  }
+  match e {
+    @ir.EnumCtor(_, "None") | @ir.Var("None") => true
+    @ir.Call(@ir.Var("Some"), _, _)
+    | @ir.Call(@ir.EnumCtor(_, "Some"), _, _) => true
+    @ir.BlockExpr(blk) =>
+      if blk.stmts.length() > 0 {
+        match blk.stmts[blk.stmts.length() - 1] {
+          @ir.ExprStmt(last) => is_option_expr(last, ctx)
+          _ => false
+        }
+      } else {
+        false
+      }
+    @ir.If(_, tb, Some(eb)) => {
+      let t_opt = if tb.stmts.length() > 0 {
+        match tb.stmts[tb.stmts.length() - 1] {
+          @ir.ExprStmt(last) => is_option_expr(last, ctx)
+          _ => false
+        }
+      } else {
+        false
+      }
+      t_opt || is_option_expr(eb, ctx)
+    }
+    _ => false
+  }
+}
+
+///|
 fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
   match e {
     IntLit(s) =>
@@ -850,7 +884,12 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         @ir.Named("Result", [inner_ty, @ir.Named("Error", [])])
       } else if arms.length() == 1 && blk.stmts.length() == 1 {
         let arm_uses_err = match arms[0].pat {
-          Some(@ir.PatIdent(ename, _)) => expr_uses_var(arms[0].body, ename)
+          Some(@ir.PatIdent(ename, _)) =>
+            if starts_with_upper(ename) {
+              ename != "NotFound"
+            } else {
+              expr_uses_var(arms[0].body, ename)
+            }
           Some(@ir.PatVariant(_, vname, _, _, _)) => vname != "NotFound"
           _ => false
         }
@@ -859,11 +898,11 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             (ExprStmt(last), @ir.Option(elem_ty)) =>
               if !expr_can_raise(last, ctx) {
                 elem_ty
+              } else if is_option_expr(arms[0].body, ctx) ||
+                infer_expr_type(arms[0].body, ctx) == @ir.Never {
+                inner_ty
               } else {
-                match infer_expr_type(arms[0].body, ctx) {
-                  @ir.Option(_) | @ir.Infer | @ir.Never => inner_ty
-                  _ => elem_ty
-                }
+                elem_ty
               }
             _ => inner_ty
           }
@@ -2851,7 +2890,16 @@ fn emit_pattern(
   match pat {
     PatWildcard => buf.write_char('_')
     PatRest => buf.write_string("..")
-    PatIdent(name, _) => buf.write_string(escape_ident(name))
+    PatIdent(name, _) =>
+      if name == "NotFound" && !ctx.struct_defs.contains("NotFound") {
+        ctx.uses_runtime.val = true
+        buf.write_string("@runtime.NotFound")
+      } else if starts_with_upper(name) && ctx.error_types.contains(name) {
+        let en = escape_type_name(name)
+        buf.write_string(en + "::" + en)
+      } else {
+        buf.write_string(escape_ident(name))
+      }
     PatLiteral(e) => emit_expr(buf, e, 0, ctx)
     PatVariant(enum_name, variant_name, args, fields, has_rest) => {
       let is_unit_runtime_err = (enum_name == "std" ||
@@ -5432,7 +5480,12 @@ fn emit_expr(
       // Option unwrap: `try { opt_expr } catch { _ | NotFound => default }` -> `match opt_expr { Some(_v) => _v; None => default }`
       if body.stmts.length() == 1 && arms.length() == 1 {
         let arm_uses_err = match arms[0].pat {
-          Some(@ir.PatIdent(ename, _)) => expr_uses_var(arms[0].body, ename)
+          Some(@ir.PatIdent(ename, _)) =>
+            if starts_with_upper(ename) {
+              ename != "NotFound"
+            } else {
+              expr_uses_var(arms[0].body, ename)
+            }
           Some(@ir.PatVariant(_, vname, _, _, _)) => vname != "NotFound"
           _ => false
         }
@@ -5462,10 +5515,8 @@ fn emit_expr(
                     buf.write_char('}')
                     return
                   } else {
-                    let arm_is_opt = match infer_expr_type(arms[0].body, ctx) {
-                      @ir.Option(_) | @ir.Infer | @ir.Never => true
-                      _ => false
-                    }
+                    let arm_is_opt = is_option_expr(arms[0].body, ctx) ||
+                      infer_expr_type(arms[0].body, ctx) == @ir.Never
                     if !arm_is_opt {
                       buf.write_string("match (try { ")
                       emit_expr(buf, inner, indent, ctx)
@@ -5717,10 +5768,31 @@ fn emit_expr(
         buf.write_string(" -> ")
         buf.write_string(emit_type_with_imports(ret, ctx.pkg_imports))
       }
-      buf.write_string(" { ")
-      let closure_ctx : EmitCtx = { ..ctx, active_defers: [] }
-      emit_expr(buf, body, indent, closure_ctx)
-      buf.write_string(" }")
+      let c_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { c_vars[k] = v })
+      for p in params {
+        if p.ty != @ir.Infer {
+          c_vars[p.name] = p.ty
+        }
+      }
+      let closure_ctx : EmitCtx = {
+        ..ctx,
+        var_types: c_vars,
+        active_defers: [],
+      }
+      match body {
+        BlockExpr(blk) => {
+          buf.write_string(" {\n")
+          emit_block_stmts(buf, blk, indent + 1, closure_ctx)
+          emit_indent(buf, indent)
+          buf.write_char('}')
+        }
+        _ => {
+          buf.write_string(" { ")
+          emit_expr(buf, body, indent, closure_ctx)
+          buf.write_string(" }")
+        }
+      }
     }
     Range(s, e, inc) => {
       let et = match e {

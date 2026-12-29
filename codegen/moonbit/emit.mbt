@@ -22,6 +22,14 @@ priv struct EmitCtx {
   cur_fn_returns_option : Bool
   cur_fn_has_errors : Bool
   active_defers : Array[@ir.Expr]
+  uses_runtime : Ref[Bool]
+}
+
+///|
+/// Output of MoonBit code generation along with discovered package dependencies.
+pub(all) struct EmittedModule {
+  code : String
+  uses_runtime : Bool
 }
 
 ///|
@@ -1158,6 +1166,7 @@ fn build_emit_ctx(
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
     active_defers: [],
+    uses_runtime: Ref(false),
   }
   // Fixed-point: promote any `mut` non-self param whose binding is directly
   // reassigned (or forwarded to a Ref param) to pass-by-Ref so mutations
@@ -1388,6 +1397,17 @@ pub fn emit_module_with_ext(
   pkg_renamed_consts : Map[String, String],
   ext_mods : Array[@ir.Module],
 ) -> String {
+  emit_module_with_ext_info(m, pkg_imports, pkg_renamed_consts, ext_mods).code
+}
+
+///|
+/// Emit Pure MoonBit source code and discovered dependency metadata (such as `@runtime` usage).
+pub fn emit_module_with_ext_info(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
+) -> EmittedModule {
   let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts, ext_mods)
   let mutated_fields : Map[String, Bool] = Map([])
   for f in m.functions {
@@ -1899,7 +1919,9 @@ pub fn emit_module_with_ext(
       buf.write_char('\n')
     }
   }
-  buf.to_string()
+  let code = buf.to_string()
+  let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
+  { code, uses_runtime }
 }
 
 ///|
@@ -1915,7 +1937,18 @@ pub fn emit_moon_pkg_with_deps(
   runtime_pkg : String,
   dep_pkgs : Array[String],
 ) -> String {
-  let mut needs_runtime = false
+  emit_moon_pkg_with_deps_and_runtime(m, runtime_pkg, dep_pkgs, false)
+}
+
+///|
+/// Emit a `moon.pkg` file with explicit sibling dependencies and codegen-discovered runtime requirement.
+pub fn emit_moon_pkg_with_deps_and_runtime(
+  m : @ir.Module,
+  runtime_pkg : String,
+  dep_pkgs : Array[String],
+  force_runtime : Bool,
+) -> String {
+  let mut needs_runtime = force_runtime
   for imp in m.imports {
     if imp == "std" ||
       imp == "base" ||
