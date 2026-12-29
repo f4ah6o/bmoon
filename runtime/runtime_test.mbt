@@ -230,3 +230,20 @@ test "fs_read_text reads registered virtual files and rejects unknown paths" {
   assert_true(empty_path_err)
   @runtime.fs_clear_registered()
 }
+
+///|
+test "perf_set_clock injects host clock provider and resets to deterministic counter" {
+  let tick : Ref[UInt64] = Ref(5_000_000_000UL)
+  @runtime.perf_set_clock(
+    Some(fn() {
+      tick.val = tick.val + 1_000_000UL
+      tick.val
+    }),
+  )
+  assert_eq(@runtime.perf_now_ns(), 5_001_000_000UL)
+  assert_eq(@runtime.perf_now_ns(), 5_002_000_000UL)
+  @runtime.perf_set_clock(None)
+  let a = @runtime.perf_now_ns()
+  let b = @runtime.perf_now_ns()
+  assert_eq(b - a, 100_000UL)
+}

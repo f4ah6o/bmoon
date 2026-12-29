@@ -1364,9 +1364,22 @@ pub fn[T : BloodNum] text_decode_char(s : String, i : T) -> Utf8Decoded {
 let perf_clock_ns : Ref[UInt64] = Ref(1_000_000_000UL)
 
 ///|
+let perf_clock_provider : Ref[(() -> UInt64)?] = Ref(None)
+
+///|
+pub fn perf_set_clock(provider : (() -> UInt64)?) -> Unit {
+  perf_clock_provider.val = provider
+}
+
+///|
 pub fn perf_now_ns() -> UInt64 {
-  perf_clock_ns.val = perf_clock_ns.val + 100_000UL
-  perf_clock_ns.val
+  match perf_clock_provider.val {
+    Some(clock) => clock()
+    None => {
+      perf_clock_ns.val = perf_clock_ns.val + 100_000UL
+      perf_clock_ns.val
+    }
+  }
 }
 
 ///|
