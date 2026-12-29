@@ -87,4 +87,5 @@ jobs:
           echo "=== PROBE js_regexp ==="
           OUT=$(moon check generated/js_regexp 2>&1 || true)
           echo "$OUT" | tail -n 5
-          echo "$OUT" | grep -A 6 "^Error:" | head -n 220 || true
+          echo "$OUT" | grep -A 8 "^Error:" | head -n 60 || true
+          sed -n '2330,2360p' generated/js_regexp/module.mbt || true
