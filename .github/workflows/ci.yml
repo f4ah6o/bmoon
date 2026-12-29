@@ -273,3 +273,188 @@ jobs:
             echo "CROSS_TARGET_FAIL target=${TARGET}"
             exit 1
           fi
+
+  stage4c-embed-cli:
+    name: stage4c embeddable API & standalone CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned context-dot-dev/blood-browser
+        run: |
+          set -euo pipefail
+          git init /tmp/blood-browser
+          git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
+          git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
+          git -C /tmp/blood-browser checkout FETCH_HEAD
+
+      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated
+        env:
+          BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
+          BMOON_VFS_ROOT: /tmp/blood-browser
+          BMOON_CORPUS_STRICT: "1"
+          BMOON_MAX_SKIPPED_TESTS: "0"
+          BMOON_MIN_EMITTED_TESTS: "391"
+          BMOON_OUT_DIR: packages/bmoon_js/generated
+          BMOON_PKG_PREFIX: f4ah6o/bmoon_js/generated
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
+        run: |
+          set -euo pipefail
+          moon run tools/corpus_check --target js
+
+      - name: Test embeddable engine API across native, js, and wasm-gc
+        working-directory: packages/bmoon_js
+        run: |
+          set -euo pipefail
+          run_moon() {
+            local log="/tmp/embed_step.log"
+            if ! "$@" > "${log}" 2>&1; then
+              echo "=== Filtered Error blocks for: $* ==="
+              awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' "${log}" | head -n 300
+              echo "=== Tail of log ==="
+              tail -n 60 "${log}"
+              exit 1
+            fi
+            grep -v 'Warning:' "${log}" | tail -n 60 || true
+          }
+          run_moon moon test -v engine --target native --release
+          run_moon moon test -v engine --target js --release
+          run_moon moon test -v engine --target wasm-gc --release
+
+      - name: Build and test external consumer package (examples/external_embed)
+        working-directory: examples/external_embed
+        run: |
+          set -euo pipefail
+          run_moon() {
+            local log="/tmp/ext_step.log"
+            if ! "$@" > "${log}" 2>&1; then
+              echo "=== Filtered Error blocks for: $* ==="
+              awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' "${log}" | head -n 300
+              echo "=== Tail of log ==="
+              tail -n 60 "${log}"
+              exit 1
+            fi
+            grep -v 'Warning:' "${log}" | tail -n 60 || true
+          }
+          run_moon moon test -v . --target native --release
+          run_moon moon test -v . --target wasm-gc --release
+
+      - name: Build native standalone bmoon-js CLI and verify zero external JS runtime dependency
+        working-directory: packages/bmoon_js
+        run: |
+          set -euo pipefail
+          if ! moon build cmd/bmoon_js --target native --release > /tmp/cli_build.log 2>&1; then
+            echo "=== Filtered Error blocks for CLI build ==="
+            awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/cli_build.log | head -n 300
+            tail -n 60 /tmp/cli_build.log
+            exit 1
+          fi
+          BIN=$(find _build/native/release/build -maxdepth 5 -type f \( -name 'bmoon_js.exe' -o -name 'bmoon_js' \) | head -n 1 || true)
+          if [ -z "${BIN}" ] || [ ! -x "${BIN}" ]; then
+            echo "ERROR: bmoon_js native binary not found under _build/native/release/build"
+            find _build/native/release/build -maxdepth 5 -ls || true
+            exit 1
+          fi
+          echo "Found CLI binary: ${BIN}"
+          ls -lh "${BIN}"
+          echo "=== Dynamic library dependencies (ldd) ==="
+          ldd "${BIN}"
+          if ldd "${BIN}" | grep -iE 'v8|node|quickjs|jsc|javascriptcore|spidermonkey|mozjs|deno|bun'; then
+            echo "ERROR: unexpected external JS runtime dependency"
+            exit 1
+          fi
+
+          echo "=== CLI E2E verification ==="
+          # 1. --version
+          VER=$("${BIN}" --version)
+          echo "version=${VER}"
+          echo "${VER}" | grep -q '^bmoon-js 0\.1\.0-stage4c$'
+
+          # 2. -e evaluation
+          OUT=$("${BIN}" -e "40 + 2")
+          test "${OUT}" = "42"
+
+          # 3. --json-result (primitive + bigint + circular)
+          J1=$("${BIN}" --json-result -e "9007199254740993n + 1n")
+          echo "json_bigint=${J1}"
+          test "${J1}" = '{"ok":true,"result":{"type":"bigint","value":"9007199254740994"}}'
+          J2=$("${BIN}" --json-result -e "const a = {k: 1}; a.self = a; a")
+          echo "json_circ=${J2}"
+          echo "${J2}" | grep -q '"type":"circular"'
+
+          # 4. File execution + stdout/stderr split + Promise microtask drain
+          cat << 'EOF' > /tmp/bmoon_cli_test.js
+          console.log("hello-out", 123);
+          console.error("hello-err");
+          Promise.resolve("async-done").then(v => console.log(v));
+          EOF
+          "${BIN}" /tmp/bmoon_cli_test.js > /tmp/cli_stdout.txt 2> /tmp/cli_stderr.txt
+          cat /tmp/cli_stdout.txt
+          cat /tmp/cli_stderr.txt
+          grep -qx "hello-out 123" /tmp/cli_stdout.txt
+          grep -qx "async-done" /tmp/cli_stdout.txt
+          grep -qx "hello-err" /tmp/cli_stderr.txt
+          ! grep -q "hello-err" /tmp/cli_stdout.txt
+          ! grep -q "hello-out" /tmp/cli_stderr.txt
+
+          # 5. Stdin execution
+          STDIN_OUT=$(printf 'console.log(6 * 7);\n' | "${BIN}" -)
+          test "${STDIN_OUT}" = "42"
+
+          # 6. SyntaxError exit code 2 + location
+          set +e
+          "${BIN}" -e "function ( {" > /tmp/syn_out.txt 2> /tmp/syn_err.txt
+          SYN_RC=$?
+          set -e
+          echo "syn_rc=${SYN_RC} syn_err=$(cat /tmp/syn_err.txt)"
+          test "${SYN_RC}" -eq 2
+          grep -q "SyntaxError" /tmp/syn_err.txt
+          test ! -s /tmp/syn_out.txt
+
+          # 7. RuntimeError exit code 1 + file:line:col
+          printf '\n\nnotDefinedVar + 1;\n' > /tmp/bmoon_rt_err.js
+          set +e
+          "${BIN}" /tmp/bmoon_rt_err.js > /tmp/rt_out.txt 2> /tmp/rt_err.txt
+          RT_RC=$?
+          set -e
+          echo "rt_rc=${RT_RC} rt_err=$(cat /tmp/rt_err.txt)"
+          test "${RT_RC}" -eq 1
+          grep -q "ReferenceError" /tmp/rt_err.txt
+          grep -q "/tmp/bmoon_rt_err.js:3:" /tmp/rt_err.txt
+
+          # 8. Deterministic --budget exit code 3
+          set +e
+          "${BIN}" --budget 20 -e "while (true) {}" > /tmp/bud_out.txt 2> /tmp/bud_err.txt
+          BUD_RC=$?
+          set -e
+          echo "bud_rc=${BUD_RC} bud_err=$(cat /tmp/bud_err.txt)"
+          test "${BUD_RC}" -eq 3
+          grep -q "TimeoutError" /tmp/bud_err.txt
+
+          # 9. Wall-clock --timeout-ms exit code 3
+          set +e
+          "${BIN}" --timeout-ms 150 -e "while (true) {}" > /tmp/to_out.txt 2> /tmp/to_err.txt
+          TO_RC=$?
+          set -e
+          echo "to_rc=${TO_RC} to_err=$(cat /tmp/to_err.txt)"
+          test "${TO_RC}" -eq 3
+          grep -q "TimeoutError" /tmp/to_err.txt
+
+          # 10. --heap-limit exit code 3
+          set +e
+          "${BIN}" --heap-limit 512000 -e "let a=[]; for(let i=0;i<100000;i++) a.push('x'.repeat(128));" > /tmp/oom_out.txt 2> /tmp/oom_err.txt
+          OOM_RC=$?
+          set -e
+          echo "oom_rc=${OOM_RC} oom_err=$(cat /tmp/oom_err.txt)"
+          test "${OOM_RC}" -eq 3
+          grep -q "HeapLimitError" /tmp/oom_err.txt
+          echo "CLI_E2E_ALL_PASS"

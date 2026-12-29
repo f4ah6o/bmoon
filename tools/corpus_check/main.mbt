@@ -1151,6 +1151,12 @@ fn main {
     "LOWER_SUMMARY modules=\{ls.modules_count} structs=\{ls.structs_count} enums=\{ls.enums_count} errors_decl=\{ls.errors_decl_count} services=\{ls.services_count} fns=\{ls.fns_count} tests=\{ls.tests_count} defers=\{ls.defers_desugared} interps=\{ls.interps_desugared} mut_lets=\{ls.mut_lets} imm_lets=\{ls.imm_lets} mut_ref_params=\{ls.mut_ref_params} shorthand_resolved=\{ls.shorthand_resolved}/\{ls.shorthand_total} lower_errors=\{lowered.errors.length()}",
   )
   let out_dir = js_env("BMOON_OUT_DIR")
+  let pkg_prefix_env = js_env("BMOON_PKG_PREFIX")
+  let pkg_prefix = if pkg_prefix_env.length() > 0 {
+    pkg_prefix_env
+  } else {
+    "f4ah6o/bmoon/" + out_dir
+  }
   let emit_filter = split_csv(js_env("BMOON_EMIT_MODULES"))
   let sibling_pkgs : Map[String, Bool] = Map([
     ("js.regexp.data", true),
@@ -1375,7 +1381,7 @@ fn main {
         pkg_imports[imp] = "@" + dir_name
         if out_dir.length() > 0 && !dep_seen.contains(dir_name) {
           dep_seen[dir_name] = true
-          dep_pkgs.push("f4ah6o/bmoon/" + out_dir + "/" + dir_name)
+          dep_pkgs.push(pkg_prefix + "/" + dir_name)
         }
       }
     }
