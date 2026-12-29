@@ -100,4 +100,4 @@ jobs:
             awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 600
             exit 1
           }
-          moon test generated/js --target native
+          timeout 120 moon test generated/js --target native

@@ -1165,8 +1165,12 @@ pub fn[T : BloodNum] text_decode_char(s : String, i : T) -> Utf8Decoded {
 }
 
 ///|
+let perf_clock_ns : Ref[UInt64] = Ref(1_000_000_000UL)
+
+///|
 pub fn perf_now_ns() -> UInt64 {
-  0UL
+  perf_clock_ns.val = perf_clock_ns.val + 100_000UL
+  perf_clock_ns.val
 }
 
 ///|
