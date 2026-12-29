@@ -1222,7 +1222,17 @@ pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_from_slice(
   let s = src_off.blood_to_i32()
   let n = count.blood_to_i32()
   for i = 0; i < n; i = i + 1 {
-    dst[d + i] = src[s + i]
+    let idx = d + i
+    if idx < dst.length() {
+      dst[idx] = src[s + i]
+    } else if idx == dst.length() {
+      dst.push(src[s + i])
+    } else {
+      while dst.length() < idx {
+        dst.push(src[s + i])
+      }
+      dst.push(src[s + i])
+    }
   }
 }
 
