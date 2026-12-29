@@ -1831,8 +1831,14 @@ fn blood_type_size_align(ty : @ir.TypeRef, ctx : EmitCtx) -> (Int, Int) {
     U64 | I64 | F64 => (8, 8)
     Str | Array(_) | Fn(_, _, _, _) => (16, 8)
     Ref(_) => (8, 8)
-    FixedArray(elem, n) => {
+    FixedArray(elem, n_str) => {
       let (es, ea) = blood_type_size_align(elem, ctx)
+      let mut n = 0
+      for ch in n_str {
+        if ch >= '0' && ch <= '9' {
+          n = n * 10 + (ch.to_int() - '0'.to_int())
+        }
+      }
       (es * n, ea)
     }
     Named(sname, _) => {
