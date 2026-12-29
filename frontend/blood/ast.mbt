@@ -137,6 +137,8 @@ pub(all) enum Expr {
   Index(Expr, Expr, Span)
   TryPostfix(Expr, Span)
   Cast(Expr, TypeExpr, Span)
+  IsPattern(Expr, Pattern, Span)
+  CatchExpr(Expr, Array[CatchClause], Span)
   Tuple(Array[Expr], Span)
   ArrayLit(Array[Expr], Span)
   ArrayRepeat(Expr, Expr, Span)

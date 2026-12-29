@@ -123,6 +123,14 @@ fn walk_expr(
       walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
       walk_type_refs(ty, seen, refs)
     }
+    IsPattern(inner, _, _) =>
+      walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
+    CatchExpr(inner, catches, _) => {
+      walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
+      for c in catches {
+        walk_expr(c.body, stmt_count, expr_count, fn_count, seen, refs)
+      }
+    }
     Binary(_, l, r, _) | Index(l, r, _) | ArrayRepeat(l, r, _) => {
       walk_expr(l, stmt_count, expr_count, fn_count, seen, refs)
       walk_expr(r, stmt_count, expr_count, fn_count, seen, refs)

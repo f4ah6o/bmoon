@@ -620,9 +620,26 @@ fn binary_prec(kind : TokenKind) -> (Int, String)? {
 }
 
 ///|
-fn can_continue_across_newline(kind : TokenKind) -> Bool {
-  match kind {
-    QuestionQuestion | PipePipe | AmpAmp | Dot | Question => true
+fn Parser::can_continue_across_newline(self : Parser) -> Bool {
+  let mut idx = self.pos
+  while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
+    idx = idx + 1
+  }
+  if idx >= self.tokens.length() {
+    return false
+  }
+  match self.tokens[idx].kind {
+    QuestionQuestion | PipePipe | AmpAmp | Question => true
+    Dot =>
+      // Only continue method chains like `\n .foo()`, never shorthand `.Variant`
+      if idx + 1 < self.tokens.length() {
+        match self.tokens[idx + 1].kind {
+          Ident(name) => !starts_with_upper(name)
+          _ => false
+        }
+      } else {
+        false
+      }
     _ => false
   }
 }
@@ -642,12 +659,25 @@ fn Parser::parse_binary_expr(
       left = Cast(left, ty, as_tok.span)
       continue
     }
+    // Allow `expr is Pattern` at comparison precedence (4)
+    if self.peek().kind == Ident("is") && min_prec <= 4 {
+      let is_tok = self.advance()
+      let pat = self.parse_pattern()
+      left = IsPattern(left, pat, is_tok.span)
+      continue
+    }
+    // Allow postfix `expr catch { ... }` at coalesce precedence (1)
+    if self.peek().kind == Ident("catch") && min_prec <= 1 {
+      let c_tok = self.peek()
+      let catches = self.parse_catch_clauses()
+      left = CatchExpr(left, catches, c_tok.span)
+      continue
+    }
     // Check if an operator continues across a newline (e.g. `\n && b`, `\n ?? b`)
     let mut skipped_nl = false
     let saved_pos = self.pos
     if self.peek().kind == Newline {
-      let after = self.peek_after_newlines()
-      if can_continue_across_newline(after.kind) {
+      if self.can_continue_across_newline() {
         self.skip_newlines()
         skipped_nl = true
       }
@@ -1114,14 +1144,19 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
         return ArrayRepeat(first, len, open_tok.span)
       }
       let elems : Array[Expr] = [first]
-      while self.peek().kind == Comma {
-        let _ = self.advance()
+      while true {
+        if self.peek().kind == Comma {
+          let _ = self.advance()
+        }
         self.skip_newlines()
-        if self.peek().kind == RBracket {
+        if self.peek().kind == RBracket || self.peek().kind == Eof {
           break
         }
+        let before = self.pos
         elems.push(self.parse_expr(true))
-        self.skip_newlines()
+        if self.pos == before {
+          break
+        }
       }
       if self.peek().kind == RBracket {
         let _ = self.advance()
@@ -1372,9 +1407,7 @@ fn Parser::parse_match_expr(self : Parser, start_span : Span) -> Expr {
 }
 
 ///|
-fn Parser::parse_try_expr(self : Parser, start_span : Span) -> Expr {
-  let _ = self.advance() // consume `try`
-  let body = self.parse_block()
+fn Parser::parse_catch_clauses(self : Parser) -> Array[CatchClause] {
   let catches : Array[CatchClause] = []
   while true {
     let saved = self.pos
@@ -1386,7 +1419,6 @@ fn Parser::parse_try_expr(self : Parser, start_span : Span) -> Expr {
     let c_span = self.advance().span
     self.skip_newlines()
     if self.peek().kind == LBrace {
-      // Check whether `catch { pat => body, ... }` or `catch { stmts }`
       let c_body = self.parse_catch_brace_or_arms(c_span, catches)
       match c_body {
         Some(expr) => catches.push({ pat: None, body: expr, span: c_span })
@@ -1398,6 +1430,14 @@ fn Parser::parse_try_expr(self : Parser, start_span : Span) -> Expr {
       catches.push({ pat: Some(pat), body: c_body, span: c_span })
     }
   }
+  catches
+}
+
+///|
+fn Parser::parse_try_expr(self : Parser, start_span : Span) -> Expr {
+  let _ = self.advance() // consume `try`
+  let body = self.parse_block()
+  let catches = self.parse_catch_clauses()
   TryCatch(body, catches, start_span)
 }
 
