@@ -36,6 +36,21 @@ pub fn collect_renamed_consts(m : @ir.Module) -> Map[String, String] {
 }
 
 ///|
+fn rewrite_type_dot_to_colon(s : String) -> String {
+  if !starts_with_upper(s) {
+    return s
+  }
+  match s.find(".") {
+    Some(dot) => {
+      let head = str_slice(s, 0, dot)
+      let tail = str_slice(s, dot + 1, s.length())
+      escape_type_name(head) + "::" + escape_ident(tail)
+    }
+    None => s
+  }
+}
+
+///|
 fn rewrite_pkg_qualified(
   name : String,
   pkg_imports : Map[String, String],
@@ -51,10 +66,11 @@ fn rewrite_pkg_qualified(
     }
   })
   if best_mod.length() > 0 {
-    let rest = match pkg_renamed_consts.get(name) {
+    let raw_rest = match pkg_renamed_consts.get(name) {
       Some(renamed) => renamed
       None => str_slice(name, best_mod.length() + 1, name.length())
     }
+    let rest = rewrite_type_dot_to_colon(raw_rest)
     if best_alias.length() == 0 {
       rest
     } else {
@@ -411,6 +427,8 @@ fn build_emit_ctx(
   for f in m.functions {
     for err in f.errors {
       error_types[err] = true
+      let q = rewrite_pkg_qualified(err, pkg_imports, Map([]))
+      error_types[q] = true
     }
   }
   let struct_defs : Map[String, @ir.StructDef] = Map([])

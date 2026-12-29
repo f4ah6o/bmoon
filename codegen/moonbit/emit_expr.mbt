@@ -1822,6 +1822,57 @@ fn emit_pattern(
 }
 
 ///|
+fn blood_type_size_align(ty : @ir.TypeRef, ctx : EmitCtx) -> (Int, Int) {
+  match ty {
+    Unit | Never => (0, 1)
+    Bool | U8 | I8 => (1, 1)
+    U16 | I16 => (2, 2)
+    U32 | I32 | F32 | Char => (4, 4)
+    U64 | I64 | F64 => (8, 8)
+    Str | Array(_) | Fn(_, _, _, _) => (16, 8)
+    Ref(_) => (8, 8)
+    FixedArray(elem, n) => {
+      let (es, ea) = blood_type_size_align(elem, ctx)
+      (es * n, ea)
+    }
+    Named(sname, _) => {
+      let local_name = rewrite_pkg_qualified(sname, ctx.pkg_imports, Map([]))
+      if ctx.enum_defs.contains(local_name) {
+        return (1, 1)
+      }
+      match ctx.struct_defs.get(local_name) {
+        Some(sd) => {
+          let mut off = 0
+          let mut max_a = 1
+          for fd in sd.fields {
+            let (fs, fa) = blood_type_size_align(fd.ty, ctx)
+            if fa > max_a {
+              max_a = fa
+            }
+            if fa > 1 {
+              let rem = off % fa
+              if rem != 0 {
+                off = off + (fa - rem)
+              }
+            }
+            off = off + fs
+          }
+          if max_a > 1 {
+            let rem = off % max_a
+            if rem != 0 {
+              off = off + (max_a - rem)
+            }
+          }
+          (off, max_a)
+        }
+        None => (8, 8)
+      }
+    }
+    _ => (8, 8)
+  }
+}
+
+///|
 fn emit_call_arg(
   buf : StringBuilder,
   a : @ir.CallArg,
@@ -1838,6 +1889,13 @@ fn emit_call_arg(
     None => ()
   }
   if needs_byte_array {
+    match a.value {
+      @ir.ArrayLit(es) if es.length() == 0 => {
+        buf.write_string("([] : Array[Byte])")
+        return
+      }
+      _ => ()
+    }
     buf.write_string("@runtime.to_byte_array(")
     emit_expr(buf, a.value, indent, ctx)
     buf.write_char(')')
@@ -2076,6 +2134,16 @@ fn emit_expr(
           buf.write_char('(')
           emit_operand_expr(buf, lhs, indent, ctx)
           buf.write_string(").to_uint64()")
+        } else if (op == "==" || op == "!=") &&
+          rt == @ir.Array(@ir.U8) &&
+          (lt == @ir.Str ||
+            (match lhs {
+              @ir.BytesLit(_) => true
+              _ => false
+            })) {
+          buf.write_string("@runtime.to_byte_array(")
+          emit_expr(buf, lhs, indent, ctx)
+          buf.write_char(')')
         } else if lt == @ir.Infer && rt != @ir.Infer {
           emit_expr_with_hint(buf, lhs, rt, indent, ctx, true)
         } else {
@@ -2088,6 +2156,16 @@ fn emit_expr(
           buf.write_char('(')
           emit_operand_expr(buf, rhs, indent, ctx)
           buf.write_string(").to_uint64()")
+        } else if (op == "==" || op == "!=") &&
+          lt == @ir.Array(@ir.U8) &&
+          (rt == @ir.Str ||
+            (match rhs {
+              @ir.BytesLit(_) => true
+              _ => false
+            })) {
+          buf.write_string("@runtime.to_byte_array(")
+          emit_expr(buf, rhs, indent, ctx)
+          buf.write_char(')')
         } else if rt == @ir.Infer && lt != @ir.Infer {
           emit_expr_with_hint(buf, rhs, lt, indent, ctx, true)
         } else {
@@ -2096,11 +2174,34 @@ fn emit_expr(
       }
       buf.write_char(')')
     }
-    Call(callee, _, args) => {
+    Call(callee, type_args, args) => {
       // Check std.* and Vec.* qualified calls
       match ir_expr_chain_parts(callee) {
         Some(parts) => {
           let dotted = join_dot(parts)
+          if dotted == "std.mem.size_of" && args.length() == 0 {
+            let sz = if type_args.length() == 1 {
+              blood_type_size_align(type_args[0], ctx).0
+            } else {
+              8
+            }
+            buf.write_string(sz.to_string() + "UL")
+            return
+          }
+          if dotted == "std.slice.to_vec" && args.length() == 1 {
+            match infer_expr_type(args[0].value, ctx) {
+              @ir.Array(_) => {
+                emit_operand_expr(buf, args[0].value, indent, ctx)
+                buf.write_string(".copy()")
+              }
+              _ => {
+                buf.write_string("@runtime.to_byte_array(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_char(')')
+              }
+            }
+            return
+          }
           if (dotted == "std.text.push_u64" || dotted == "std.text.push_i64") &&
             args.length() == 2 {
             emit_expr(buf, args[0].value, indent, ctx)
@@ -2910,8 +3011,14 @@ fn emit_expr(
       buf.write_string(" }; _out }")
     }
     StructLit(name, fields, spread) => {
-      if ctx.error_types.contains(name) {
-        buf.write_string(escape_type_name(name))
+      let local_struct_name = rewrite_pkg_qualified(
+        name,
+        ctx.pkg_imports,
+        Map([]),
+      )
+      if ctx.error_types.contains(name) ||
+        ctx.error_types.contains(local_struct_name) {
+        buf.write_string(escape_type_name(local_struct_name))
         if fields.length() > 0 {
           buf.write_char('(')
           for i = 0; i < fields.length(); i = i + 1 {
