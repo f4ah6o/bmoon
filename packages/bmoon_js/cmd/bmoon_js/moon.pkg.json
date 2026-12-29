@@ -1,0 +1,12 @@
+{
+  "is-main": true,
+  "import": [
+    "f4ah6o/bmoon_js/engine"
+  ],
+  "native-stub": [
+    "host_stubs.c"
+  ],
+  "supported-targets": [
+    "native"
+  ]
+}
