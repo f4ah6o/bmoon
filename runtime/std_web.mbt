@@ -64,9 +64,19 @@ pub(all) struct WebBindings {
 }
 
 ///|
+pub impl BloodClone for WebBindings with blood_clone(self) {
+  { realm: self.realm }
+}
+
+///|
 pub(all) struct WebIo {
   mut waker : Int?
   mut seed : Array[Byte]
+}
+
+///|
+pub impl BloodClone for WebIo with blood_clone(self) {
+  { waker: self.waker, seed: self.seed.copy() }
 }
 
 ///|
@@ -84,6 +94,7 @@ pub(all) struct WebHost[P] {
   mut slots : Array[UInt]
   mut dom : Array[UInt]
   mut io : WebIo
+  mut events : Array[UInt]
 }
 
 ///|
@@ -104,6 +115,7 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     slots: [],
     dom: [],
     io: { waker: None, seed: [] },
+    events: [],
   }
 }
 
@@ -202,8 +214,8 @@ pub fn[R, A] web_crosses(_rt : R, _realm : A) -> Bool {
 }
 
 ///|
-pub fn[R, I, K, D] web_lazy_global(_rt : R, _ix : I, _k : K, _d : D) -> Unit {
-  ()
+pub fn[R, I, K, D] web_lazy_global(_rt : R, _ix : I, _k : K, d : D) -> D {
+  d
 }
 
 ///|

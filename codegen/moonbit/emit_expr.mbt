@@ -574,7 +574,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               } else {
                 @ir.U64
               }
-            "find" | "find_from" => @ir.Option(@ir.U64)
+            "find" | "find_from" | "rfind" => @ir.Option(@ir.U64)
+            "get" | "lookup" if args.length() == 1 =>
+              match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+                @ir.Named("Map", [_, v]) => @ir.Option(v)
+                @ir.Array(elem) => @ir.Option(elem)
+                @ir.Infer => @ir.Option(@ir.Infer)
+                _ => @ir.Infer
+              }
             "to_i64" | "to_i64_wrapping" => @ir.I64
             "to_u32" => @ir.U32
             "to_i32" | "to_i16" | "to_i8" => @ir.I32
@@ -627,9 +634,12 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       } else {
         @ir.Infer
       }
+    TryResult(inner) =>
+      @ir.Named("Result", [infer_expr_type(inner, ctx), @ir.Named("Error", [])])
     Propagate(inner) =>
       match infer_expr_type(inner, ctx) {
         @ir.Option(t) => t
+        @ir.Named("Result", [t, _]) => t
         other => other
       }
     BlockExpr(blk) | TryCatch(blk, _) =>
@@ -2094,6 +2104,21 @@ fn emit_stmt(
       buf.write_char('\n')
     }
     TryFinally(body, defers) => {
+      if !ctx.cur_fn_has_errors {
+        emit_indent(buf, indent)
+        buf.write_string("let _defer_res = {\n")
+        emit_block_stmts(buf, body, indent + 1, ctx)
+        emit_indent(buf, indent)
+        buf.write_string("}\n")
+        for d in defers {
+          emit_indent(buf, indent)
+          emit_expr(buf, d, indent, ctx)
+          buf.write_char('\n')
+        }
+        emit_indent(buf, indent)
+        buf.write_string("_defer_res\n")
+        return
+      }
       emit_indent(buf, indent)
       buf.write_string("let _defer_res = try {\n")
       emit_block_stmts(buf, body, indent + 1, ctx)
@@ -3339,6 +3364,26 @@ fn emit_expr(
             buf.write_string(".is_empty()")
             return
           }
+          if meth == "push_linear" && args.length() == 1 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".push(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "keys_view" && args.length() == 0 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".keys().collect()")
+            return
+          }
+          if meth == "rfind" && args.length() == 1 {
+            buf.write_string("@runtime.str_rfind(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if meth == "to_u64_wrapping" && args.length() == 0 {
             buf.write_string("@runtime.bigint_to_u64_wrapping(")
             emit_expr(buf, recv, indent, ctx)
@@ -4213,9 +4258,24 @@ fn emit_expr(
       } else {
         escape_type_name(rewrite_pkg_qualified(name, ctx.pkg_imports, Map([])))
       }
+      let is_ext_pkg_struct = spread is None &&
+        !ctx.struct_defs.contains(local_struct_name) &&
+        struct_qname.has_prefix("@") &&
+        !struct_qname.has_prefix("@runtime.")
+      if is_ext_pkg_struct && fields.length() == 0 {
+        buf.write_string(struct_qname)
+        buf.write_string("::_bmoon_default()")
+        return
+      }
       buf.write_string(struct_qname)
       buf.write_string("::{ ")
       let mut emitted_count = 0
+      if is_ext_pkg_struct {
+        buf.write_string("..")
+        buf.write_string(struct_qname)
+        buf.write_string("::_bmoon_default()")
+        emitted_count = 1
+      }
       match spread {
         Some(s) => {
           buf.write_string("..")
@@ -4506,22 +4566,23 @@ fn emit_expr(
       }
     }
     Propagate(inner) =>
-      if ctx.cur_fn_returns_option {
-        match infer_expr_type(inner, ctx) {
-          @ir.Option(_) => {
-            buf.write_string("(match ")
-            emit_expr(buf, inner, indent, ctx)
-            buf.write_string(" { Some(_v) => _v; None => return None })")
-          }
-          @ir.Infer if !ctx.cur_fn_has_errors => {
-            buf.write_string("(match ")
-            emit_expr(buf, inner, indent, ctx)
-            buf.write_string(" { Some(_v) => _v; None => return None })")
-          }
-          _ => emit_expr(buf, inner, indent, ctx)
+      match infer_expr_type(inner, ctx) {
+        @ir.Named("Result", _) => {
+          buf.write_string("(match ")
+          emit_expr(buf, inner, indent, ctx)
+          buf.write_string(" { Ok(_v) => _v; Err(_e) => raise _e })")
         }
-      } else {
-        emit_expr(buf, inner, indent, ctx)
+        @ir.Option(_) if ctx.cur_fn_returns_option => {
+          buf.write_string("(match ")
+          emit_expr(buf, inner, indent, ctx)
+          buf.write_string(" { Some(_v) => _v; None => return None })")
+        }
+        @ir.Infer if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
+          buf.write_string("(match ")
+          emit_expr(buf, inner, indent, ctx)
+          buf.write_string(" { Some(_v) => _v; None => return None })")
+        }
+        _ => emit_expr(buf, inner, indent, ctx)
       }
     Assert(inner) => {
       let cond_buf = StringBuilder()

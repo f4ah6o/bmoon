@@ -94,16 +94,12 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Context: lines 3205-3228, 4870-4892, 5165-5182 ==="
-            sed -n '3205,3225p' generated/js/module.mbt
-            echo "---"
-            sed -n '4870,4892p' generated/js/module.mbt
-            echo "---"
-            sed -n '5165,5182p' generated/js/module.mbt
-            echo "=== Context: Block? (first occurrence) ==="
-            grep -n 'b.skip = NONE' generated/js/module.mbt | head -n 3
-            echo "=== Sample: raise without error sig (4080/4122/4044) ==="
-            grep -A 5 -E 'Error: \[(4080|4122|4044)\]' /tmp/js_check.log | head -n 45
+            echo "=== Context: Block? (lines 44660-44685) ==="
+            sed -n '44660,44685p' generated/js/module.mbt
+            echo "=== Sample: Constr Type Mismatch ==="
+            grep -B 3 -A 3 'Constr Type Mismatch' /tmp/js_check.log | head -n 45
+            echo "=== Sample: 4014 Expr Type Mismatch ==="
+            grep -A 6 'Error: \[4014\]' /tmp/js_check.log | head -n 65
             echo "=== Sample: 4015/4018/4091/4028 ==="
             grep -A 5 -E 'Error: \[(4015|4018|4091|4028)\]' /tmp/js_check.log | head -n 55
             exit 1

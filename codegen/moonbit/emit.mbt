@@ -509,6 +509,180 @@ fn is_eq_derivable_type(
 }
 
 ///|
+fn is_general_eq_type(
+  ty : @ir.TypeRef,
+  unit_enums : Map[String, Bool],
+  eq_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str => true
+    Array(elem) | FixedArray(elem, _) | Option(elem) =>
+      is_general_eq_type(
+        elem,
+        unit_enums,
+        eq_structs,
+        type_aliases,
+        pkg_imports,
+      )
+    Tuple(elems) => {
+      for el in elems {
+        if !is_general_eq_type(
+          el,
+          unit_enums,
+          eq_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
+          return false
+        }
+      }
+      true
+    }
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if unit_enums.contains(q) || eq_structs.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_general_eq_type(
+            target,
+            unit_enums,
+            eq_structs,
+            type_aliases,
+            pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_general_eq_struct(
+  s : @ir.StructDef,
+  unit_enums : Map[String, Bool],
+  eq_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if s.type_params.length() > 0 {
+    return false
+  }
+  for f in s.fields {
+    if !is_general_eq_type(
+      f.ty,
+      unit_enums,
+      eq_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  for t in s.tuple_fields {
+    if !is_general_eq_type(
+      t,
+      unit_enums,
+      eq_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn is_show_derivable_enum(
+  e : @ir.EnumDef,
+  unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if e.type_params.length() > 0 {
+    return false
+  }
+  for v in e.variants {
+    for t in v.tuple_fields {
+      if !is_eq_derivable_type(
+        t,
+        unit_enums,
+        plain_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
+        return false
+      }
+    }
+    for f in v.record_fields {
+      if !is_eq_derivable_type(
+        f.ty,
+        unit_enums,
+        plain_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+fn synth_zero_default(
+  ty : @ir.TypeRef,
+  defaultable_structs : Map[String, Bool],
+  pkg_imports : Map[String, String],
+) -> String? {
+  match ty {
+    Unit => Some("()")
+    Bool => Some("false")
+    U8 => Some("b'\\x00'")
+    U16 => Some("(0 : UInt16)")
+    U32 => Some("0U")
+    U64 => Some("0UL")
+    I8 | I16 | I32 => Some("0")
+    I64 => Some("0L")
+    F32 => Some("Float::from_double(0.0)")
+    F64 => Some("0.0")
+    Str => Some("\"\"")
+    Array(_) => Some("[]")
+    Option(_) => Some("None")
+    Named("Map", _) => Some("Map::new()")
+    Named("Set", _) => Some("Set::new()")
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if defaultable_structs.contains(q) {
+        Some(escape_type_name(q) + "::_bmoon_default()")
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
 fn is_plain_struct_field_ref(
   ty : @ir.TypeRef,
   plain_structs : Map[String, Bool],
@@ -988,6 +1162,56 @@ pub fn emit_module_with_imports_and_consts(
       unit_enums[e.name] = true
     }
   }
+  let eq_structs : Map[String, Bool] = Map([])
+  ctx.plain_structs.each(fn(k, v) { eq_structs[k] = v })
+  let mut eq_changed = true
+  while eq_changed {
+    eq_changed = false
+    for s in m.structs {
+      if !eq_structs.contains(s.name) &&
+        !ctx.error_types.contains(s.name) &&
+        is_general_eq_struct(
+          s,
+          unit_enums,
+          eq_structs,
+          ctx.type_aliases,
+          pkg_imports,
+        ) {
+        eq_structs[s.name] = true
+        eq_changed = true
+      }
+    }
+  }
+  let defaultable_structs : Map[String, Bool] = Map([])
+  let mut def_changed = true
+  while def_changed {
+    def_changed = false
+    for s in m.structs {
+      if !defaultable_structs.contains(s.name) &&
+        !ctx.error_types.contains(s.name) &&
+        s.type_params.length() == 0 &&
+        s.fields.length() > 0 {
+        let mut ok = true
+        for fd in s.fields {
+          match fd.default_val {
+            Some(_) => ()
+            None =>
+              match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+                Some(_) => ()
+                None => {
+                  ok = false
+                  break
+                }
+              }
+          }
+        }
+        if ok {
+          defaultable_structs[s.name] = true
+          def_changed = true
+        }
+      }
+    }
+  }
   // Structs (or suberror if used in `fails` clauses)
   for s in m.structs {
     if ctx.error_types.contains(s.name) && s.type_params.length() == 0 {
@@ -1002,13 +1226,7 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
-    if is_plain_eq_struct(
-      s,
-      unit_enums,
-      ctx.plain_structs,
-      ctx.type_aliases,
-      pkg_imports,
-    ) {
+    if eq_structs.contains(s.name) {
       buf.write_string("#derive(Eq)\n")
     }
     buf.write_string("pub(all) ")
@@ -1064,11 +1282,46 @@ pub fn emit_module_with_imports_and_consts(
       }
       buf.write_string(" }\n}\n")
     }
+    if defaultable_structs.contains(s.name) {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn ")
+      buf.write_string(sname)
+      buf.write_string("::_bmoon_default() -> ")
+      buf.write_string(sname)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fd = s.fields[i]
+        buf.write_string(escape_ident(fd.name))
+        buf.write_string(": ")
+        match fd.default_val {
+          Some(dv) => emit_expr_with_hint(buf, dv, fd.ty, 1, ctx, false)
+          None =>
+            match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+              Some(zs) => buf.write_string(zs)
+              None => buf.write_string("abort(\"default\")")
+            }
+        }
+      }
+      buf.write_string(" }\n}\n")
+    }
   }
   // Enums
   for e in m.enums {
     buf.write_string("\n///|\n")
     if is_unit_only_enum(e) {
+      buf.write_string("#derive(Eq, Show)\n")
+    } else if is_show_derivable_enum(
+      e,
+      unit_enums,
+      ctx.plain_structs,
+      ctx.type_aliases,
+      pkg_imports,
+    ) {
       buf.write_string("#derive(Eq, Show)\n")
     }
     buf.write_string("pub(all) ")

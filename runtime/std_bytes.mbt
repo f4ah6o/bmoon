@@ -162,6 +162,11 @@ pub impl ToByteArray for String with to_byte_array(self) {
 }
 
 ///|
+pub impl ToByteArray for StringView with to_byte_array(self) {
+  bytes_of_str(self.to_owned())
+}
+
+///|
 pub impl ToByteArray for Bytes with to_byte_array(self) {
   bytes_to_array(self)
 }
@@ -235,6 +240,11 @@ pub impl BloodLen for BytesBuf with blood_len(self) {
 ///|
 pub impl BloodLen for String with blood_len(self) {
   bytes_of_str(self).length().to_uint64()
+}
+
+///|
+pub impl BloodLen for StringView with blood_len(self) {
+  bytes_of_str(self.to_owned()).length().to_uint64()
 }
 
 ///|
@@ -343,6 +353,31 @@ pub impl Sliceable for String with blood_slice(self, start, end) {
 
 ///|
 pub impl Sliceable for String with blood_slice_from(self, start) {
+  Sliceable::blood_slice(self, start, self.length())
+}
+
+///|
+pub impl Sliceable for StringView with blood_slice(self, start, end) {
+  let s = self.to_owned()
+  let lo = if start < 0 {
+    0
+  } else if start > s.length() {
+    s.length()
+  } else {
+    start
+  }
+  let hi = if end < lo {
+    lo
+  } else if end > s.length() {
+    s.length()
+  } else {
+    end
+  }
+  s.clamped_view(start=lo, end=hi)
+}
+
+///|
+pub impl Sliceable for StringView with blood_slice_from(self, start) {
   Sliceable::blood_slice(self, start, self.length())
 }
 
@@ -459,20 +494,50 @@ pub fn str_byte(s : String, i : Int) -> Byte {
 }
 
 ///|
-pub fn str_find(s : String, pat : String) -> UInt64? {
-  match s.find(pat) {
+pub trait BloodStr {
+  blood_to_string(Self) -> String
+}
+
+///|
+pub impl BloodStr for String with blood_to_string(self) {
+  self
+}
+
+///|
+pub impl BloodStr for StringView with blood_to_string(self) {
+  self.to_owned()
+}
+
+///|
+pub fn[S : BloodStr, P : BloodStr] str_rfind(s : S, pat : P) -> UInt64? {
+  let hs = s.blood_to_string()
+  let ps = pat.blood_to_string()
+  match hs.rev_find(ps) {
     Some(i) => Some(i.to_uint64())
     None => None
   }
 }
 
 ///|
-pub fn[T : BloodNum] str_find_from(s : String, pat : String, from : T) -> UInt64? {
+pub fn[S : BloodStr] str_find(s : S, pat : String) -> UInt64? {
+  match s.blood_to_string().find(pat) {
+    Some(i) => Some(i.to_uint64())
+    None => None
+  }
+}
+
+///|
+pub fn[S : BloodStr, T : BloodNum] str_find_from(
+  s : S,
+  pat : String,
+  from : T,
+) -> UInt64? {
+  let hs = s.blood_to_string()
   let start = from.blood_to_i32()
-  if start < 0 || start > s.length() {
+  if start < 0 || start > hs.length() {
     return None
   }
-  let sub = s.clamped_view(start~, end=s.length()).to_owned()
+  let sub = hs.clamped_view(start~, end=hs.length()).to_owned()
   match sub.find(pat) {
     Some(i) => Some((start + i).to_uint64())
     None => None
