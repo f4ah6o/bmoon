@@ -94,6 +94,14 @@ pub fn[T : BloodNum] time_is_leap_num(year : T) -> Bool {
 }
 
 ///|
+pub fn[Y : BloodNum, M : BloodNum] time_days_in_month_num(
+  year : Y,
+  month : M,
+) -> Int {
+  time_days_in_month(year.blood_to_i64(), month.blood_to_i32())
+}
+
+///|
 pub fn[T : BloodNum] time_month_short(m : T) -> String {
   match m.blood_to_i32() {
     1 => "Jan"

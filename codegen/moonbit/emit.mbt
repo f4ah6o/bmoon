@@ -145,11 +145,6 @@ fn emit_const_type(
 }
 
 ///|
-fn emit_type(ty : @ir.TypeRef) -> String {
-  emit_type_with_imports(ty, Map([]))
-}
-
-///|
 fn emit_type_with_imports(
   ty : @ir.TypeRef,
   pkg_imports : Map[String, String],

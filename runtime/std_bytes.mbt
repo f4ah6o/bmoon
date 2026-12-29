@@ -340,6 +340,14 @@ pub fn str_byte(s : String, i : Int) -> Byte {
 }
 
 ///|
+pub fn str_find(s : String, pat : String) -> UInt64? {
+  match s.find(pat) {
+    Some(i) => Some(i.to_uint64())
+    None => None
+  }
+}
+
+///|
 pub fn[T : ToByteArray] text_from_utf8_slice(
   b : T,
 ) -> String raise Malformed {
