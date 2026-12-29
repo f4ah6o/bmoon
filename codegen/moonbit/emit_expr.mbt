@@ -85,6 +85,8 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
     "std.utf16.surrogate_scalar" => Some("@runtime.utf16_surrogate_scalar")
     "std.utf16.utf16_to_wtf8" => Some("@runtime.utf16_to_wtf8")
+    "std.utf16.utf8_to_utf16" => Some("@runtime.utf16_utf8_to_utf16")
+    "std.slice.cmp" => Some("@runtime.slice_cmp")
     "std.f64.from_bits" => Some("@runtime.f64_from_bits")
     "std.f64.to_bits" => Some("@runtime.f64_to_bits")
     "std.f64.fma" => Some("@runtime.f64_fma")
@@ -307,6 +309,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "std.f32.from_bits" => return @ir.F32
             "std.bytes.Bytes.new" | "std.bytes.Bytes.with_capacity" =>
               return @ir.Named("std.bytes.Bytes", [])
+            "std.utf16.utf8_to_utf16" => return @ir.Array(@ir.U16)
+            "std.slice.cmp" => return @ir.Named("Ordering", [])
             "std.simd.u8x32.load_slice"
             | "std.simd.u8x32.from_array"
             | "std.simd.u8x32.splat"
@@ -806,6 +810,7 @@ fn expr_directly_mutates_var(
           let dotted = join_dot(parts)
           if (dotted == "std.text.push_u64" ||
               dotted == "std.text.push_i64" ||
+              dotted == "std.text.push_scalar" ||
               dotted == "std.text.push_f64_shortest_compact" ||
               dotted == "std.mem.replace" ||
               dotted == "std.mem.swap") &&
@@ -1263,6 +1268,16 @@ fn emit_block_stmts(
         } else {
           emit_stmt(buf, stmt, indent, blk_ctx)
         }
+      Loop(_, body) =>
+        if idx == n - 1 {
+          emit_indent(buf, indent)
+          buf.write_string("while true {\n")
+          emit_block_stmts(buf, body, indent + 1, blk_ctx)
+          emit_indent(buf, indent)
+          buf.write_string("} nobreak { abort(\"unreachable\") }\n")
+        } else {
+          emit_stmt(buf, stmt, indent, blk_ctx)
+        }
       _ => emit_stmt(buf, stmt, indent, blk_ctx)
     }
   }
@@ -1358,8 +1373,13 @@ fn emit_stmt(
         Some(init) => {
           buf.write_string(" = ")
           let init_ty = infer_expr_type(init, ctx)
+          let is_ext_bytes = match ir_expr_chain_parts(init) {
+            Some(parts) => join_dot(parts).has_prefix("js.regexp.data.")
+            None => false
+          }
           if ty == @ir.Array(@ir.U8) &&
-            (init_ty == @ir.Str ||
+            (is_ext_bytes ||
+              init_ty == @ir.Str ||
               init_ty == @ir.Named("std.bytes.Bytes", []) ||
               (match init_ty {
                 @ir.FixedArray(@ir.U8, _) => true
@@ -1478,7 +1498,7 @@ fn emit_stmt(
     While(_, cond, body) => {
       emit_indent(buf, indent)
       buf.write_string("while ")
-      emit_expr(buf, cond, indent, ctx)
+      emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
       emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
@@ -1902,6 +1922,15 @@ fn emit_expr(
             buf.write_string(").to_string()")
             return
           }
+          if dotted == "std.text.push_scalar" && args.length() == 2 {
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(" = ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(" + @runtime.text_from_scalar(")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if dotted == "std.text.push_f64_shortest_compact" &&
             args.length() == 2 {
             emit_expr(buf, args[0].value, indent, ctx)
@@ -2088,6 +2117,22 @@ fn emit_expr(
           }
           if meth == "reserve" && args.length() == 1 {
             buf.write_string("()")
+            return
+          }
+          if meth == "sort_by" && args.length() == 1 {
+            buf.write_string("@runtime.array_sort_by(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "partition_point" && args.length() == 1 {
+            buf.write_string("@runtime.array_partition_point(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
             return
           }
           if meth == "wrapping_add" && args.length() == 1 {
@@ -2648,7 +2693,7 @@ fn emit_expr(
     }
     StructLit(name, fields, spread) => {
       if ctx.error_types.contains(name) {
-        buf.write_string(name)
+        buf.write_string(escape_type_name(name))
         if fields.length() > 0 {
           buf.write_char('(')
           for i = 0; i < fields.length(); i = i + 1 {
@@ -2756,7 +2801,7 @@ fn emit_expr(
         None => @ir.Infer
       }
       buf.write_string("if ")
-      emit_expr(buf, cond, indent, ctx)
+      emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
       if tt == @ir.Infer && et != @ir.Infer {
         emit_block_stmts_with_hint(buf, tb, et, indent + 1, ctx)
@@ -3032,7 +3077,7 @@ fn emit_expr(
       buf.write_string("while true {\n")
       emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
-      buf.write_char('}')
+      buf.write_string("} nobreak { abort(\"unreachable\") }")
     }
   }
 }

@@ -576,3 +576,55 @@ pub fn text_ascii_lower(s : String) -> String {
   }
   buf.to_string()
 }
+
+///|
+pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
+  let buf = StringBuilder()
+  buf.write_char(Int::unsafe_to_char(cp.blood_to_i32()))
+  buf.to_string()
+}
+
+///|
+pub fn[T : Compare] slice_cmp(a : Array[T], b : Array[T]) -> Ordering {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i = 0; i < n; i = i + 1 {
+    if a[i] < b[i] {
+      return Ordering::Less
+    } else if a[i] > b[i] {
+      return Ordering::Greater
+    }
+  }
+  if a.length() < b.length() {
+    Ordering::Less
+  } else if a.length() > b.length() {
+    Ordering::Greater
+  } else {
+    Ordering::Equal
+  }
+}
+
+///|
+pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Unit {
+  arr.sort_by(fn(a, b) {
+    match cmp(a, b) {
+      Ordering::Less => -1
+      Ordering::Equal => 0
+      Ordering::Greater => 1
+    }
+  })
+}
+
+///|
+pub fn[T] array_partition_point(arr : Array[T], pred : (T) -> Bool) -> UInt64 {
+  let mut lo = 0
+  let mut hi = arr.length()
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2
+    if pred(arr[mid]) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  lo.to_uint64()
+}

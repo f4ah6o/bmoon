@@ -919,7 +919,19 @@ pub fn emit_module_with_imports_and_consts(
       cur_fn_has_errors,
     }
     match f.body {
-      Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
+      Some(blk) => {
+        for p in f.params {
+          if !p.pass_by_ref && block_directly_mutates_var(blk, p.name, fn_ctx) {
+            let pname = escape_ident(p.name)
+            buf.write_string("  let mut ")
+            buf.write_string(pname)
+            buf.write_string(" = ")
+            buf.write_string(pname)
+            buf.write_char('\n')
+          }
+        }
+        emit_block_stmts(buf, blk, 1, fn_ctx)
+      }
       None => buf.write_string("  abort(\"unimplemented\")\n")
     }
     buf.write_string("}\n")
