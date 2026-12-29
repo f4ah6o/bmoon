@@ -22,8 +22,27 @@ pub struct SymbolTable {
 }
 
 ///|
+fn SymbolTable::register_builtin_enum(
+  self : SymbolTable,
+  enum_name : String,
+  variants : Array[String],
+) -> Unit {
+  for v in variants {
+    let owners = match self.variant_owners.get(v) {
+      Some(arr) => arr
+      None => {
+        let arr : Array[(String, String)] = []
+        self.variant_owners[v] = arr
+        arr
+      }
+    }
+    owners.push(("", enum_name))
+  }
+}
+
+///|
 fn SymbolTable::new() -> SymbolTable {
-  {
+  let st : SymbolTable = {
     namespaces: Map([]),
     enums_by_ns: Map([]),
     variant_owners: Map([]),
@@ -31,6 +50,11 @@ fn SymbolTable::new() -> SymbolTable {
     errors_by_ns: Map([]),
     fn_ref_params: Map([]),
   }
+  // Register Blood prelude built-in enums for shorthand `.Variant` resolution
+  st.register_builtin_enum("Option", ["Some", "None"])
+  st.register_builtin_enum("Result", ["Ok", "Err"])
+  st.register_builtin_enum("Ordering", ["Less", "Equal", "Greater"])
+  st
 }
 
 ///|

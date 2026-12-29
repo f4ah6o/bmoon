@@ -33,11 +33,10 @@ pub(all) struct LowerResult {
 }
 
 ///|
-struct Lowerer {
+priv struct Lowerer {
   symtab : SymbolTable
   current_ns : String
   imports_set : Map[String, Bool]
-  errors : Array[LowerError]
   stats : LowerStats
 }
 
@@ -1069,7 +1068,6 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
       symtab,
       current_ns: ns,
       imports_set: Map([]),
-      errors,
       stats,
     }
     let structs : Array[@ir.StructDef] = []
