@@ -141,6 +141,7 @@ pub fn f64_to_shortest_compact(x : Double) -> String {
 ///|
 pub trait BloodInt {
   blood_wrapping_neg(Self) -> Self
+  blood_bit_not(Self) -> Self
 }
 
 ///|
@@ -149,8 +150,18 @@ pub impl BloodInt for Byte with blood_wrapping_neg(self) {
 }
 
 ///|
+pub impl BloodInt for Byte with blood_bit_not(self) {
+  (self.to_int() ^ 0xff).to_byte()
+}
+
+///|
 pub impl BloodInt for UInt16 with blood_wrapping_neg(self) {
   (0 - self.to_int()).to_uint16()
+}
+
+///|
+pub impl BloodInt for UInt16 with blood_bit_not(self) {
+  (self.to_int() ^ 0xffff).to_uint16()
 }
 
 ///|
@@ -159,8 +170,18 @@ pub impl BloodInt for UInt with blood_wrapping_neg(self) {
 }
 
 ///|
+pub impl BloodInt for UInt with blood_bit_not(self) {
+  self.lnot()
+}
+
+///|
 pub impl BloodInt for UInt64 with blood_wrapping_neg(self) {
   0UL - self
+}
+
+///|
+pub impl BloodInt for UInt64 with blood_bit_not(self) {
+  self.lnot()
 }
 
 ///|
@@ -169,13 +190,28 @@ pub impl BloodInt for Int with blood_wrapping_neg(self) {
 }
 
 ///|
+pub impl BloodInt for Int with blood_bit_not(self) {
+  self.lnot()
+}
+
+///|
 pub impl BloodInt for Int64 with blood_wrapping_neg(self) {
   -self
 }
 
 ///|
+pub impl BloodInt for Int64 with blood_bit_not(self) {
+  self.lnot()
+}
+
+///|
 pub fn[T : BloodInt] wrapping_neg(x : T) -> T {
   x.blood_wrapping_neg()
+}
+
+///|
+pub fn[T : BloodInt] bit_not(x : T) -> T {
+  x.blood_bit_not()
 }
 
 ///|

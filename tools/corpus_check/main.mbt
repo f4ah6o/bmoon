@@ -194,10 +194,15 @@ fn main {
   )
   let out_dir = js_env("BMOON_OUT_DIR")
   let emit_filter = split_csv(js_env("BMOON_EMIT_MODULES"))
-  let leaf_pkgs : Map[String, Bool] = Map([
+  let sibling_pkgs : Map[String, Bool] = Map([
     ("js.regexp.data", true),
     ("js.json", true),
     ("js.num", true),
+    ("js.big", true),
+    ("js.date", true),
+    ("js.sym", true),
+    ("js.regexp", true),
+    ("js.wasm", true),
   ])
   let all_renamed_consts : Map[String, String] = Map([])
   for m in lowered.modules {
@@ -217,7 +222,7 @@ fn main {
         imp_buf.write_string(",")
       }
       imp_buf.write_string(imp)
-      if leaf_pkgs.contains(imp) {
+      if sibling_pkgs.contains(imp) && imp != m.name {
         let dir_name = module_dir_name(imp)
         pkg_imports[imp] = "@" + dir_name
         if out_dir.length() > 0 {

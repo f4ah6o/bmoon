@@ -11,6 +11,7 @@ priv struct EmitCtx {
   fn_param_types : Map[String, Array[@ir.TypeRef]]
   fn_ret_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
+  type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
   cur_fn_has_errors : Bool
@@ -103,7 +104,16 @@ fn escape_ident(name : String) -> String {
     | "typealias"
     | "traitalias"
     | "fnalias"
-    | "local" => name + "_"
+    | "local"
+    | "lazy" => name + "_"
+    _ => name
+  }
+}
+
+///|
+fn escape_type_name(name : String) -> String {
+  match name {
+    "Error" | "Unit" => name + "_"
     _ => name
   }
 }
@@ -212,7 +222,14 @@ fn emit_type_with_imports(
       if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
         return "@runtime.Ordering"
       }
-      let qname = rewrite_pkg_qualified(name, pkg_imports, Map([]))
+      if name == "simd" && args.length() == 2 {
+        match (args[0], args[1]) {
+          (@ir.U8, @ir.Named("32", _)) => return "@runtime.SimdU8x32"
+          (@ir.U16, @ir.Named("16", _)) => return "@runtime.SimdU16x16"
+          _ => ()
+        }
+      }
+      let qname = escape_type_name(rewrite_pkg_qualified(name, pkg_imports, Map([])))
       if args.length() == 0 {
         qname
       } else {
@@ -250,37 +267,105 @@ fn emit_type_params(buf : StringBuilder, tps : Array[String]) -> Unit {
 }
 
 ///|
-fn emit_func_sig(
+fn emit_fn_type_params(
+  buf : StringBuilder,
+  tps : Array[String],
+  bounds : Array[(String, Array[String])],
+) -> Unit {
+  if tps.length() == 0 {
+    return
+  }
+  buf.write_char('[')
+  for i = 0; i < tps.length(); i = i + 1 {
+    if i > 0 {
+      buf.write_string(", ")
+    }
+    let tp = tps[i]
+    buf.write_string(tp)
+    for bpair in bounds {
+      if bpair.0 == tp && bpair.1.length() > 0 {
+        buf.write_string(" : ")
+        for j = 0; j < bpair.1.length(); j = j + 1 {
+          if j > 0 {
+            buf.write_string(" + ")
+          }
+          buf.write_string(escape_type_name(bpair.1[j]))
+        }
+        break
+      }
+    }
+  }
+  buf.write_char(']')
+}
+
+///|
+fn emit_trait_method_sig(
   buf : StringBuilder,
   f : @ir.Func,
-  is_trait_method : Bool,
   pkg_imports : Map[String, String],
 ) -> Unit {
-  if !is_trait_method {
-    if f.is_pub {
-      buf.write_string("pub ")
-    }
-    buf.write_string("fn ")
-  }
-  match f.receiver {
-    Some(recv) =>
-      if !is_trait_method {
-        buf.write_string(recv)
-        buf.write_string("::")
-      }
-    None => ()
-  }
   buf.write_string(escape_ident(f.name))
-  emit_type_params(buf, f.type_params)
   buf.write_char('(')
   for idx = 0; idx < f.params.length(); idx = idx + 1 {
     if idx > 0 {
       buf.write_string(", ")
     }
     let p = f.params[idx]
+    if p.pass_by_ref {
+      buf.write_string("Ref[" + emit_type_with_imports(p.ty, pkg_imports) + "]")
+    } else if p.name == "self" && p.ty == @ir.Infer {
+      buf.write_string("Self")
+    } else {
+      buf.write_string(emit_type_with_imports(p.ty, pkg_imports))
+    }
+  }
+  buf.write_string(") -> ")
+  buf.write_string(emit_type_with_imports(f.ret_type, pkg_imports))
+  if f.errors.length() > 0 {
+    buf.write_string(" raise")
+  }
+}
+
+///|
+fn emit_func_sig(
+  buf : StringBuilder,
+  f : @ir.Func,
+  is_trait_method : Bool,
+  pkg_imports : Map[String, String],
+  ref_flags : Array[Bool],
+) -> Unit {
+  if is_trait_method {
+    emit_trait_method_sig(buf, f, pkg_imports)
+    return
+  }
+  if f.is_pub {
+    buf.write_string("pub ")
+  }
+  buf.write_string("fn")
+  emit_fn_type_params(buf, f.type_params, f.type_param_bounds)
+  buf.write_char(' ')
+  match f.receiver {
+    Some(recv) => {
+      buf.write_string(recv)
+      buf.write_string("::")
+    }
+    None => ()
+  }
+  buf.write_string(escape_ident(f.name))
+  buf.write_char('(')
+  for idx = 0; idx < f.params.length(); idx = idx + 1 {
+    if idx > 0 {
+      buf.write_string(", ")
+    }
+    let p = f.params[idx]
+    let by_ref = if idx < ref_flags.length() {
+      ref_flags[idx]
+    } else {
+      p.pass_by_ref
+    }
     buf.write_string(escape_ident(p.name))
     buf.write_string(" : ")
-    if p.pass_by_ref {
+    if by_ref {
       buf.write_string("Ref[" + emit_type_with_imports(p.ty, pkg_imports) + "]")
     } else if p.name == "self" && p.ty == @ir.Infer {
       match f.receiver {
@@ -373,7 +458,7 @@ fn build_emit_ctx(
       var_types[c.name] = c.ty
     }
   }
-  {
+  let ctx : EmitCtx = {
     error_types,
     struct_defs,
     enum_defs,
@@ -385,10 +470,53 @@ fn build_emit_ctx(
     fn_param_types,
     fn_ret_types,
     var_types,
+    type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
   }
+  // Fixed-point: promote any `mut` non-self param whose binding is directly
+  // reassigned (or forwarded to a Ref param) to pass-by-Ref so mutations
+  // propagate back to the caller.
+  let mut changed = true
+  while changed {
+    changed = false
+    for f in m.functions {
+      match f.body {
+        Some(blk) => {
+          let key = match f.receiver {
+            None => f.name
+            Some(recv) => recv + "::" + f.name
+          }
+          match fn_ref_params.get(key) {
+            Some(flags) => {
+              let fn_vars : Map[String, @ir.TypeRef] = Map([])
+              var_types.each(fn(k, v) { fn_vars[k] = v })
+              for p in f.params {
+                if p.ty != @ir.Infer {
+                  fn_vars[p.name] = p.ty
+                }
+              }
+              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
+              for idx = 0; idx < f.params.length(); idx = idx + 1 {
+                let p = f.params[idx]
+                if !flags[idx] &&
+                  p.is_mut &&
+                  p.name != "self" &&
+                  block_directly_mutates_var(blk, p.name, tmp_ctx) {
+                  flags[idx] = true
+                  changed = true
+                }
+              }
+            }
+            None => ()
+          }
+        }
+        None => ()
+      }
+    }
+  }
+  ctx
 }
 
 ///|
@@ -400,15 +528,16 @@ fn emit_suberror_def(
   tuple_fields : Array[@ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Unit {
+  let ename = escape_type_name(name)
   buf.write_string("\n///|\n")
   if is_pub {
     buf.write_string("pub ")
   }
   buf.write_string("suberror ")
-  buf.write_string(name)
+  buf.write_string(ename)
   if fields.length() > 0 {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_char('(')
     for i = 0; i < fields.length(); i = i + 1 {
       if i > 0 {
@@ -421,7 +550,7 @@ fn emit_suberror_def(
     buf.write_string(")\n}\n")
   } else if tuple_fields.length() > 0 {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_char('(')
     for i = 0; i < tuple_fields.length(); i = i + 1 {
       if i > 0 {
@@ -432,7 +561,7 @@ fn emit_suberror_def(
     buf.write_string(")\n}\n")
   } else {
     buf.write_string(" {\n  ")
-    buf.write_string(name)
+    buf.write_string(ename)
     buf.write_string("\n}\n")
   }
 }
@@ -618,7 +747,7 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string("\n///|\n")
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
-    buf.write_string(s.name)
+    buf.write_string(escape_type_name(s.name))
     emit_type_params(buf, s.type_params)
     buf.write_string(" {\n")
     if s.fields.length() > 0 {
@@ -648,7 +777,7 @@ pub fn emit_module_with_imports_and_consts(
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")
-    buf.write_string(e.name)
+    buf.write_string(escape_type_name(e.name))
     emit_type_params(buf, e.type_params)
     buf.write_string(" {\n")
     for v in e.variants {
@@ -694,10 +823,76 @@ pub fn emit_module_with_imports_and_consts(
     buf.write_string(" {\n")
     for meth in svc.methods {
       buf.write_string("  ")
-      emit_func_sig(buf, meth, true, pkg_imports)
+      emit_func_sig(buf, meth, true, pkg_imports, [])
       buf.write_char('\n')
     }
     buf.write_string("}\n")
+  }
+  // Traits -> trait
+  for tr in m.traits {
+    buf.write_string("\n///|\n")
+    if tr.is_pub {
+      buf.write_string("pub(open) ")
+    }
+    buf.write_string("trait ")
+    buf.write_string(escape_type_name(tr.name))
+    buf.write_string(" {\n")
+    for meth in tr.methods {
+      buf.write_string("  ")
+      emit_trait_method_sig(buf, meth, pkg_imports)
+      buf.write_char('\n')
+    }
+    buf.write_string("}\n")
+  }
+  // Trait Impls -> impl Trait for Target with method
+  for imp in m.impls {
+    let target_s = emit_type_with_imports(imp.target_ty, pkg_imports)
+    let tr_name = escape_type_name(imp.trait_name)
+    for meth in imp.methods {
+      buf.write_string("\n///|\n")
+      buf.write_string("impl ")
+      buf.write_string(tr_name)
+      buf.write_string(" for ")
+      buf.write_string(target_s)
+      buf.write_string(" with ")
+      buf.write_string(escape_ident(meth.name))
+      buf.write_char('(')
+      for idx = 0; idx < meth.params.length(); idx = idx + 1 {
+        if idx > 0 {
+          buf.write_string(", ")
+        }
+        buf.write_string(escape_ident(meth.params[idx].name))
+      }
+      buf.write_string(") {\n")
+      let fn_refs : Map[String, Bool] = Map([])
+      let fn_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
+      for p in meth.params {
+        if p.pass_by_ref {
+          fn_refs[p.name] = true
+        }
+        if p.ty != @ir.Infer {
+          fn_vars[p.name] = p.ty
+        }
+      }
+      let cur_fn_returns_option = match meth.ret_type {
+        @ir.Option(_) => true
+        _ => false
+      }
+      let cur_fn_has_errors = meth.errors.length() > 0
+      let fn_ctx : EmitCtx = {
+        ..ctx,
+        ref_params: fn_refs,
+        var_types: fn_vars,
+        cur_fn_returns_option,
+        cur_fn_has_errors,
+      }
+      match meth.body {
+        Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
+        None => buf.write_string("  abort(\"unimplemented\")\n")
+      }
+      buf.write_string("}\n")
+    }
   }
   // Consts / Statics
   for c in m.consts {
@@ -740,14 +935,32 @@ pub fn emit_module_with_imports_and_consts(
   }
   // Functions
   for f in m.functions {
+    let fkey = match f.receiver {
+      None => f.name
+      Some(recv) => recv + "::" + f.name
+    }
+    let f_ref_flags : Array[Bool] = match ctx.fn_ref_params.get(fkey) {
+      Some(fl) => fl
+      None => []
+    }
     buf.write_string("\n///|\n")
-    emit_func_sig(buf, f, false, pkg_imports)
+    emit_func_sig(buf, f, false, pkg_imports, f_ref_flags)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
     let fn_vars : Map[String, @ir.TypeRef] = Map([])
+    let fn_tps : Map[String, Bool] = Map([])
+    for tp in f.type_params {
+      fn_tps[tp] = true
+    }
     ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
-    for p in f.params {
-      if p.pass_by_ref {
+    for idx = 0; idx < f.params.length(); idx = idx + 1 {
+      let p = f.params[idx]
+      let by_ref = if idx < f_ref_flags.length() {
+        f_ref_flags[idx]
+      } else {
+        p.pass_by_ref
+      }
+      if by_ref {
         fn_refs[p.name] = true
       }
       if p.ty != @ir.Infer {
@@ -763,11 +976,30 @@ pub fn emit_module_with_imports_and_consts(
       ..ctx,
       ref_params: fn_refs,
       var_types: fn_vars,
+      type_params: fn_tps,
       cur_fn_returns_option,
       cur_fn_has_errors,
     }
     match f.body {
-      Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
+      Some(blk) => {
+        for idx = 0; idx < f.params.length(); idx = idx + 1 {
+          let p = f.params[idx]
+          let by_ref = if idx < f_ref_flags.length() {
+            f_ref_flags[idx]
+          } else {
+            p.pass_by_ref
+          }
+          if !by_ref && block_directly_mutates_var(blk, p.name, fn_ctx) {
+            let pname = escape_ident(p.name)
+            buf.write_string("  let mut ")
+            buf.write_string(pname)
+            buf.write_string(" = ")
+            buf.write_string(pname)
+            buf.write_char('\n')
+          }
+        }
+        emit_block_stmts(buf, blk, 1, fn_ctx)
+      }
       None => buf.write_string("  abort(\"unimplemented\")\n")
     }
     buf.write_string("}\n")

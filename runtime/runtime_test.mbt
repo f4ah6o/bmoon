@@ -34,7 +34,7 @@ test "runtime std.mem, std.slice, and std.time shims" {
   assert_eq(b.val, 1)
   assert_eq(@runtime.mem_replace(a, 9), 2)
   assert_eq(a.val, 9)
-  assert_true(@runtime.slice_cmp([1, 2], [1, 3]) < 0)
+  assert_true(@runtime.slice_cmp([1, 2], [1, 3]) == @runtime.Ordering::Less)
   assert_true(@runtime.time_is_leap(2024L))
   assert_true(!@runtime.time_is_leap(2025L))
   assert_eq(@runtime.time_days_in_month(2024L, 2), 29)
