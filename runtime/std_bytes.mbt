@@ -10,6 +10,11 @@ pub suberror NotFound {
 }
 
 ///|
+pub fn not_found_err() -> NotFound {
+  NotFound
+}
+
+///|
 pub(all) struct BytesBuf {
   buf : Array[Byte]
 }

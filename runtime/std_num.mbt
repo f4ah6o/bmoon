@@ -928,7 +928,7 @@ pub impl BloodRoundTiesEven for Double with blood_round_ties_even(self) {
 
 ///|
 pub impl BloodRoundTiesEven for Float with blood_round_ties_even(self) {
-  Float::from_double(self.to_double().blood_round_ties_even())
+  Float::from_double(BloodRoundTiesEven::blood_round_ties_even(self.to_double()))
 }
 
 ///|
