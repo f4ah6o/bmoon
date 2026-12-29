@@ -122,6 +122,5 @@ jobs:
                 nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 45 ? DEF_LINE - 45 : 1)),$((DEF_LINE + 45))p"
               fi
             fi
-            grep -nE '^(pub )?(const|let) (c_)?PAGE_LIMIT|^(pub )?fn page_limit' generated/js/module.mbt | head -n 5 || true
             exit 1
           }

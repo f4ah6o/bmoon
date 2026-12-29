@@ -146,7 +146,12 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
       bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
     script_cache: WebDefault::web_default(),
-    o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: "" },
+    o: {
+      scripts: false,
+      memory_limit: 805_306_368UL,
+      timings: false,
+      random_seed: "",
+    },
     cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: {
       recording_coverage: false,
