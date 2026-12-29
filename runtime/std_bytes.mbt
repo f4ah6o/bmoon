@@ -439,6 +439,15 @@ pub fn[B : ToByteArray] enc_hex_str(b : B) -> String {
 }
 
 ///|
+#derive(Eq)
+pub(all) enum Base64Mode {
+  Standard
+  Url
+  StandardNoPad
+  UrlNoPad
+}
+
+///|
 pub fn[B : ToByteArray, M] enc_base64_str(b : B, _mode : M) -> String {
   let _ = b.to_byte_array()
   ""
@@ -1028,6 +1037,14 @@ pub fn[T] array_append_copy(dst : Array[T], src : Array[T]) -> Unit {
   for x in src {
     dst.push(x)
   }
+}
+
+///|
+pub fn[T] array_append_move(dst : Array[T], src : Array[T]) -> Unit {
+  for x in src {
+    dst.push(x)
+  }
+  src.clear()
 }
 
 ///|

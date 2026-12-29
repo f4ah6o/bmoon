@@ -23,29 +23,77 @@ pub(all) struct WebUnwrap {
 }
 
 ///|
-pub(all) struct WebHost {
-  mut id : Int
-  mut html_api : Bool
-  mut script_cache : Map[String, String]
-  mut o : Array[UInt]
-  mut cause : WebCause
-  mut tools : Bool
-  mut observation : UInt
-  mut view : Bool
+pub(all) struct WebBridge[P] {
+  mut programs : Array[P]
+  mut publishing_heap : UInt
+  mut publishing_unit : UInt
 }
 
 ///|
-pub fn WebHost::offline() -> WebHost {
+pub(all) struct WebHtmlApi[P] {
+  mut bridge : WebBridge[P]
+}
+
+///|
+pub(all) struct WebOptions {
+  mut scripts : Bool
+  mut memory_limit : UInt64
+  mut timings : Bool
+}
+
+///|
+pub(all) struct WebScriptCache {
+  mut enabled : Bool
+}
+
+///|
+pub(all) struct WebView {
+  mut debug_evals : Bool
+}
+
+///|
+pub(all) struct WebTools {
+  mut recording_coverage : Bool
+  mut coverage_epoch : UInt
+  mut language : String
+}
+
+///|
+pub(all) struct WebHost[P] {
+  mut id : Int
+  mut html_api : WebHtmlApi[P]
+  mut script_cache : WebScriptCache
+  mut o : WebOptions
+  mut cause : WebCause
+  mut tools : WebTools
+  mut observation : UInt
+  mut observe : Bool
+  mut view : WebView
+  mut bindings : Array[UInt]
+}
+
+///|
+pub fn[P] WebHost::offline() -> WebHost[P] {
   {
     id: 0,
-    html_api: false,
-    script_cache: Map([]),
-    o: [],
+    html_api: {
+      bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
+    },
+    script_cache: { enabled: false },
+    o: { scripts: false, memory_limit: 0UL, timings: false },
     cause: { epoch: 0U, action: 0U, response: 0UL },
-    tools: false,
+    tools: { recording_coverage: false, coverage_epoch: 0U, language: "" },
     observation: 0U,
-    view: false,
+    observe: false,
+    view: { debug_evals: false },
+    bindings: [],
   }
+}
+
+///|
+pub fn[P] WebHost::page_time_ms(self : WebHost[P]) -> Double {
+  let _ = self
+  0.0
 }
 
 ///|

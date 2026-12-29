@@ -74,7 +74,17 @@ fn rewrite_pkg_qualified(
       Some(renamed) => renamed
       None => str_slice(name, best_mod.length() + 1, name.length())
     }
-    let rest = rewrite_type_dot_to_colon(raw_rest)
+    let rest = match raw_rest.find(".") {
+      Some(dot) => {
+        let head = str_slice(raw_rest, 0, dot)
+        let tail = str_slice(raw_rest, dot + 1, raw_rest.length())
+        match pkg_renamed_consts.get(best_mod + "." + head) {
+          Some(renamed_head) => renamed_head + "." + escape_ident(tail)
+          None => rewrite_type_dot_to_colon(raw_rest)
+        }
+      }
+      None => rewrite_type_dot_to_colon(raw_rest)
+    }
     if best_alias.length() == 0 {
       rest
     } else {
@@ -239,11 +249,17 @@ fn emit_type_with_imports(
       if name == "std.text.Decoded" && args.length() == 0 {
         return "@runtime.Utf8Decoded"
       }
+      if name == "std.enc.Base64" && args.length() == 0 {
+        return "@runtime.Base64Mode"
+      }
       if name == "std.time.Date" && args.length() == 0 {
         return "@runtime.TimeDate"
       }
       if name == "web.Host" && args.length() == 0 {
-        return "@runtime.WebHost"
+        if pkg_imports.contains("js.parse") {
+          return "@runtime.WebHost[@js_parse.Tree]"
+        }
+        return "@runtime.WebHost[Unit]"
       }
       if name == "web.Cause" && args.length() == 0 {
         return "@runtime.WebCause"
