@@ -12,6 +12,7 @@ priv struct EmitCtx {
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
   fn_param_types : Map[String, Array[@ir.TypeRef]]
+  fn_param_defaults : Map[String, Array[@ir.Expr?]]
   fn_ret_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
   type_params : Map[String, Bool]
@@ -246,6 +247,9 @@ fn emit_type_with_imports(
       if name == "web.SyncHook" && args.length() == 0 {
         return "@runtime.WebSyncHook"
       }
+      if name == "web.Handle" && args.length() == 0 {
+        return "@runtime.WebHandle"
+      }
       if name == "std.time.Month" && args.length() == 0 {
         return "Byte"
       }
@@ -320,7 +324,12 @@ fn emit_fn_type_params(
       if bpair.0 == tp && bpair.1.length() > 0 {
         let kept : Array[String] = []
         for b in bpair.1 {
-          if b != "Copy" && b != "Send" && b != "Sync" && b != "Sized" {
+          if b != "Copy" &&
+            b != "Send" &&
+            b != "Sync" &&
+            b != "Sized" &&
+            b != "Discard" &&
+            b != "base.Discard" {
             kept.push(escape_type_name(b))
           }
         }
@@ -624,6 +633,7 @@ fn build_emit_ctx(
   let fn_byte_slice_params : Map[String, Array[Bool]] = Map([])
   let fn_ref_params : Map[String, Array[Bool]] = Map([])
   let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
+  let fn_param_defaults : Map[String, Array[@ir.Expr?]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   for f in m.functions {
     let key = match f.receiver {
@@ -633,14 +643,17 @@ fn build_emit_ctx(
     let bs : Array[Bool] = []
     let rp : Array[Bool] = []
     let pt : Array[@ir.TypeRef] = []
+    let pd : Array[@ir.Expr?] = []
     for p in f.params {
       bs.push(p.ty == @ir.Array(@ir.U8))
       rp.push(p.pass_by_ref)
       pt.push(p.ty)
+      pd.push(p.default_val)
     }
     fn_byte_slice_params[key] = bs
     fn_ref_params[key] = rp
     fn_param_types[key] = pt
+    fn_param_defaults[key] = pd
     if f.ret_type != @ir.Infer {
       fn_ret_types[key] = f.ret_type
     }
@@ -684,6 +697,7 @@ fn build_emit_ctx(
     fn_byte_slice_params,
     fn_ref_params,
     fn_param_types,
+    fn_param_defaults,
     fn_ret_types,
     var_types,
     type_params: Map([]),

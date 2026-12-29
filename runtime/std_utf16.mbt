@@ -92,3 +92,13 @@ pub fn[T : ToByteArray] utf16_utf8_to_utf16(input : T) -> Array[UInt16] {
   }
   out
 }
+
+///|
+pub fn[T : ToByteArray] utf16_utf8_to_utf16_into(
+  input : T,
+  out : Array[UInt16],
+) -> Unit {
+  for u in utf16_utf8_to_utf16(input) {
+    out.push(u)
+  }
+}

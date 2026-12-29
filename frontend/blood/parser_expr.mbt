@@ -1140,7 +1140,15 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
       } else {
         None
       }
-      ps.push({ name, is_mut, is_move, is_self: false, ty, span: p_span })
+      ps.push({
+        name,
+        is_mut,
+        is_move,
+        is_self: false,
+        ty,
+        default_val: None,
+        span: p_span,
+      })
       if self.peek().kind == Comma {
         let _ = self.advance()
       } else {
@@ -1557,7 +1565,15 @@ fn Parser::parse_pipe_closure(self : Parser, start_span : Span) -> Expr {
       } else {
         None
       }
-      params.push({ name, is_mut, is_move: false, is_self: false, ty, span: p_span })
+      params.push({
+        name,
+        is_mut,
+        is_move: false,
+        is_self: false,
+        ty,
+        default_val: None,
+        span: p_span,
+      })
       if self.peek().kind == Comma {
         let _ = self.advance()
       } else if self.peek().kind == Pipe {

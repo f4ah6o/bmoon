@@ -357,6 +357,94 @@ pub fn[T : Sliceable] slice_from(x : T, start : Int) -> T {
 }
 
 ///|
+pub fn str_chars(s : String) -> Array[Int] {
+  let out : Array[Int] = []
+  for ch in s {
+    out.push(ch.to_int())
+  }
+  out
+}
+
+///|
+pub fn[B : ToByteArray] bytes_rfind_byte_u64(
+  buf : B,
+  target : Byte,
+) -> UInt64? {
+  let bs = buf.to_byte_array()
+  let mut i = bs.length() - 1
+  while i >= 0 {
+    if bs[i] == target {
+      return Some(i.to_uint64())
+    }
+    i = i - 1
+  }
+  None
+}
+
+///|
+pub trait ByteMutBuf {
+  blood_set_byte(Self, Int, Byte) -> Unit
+}
+
+///|
+pub impl ByteMutBuf for Array[Byte] with blood_set_byte(self, idx, b) {
+  self[idx] = b
+}
+
+///|
+pub impl ByteMutBuf for FixedArray[Byte] with blood_set_byte(self, idx, b) {
+  self[idx] = b
+}
+
+///|
+pub fn[B : ByteMutBuf, T : BloodNum, C : BloodNum] bytes_encode_utf8_at(
+  buf : B,
+  offset : T,
+  cp_val : C,
+) -> UInt64 {
+  let off = offset.blood_to_i32()
+  let cp = cp_val.blood_to_i32()
+  if cp <= 0x7f {
+    buf.blood_set_byte(off, cp.to_byte())
+    1UL
+  } else if cp <= 0x7ff {
+    buf.blood_set_byte(off, (0xc0 | (cp >> 6)).to_byte())
+    buf.blood_set_byte(off + 1, (0x80 | (cp & 0x3f)).to_byte())
+    2UL
+  } else if cp <= 0xffff {
+    buf.blood_set_byte(off, (0xe0 | (cp >> 12)).to_byte())
+    buf.blood_set_byte(off + 1, (0x80 | ((cp >> 6) & 0x3f)).to_byte())
+    buf.blood_set_byte(off + 2, (0x80 | (cp & 0x3f)).to_byte())
+    3UL
+  } else {
+    buf.blood_set_byte(off, (0xf0 | (cp >> 18)).to_byte())
+    buf.blood_set_byte(off + 1, (0x80 | ((cp >> 12) & 0x3f)).to_byte())
+    buf.blood_set_byte(off + 2, (0x80 | ((cp >> 6) & 0x3f)).to_byte())
+    buf.blood_set_byte(off + 3, (0x80 | (cp & 0x3f)).to_byte())
+    4UL
+  }
+}
+
+///|
+pub fn[B : ToByteArray] enc_hex_str(b : B) -> String {
+  let hex = "0123456789abcdef"
+  let bs = b.to_byte_array()
+  let sb = StringBuilder()
+  for byte in bs {
+    let v = byte.to_int()
+    sb.write_char(Int::unsafe_to_char(hex.code_unit_at((v >> 4) & 0xf).to_int()))
+    sb.write_char(Int::unsafe_to_char(hex.code_unit_at(v & 0xf).to_int()))
+  }
+  sb.to_string()
+}
+
+///|
+pub fn[B : ToByteArray, M] enc_base64_str(b : B, _mode : M) -> String {
+  let _ = b.to_byte_array()
+  ""
+}
+
+///|
 pub fn str_byte(s : String, i : Int) -> Byte {
   bytes_of_str(s)[i]
 }

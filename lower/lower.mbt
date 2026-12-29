@@ -214,7 +214,11 @@ fn Lowerer::lower_param(self : Lowerer, p : @blood.Param) -> @ir.Param {
   if pass_by_ref {
     self.stats.mut_ref_params = self.stats.mut_ref_params + 1
   }
-  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref }
+  let default_val = match p.default_val {
+    Some(e) => Some(self.lower_expr(e, None))
+    None => None
+  }
+  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref, default_val }
 }
 
 ///|

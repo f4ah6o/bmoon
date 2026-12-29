@@ -523,7 +523,15 @@ fn rename_func(
     ..f,
     name: nname,
     receiver: nrecv,
-    params: f.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
+    params: f.params.map(fn(p) {
+      {
+        ..p,
+        ty: rename_ty(p.ty, tmap),
+        default_val: p.default_val.map(fn(dv) {
+          rename_expr(dv, tmap, vmap, Map([]))
+        }),
+      }
+    }),
     ret_type: rename_ty(f.ret_type, tmap),
     errors: f.errors.map(fn(e) {
       match tmap.get(e) {

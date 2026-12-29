@@ -144,3 +144,8 @@ pub fn[T : BloodNum] unorm_combining_class(cp : T) -> Byte {
   let _ = cp.blood_to_i32()
   b'\x00'
 }
+
+///|
+pub fn unorm_title(s : String, _locale : String) -> String {
+  unorm_upper(s)
+}

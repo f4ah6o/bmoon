@@ -67,6 +67,7 @@ fn rewrite_std_value(path : String) -> String? {
     "std.i64.MIN" => Some("@runtime.i64_min")
     "std.i32.MAX" => Some("@runtime.i32_max")
     "std.i32.MIN" => Some("@runtime.i32_min")
+    "web.CLS_DOM_EXCEPTION" => Some("@runtime.web_cls_dom_exception")
     _ => None
   }
 }
@@ -92,14 +93,39 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.bytes.starts_with" => Some("@runtime.bytes_starts_with_any")
     "std.bytes.is_valid_utf8" => Some("@runtime.bytes_is_valid_utf8")
     "std.bytes.find_byte" => Some("@runtime.bytes_find_byte_range")
+    "std.bytes.rfind_byte" => Some("@runtime.bytes_rfind_byte_u64")
+    "std.bytes.encode_utf8_at" => Some("@runtime.bytes_encode_utf8_at")
     "std.bytes.store_u32_le_slice" => Some("@runtime.bytes_store_u32_le_slice")
     "std.crypto.sha256" => Some("@runtime.crypto_sha256")
     "std.enc.base64_decode_vec" => Some("@runtime.enc_base64_decode_vec")
+    "std.enc.base64_str" => Some("@runtime.enc_base64_str")
+    "std.enc.hex_str" => Some("@runtime.enc_hex_str")
     "std.compress.deflate.inflate_raw" => Some("@runtime.deflate_inflate_raw")
     "std.url.parse" => Some("@runtime.url_parse")
     "std.mem.trim_heap" => Some("@runtime.mem_trim_heap")
+    "std.num.parse_u32" => Some("@runtime.num_parse_u32_bytes")
     "std.num.parse_u64" => Some("@runtime.num_parse_u64_bytes")
     "std.num.parse_i64" => Some("@runtime.num_parse_i64_bytes")
+    "web.Host.offline" => Some("@runtime.WebHost::offline")
+    "web.unwrap" => Some("@runtime.web_unwrap")
+    "web.world_settle" => Some("@runtime.web_world_settle")
+    "web.function_code" => Some("@runtime.web_function_code")
+    "web.drop_wrappers" => Some("@runtime.web_drop_wrappers")
+    "web.eval_code" => Some("@runtime.web_eval_code")
+    "web.csp_eval" => Some("@runtime.web_csp_eval")
+    "web.muted_script" => Some("@runtime.web_muted_script")
+    "web.home_or" => Some("@runtime.web_home_or")
+    "web.node_projection" => Some("@runtime.web_node_projection")
+    "web.mark_trees" => Some("@runtime.web_mark_trees")
+    "web.is_trusted_script" => Some("@runtime.web_is_trusted_script")
+    "web.handled_rejection" => Some("@runtime.web_handled_rejection")
+    "web.all_call" => Some("@runtime.web_all_call")
+    "web.DOMException_name" => Some("@runtime.web_dom_exception_name")
+    "web.DOMException_message" => Some("@runtime.web_dom_exception_message")
+    "web.made_since" => Some("@runtime.web_made_since")
+    "web.crosses" => Some("@runtime.web_crosses")
+    "web.lazy_global" => Some("@runtime.web_lazy_global")
+    "web.free_binding" => Some("@runtime.web_free_binding")
     "std.perf.now_ns" => Some("@runtime.perf_now_ns")
     "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
     "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
@@ -119,12 +145,14 @@ fn rewrite_std_callee(path : String) -> String? {
     "unorm.nfkd" => Some("@runtime.unorm_nfkd")
     "unorm.is_letter_or_number" => Some("@runtime.unorm_is_letter_or_number")
     "unorm.combining_class" => Some("@runtime.unorm_combining_class")
+    "unorm.title" => Some("@runtime.unorm_title")
     "std.text.decimal_len" => Some("@runtime.text_decimal_len")
     "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
     "std.utf16.surrogate_scalar" => Some("@runtime.utf16_surrogate_scalar")
     "std.utf16.utf16_to_wtf8" => Some("@runtime.utf16_to_wtf8")
     "std.utf16.utf8_to_utf16" => Some("@runtime.utf16_utf8_to_utf16")
+    "std.utf16.utf8_to_utf16_into" => Some("@runtime.utf16_utf8_to_utf16_into")
     "std.slice.cmp" => Some("@runtime.slice_cmp")
     "std.f64.from_bits" => Some("@runtime.f64_from_bits")
     "std.f64.to_bits" => Some("@runtime.f64_to_bits")
@@ -397,8 +425,11 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.perf.now_ns"
             | "std.perf.rss_bytes"
             | "std.perf.heap_bytes" => return @ir.U64
+            "std.num.parse_u32" => return @ir.U32
             "std.num.parse_i64" => return @ir.I64
-            "std.bytes.find_byte" => return @ir.Option(@ir.U64)
+            "std.bytes.find_byte" | "std.bytes.rfind_byte" =>
+              return @ir.Option(@ir.U64)
+            "std.bytes.encode_utf8_at" => return @ir.U64
             "std.crypto.sha256"
             | "std.enc.base64_decode_vec"
             | "std.compress.deflate.inflate_raw" => return @ir.Array(@ir.U8)
@@ -419,6 +450,12 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "unorm.nfd"
             | "unorm.nfkc"
             | "unorm.nfkd"
+            | "unorm.title"
+            | "std.enc.hex_str"
+            | "std.enc.base64_str"
+            | "web.function_code"
+            | "web.DOMException_name"
+            | "web.DOMException_message"
             | "std.time.month_short" => return @ir.Str
             "std.bytes.load_u16_le" => return @ir.U16
             "std.bytes.load_u32_le" => return @ir.U32
@@ -1572,7 +1609,7 @@ fn emit_unit_expr(
     }
     IfLet(pat, scrut, tb, eb_opt) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent, ctx)
+      emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
@@ -1596,7 +1633,7 @@ fn emit_unit_expr(
     }
     Match(scrut, arms) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent, ctx)
+      emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       for arm in arms {
         emit_indent(buf, indent + 1)
@@ -2903,8 +2940,9 @@ fn emit_expr(
             }
           }
           if meth == "chars" && args.length() == 0 {
-            emit_operand_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_array()")
+            buf.write_string("@runtime.str_chars(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
             return
           }
           if meth == "append_copy" && args.length() == 1 {
@@ -3434,7 +3472,14 @@ fn emit_expr(
               ctx.enum_defs.contains(tname) => (Some(tname + "::" + meth), 0)
             _ =>
               match infer_expr_type(recv, ctx) {
-                @ir.Named(tname, _) => (Some(tname + "::" + meth), 1)
+                @ir.Named(tname, _) => {
+                  let local_t = rewrite_pkg_qualified(
+                    tname,
+                    ctx.pkg_imports,
+                    Map([]),
+                  )
+                  (Some(local_t + "::" + meth), 1)
+                }
                 _ => (None, 0)
               }
           }
@@ -3450,6 +3495,10 @@ fn emit_expr(
       }
       let param_tys : Array[@ir.TypeRef]? = match callee_key {
         Some(k) => ctx.fn_param_types.get(k)
+        None => None
+      }
+      let param_defs : Array[@ir.Expr?]? = match callee_key {
+        Some(k) => ctx.fn_param_defaults.get(k)
         None => None
       }
       // Collect copy-back ref wrappers for local mut vars / lvalues passed by ref
@@ -3527,6 +3576,28 @@ fn emit_expr(
             emit_call_arg(buf, args[i], needs_bs, expected_ty, indent, ctx)
           }
         }
+        match param_defs {
+          Some(defs) => {
+            let mut emitted_n = args.length()
+            for pidx = args.length() + arg_offset; pidx < defs.length(); pidx = pidx + 1 {
+              match defs[pidx] {
+                Some(dv) => {
+                  if emitted_n > 0 {
+                    buf.write_string(", ")
+                  }
+                  let expected_ty = match param_tys {
+                    Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
+                    None => @ir.Infer
+                  }
+                  emit_expr_with_hint(buf, dv, expected_ty, indent, ctx, false)
+                  emitted_n = emitted_n + 1
+                }
+                None => ()
+              }
+            }
+          }
+          None => ()
+        }
         buf.write_string("); ")
         for pair in ref_binds {
           emit_expr(buf, pair.1, indent, ctx)
@@ -3571,6 +3642,28 @@ fn emit_expr(
           None => @ir.Infer
         }
         emit_call_arg(buf, args[i], needs_bs, expected_ty, indent, ctx)
+      }
+      match param_defs {
+        Some(defs) => {
+          let mut emitted_n = args.length()
+          for pidx = args.length() + arg_offset; pidx < defs.length(); pidx = pidx + 1 {
+            match defs[pidx] {
+              Some(dv) => {
+                if emitted_n > 0 {
+                  buf.write_string(", ")
+                }
+                let expected_ty = match param_tys {
+                  Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
+                  None => @ir.Infer
+                }
+                emit_expr_with_hint(buf, dv, expected_ty, indent, ctx, false)
+                emitted_n = emitted_n + 1
+              }
+              None => ()
+            }
+          }
+        }
+        None => ()
       }
       buf.write_char(')')
     }
@@ -3623,7 +3716,7 @@ fn emit_expr(
           }
         _ => ()
       }
-      emit_expr(buf, recv, indent, ctx)
+      emit_operand_expr(buf, recv, indent, ctx)
       buf.write_char('.')
       buf.write_string(escape_ident(name))
     }
@@ -3660,13 +3753,13 @@ fn emit_expr(
           }
         }
         IntLit(_) => {
-          emit_expr(buf, recv, indent, ctx)
+          emit_operand_expr(buf, recv, indent, ctx)
           buf.write_char('[')
           emit_expr(buf, idx, indent, ctx)
           buf.write_char(']')
         }
         _ => {
-          emit_expr(buf, recv, indent, ctx)
+          emit_operand_expr(buf, recv, indent, ctx)
           buf.write_string("[(")
           emit_expr(buf, idx, indent, ctx)
           buf.write_string(").to_int()]")
@@ -3797,6 +3890,8 @@ fn emit_expr(
         "@runtime.WebHost"
       } else if name == "web.SyncHook" {
         "@runtime.WebSyncHook"
+      } else if name == "web.Handle" {
+        "@runtime.WebHandle"
       } else {
         escape_type_name(rewrite_pkg_qualified(name, ctx.pkg_imports, Map([])))
       }
@@ -3943,7 +4038,7 @@ fn emit_expr(
     }
     IfLet(pat, scrut, tb, eb_opt) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent, ctx)
+      emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
@@ -3967,7 +4062,7 @@ fn emit_expr(
     }
     Match(scrut, arms) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent, ctx)
+      emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       for arm in arms {
         emit_indent(buf, indent + 1)

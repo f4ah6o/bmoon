@@ -419,11 +419,13 @@ fn Parser::parse_param_list(self : Parser) -> Array[Param] {
       None
     }
     // Optional default parameter value `= expr`
-    if self.peek().kind == Eq {
+    let default_val : Expr? = if self.peek().kind == Eq {
       let _ = self.advance()
-      let _ = self.parse_expr(true)
+      Some(self.parse_expr(true))
+    } else {
+      None
     }
-    params.push({ name, is_mut, is_move, is_self, ty, span: p_span })
+    params.push({ name, is_mut, is_move, is_self, ty, default_val, span: p_span })
     self.skip_newlines()
     if self.peek().kind == Comma {
       let _ = self.advance()

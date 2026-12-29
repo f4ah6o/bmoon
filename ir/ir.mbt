@@ -137,6 +137,7 @@ pub(all) struct Param {
   ty : TypeRef
   is_mut : Bool
   pass_by_ref : Bool
+  default_val : Expr?
 }
 
 ///|
