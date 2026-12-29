@@ -538,7 +538,7 @@ jobs:
             FAIL=1
           fi
           (cd packages/bmoon_js && moon check diff_runner --target native > /tmp/warn_runner.log 2>&1)
-          if grep -A 5 -B 1 -E 'packages/bmoon_js/(engine|diff_runner)/' /tmp/warn_runner.log; then
+          if grep -E 'Warning: \[[0-9]+\]' -A 2 /tmp/warn_runner.log | grep -E '(^|[/[:space:]])(packages/bmoon_js/)?(engine|diff_runner)/'; then
             echo "ERROR: warnings detected in hand-written engine/ or diff_runner/ packages"
             FAIL=1
           else

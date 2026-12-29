@@ -32,6 +32,10 @@ for (const [code, count] of Object.entries(counts).sort()) {
     improvements.push(`[${code}]: ${count} < baseline ${maxAllowed}`);
   }
 }
+if (total > (baseline.total ?? 0)) {
+  failed = true;
+  regressions.push(`total: ${total} > baseline ${baseline.total ?? 0}`);
+}
 
 console.log(`WARNING_RATCHET label=${label} total=${total} baseline_total=${baseline.total ?? 0} codes=${JSON.stringify(counts)}`);
 if (improvements.length > 0) {

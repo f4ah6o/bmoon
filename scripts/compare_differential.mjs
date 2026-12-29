@@ -29,6 +29,10 @@ function loadJsonl(p) {
     const line = raw.trim();
     if (!line || !line.startsWith("{")) continue;
     const obj = JSON.parse(line);
+    if (map.has(obj.id)) {
+      console.error(`DUPLICATE_RESULT_ID file=${p} id=${obj.id}`);
+      process.exit(1);
+    }
     map.set(obj.id, obj);
     order.push(obj.id);
   }
@@ -90,6 +94,16 @@ const total = nodeData.order.length;
 if (total < 200) {
   console.error(`CORPUS_TOO_SMALL total=${total} (< 200)`);
   process.exit(1);
+}
+for (const [label, data] of [
+  ["native", nativeData],
+  ["js", jsData],
+  ["wasm-gc", wasmgcData],
+]) {
+  if (data.map.size !== total) {
+    console.error(`RESULT_COUNT_MISMATCH target=${label} got=${data.map.size} expected=${total}`);
+    process.exit(1);
+  }
 }
 
 let crossTargetDiffs = 0;
@@ -168,6 +182,6 @@ if (staleList.length > 0) {
   console.log(`STALE_KNOWN_DIFFS ids=${staleList.join(",")}`);
 }
 
-if (crossTargetDiffs > 0 || unclassifiedDiffs > 0) {
+if (crossTargetDiffs > 0 || unclassifiedDiffs > 0 || staleList.length > 0) {
   process.exit(1);
 }
