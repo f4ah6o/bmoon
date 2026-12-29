@@ -98,7 +98,6 @@ jobs:
             awk '/Expr Type Mismatch/{getline; h=$0; getline; w=$0; gsub(/^[ \t]+/, "", h); gsub(/^[ \t]+/, "", w); print h "  ==>  " w}' /tmp/js_check.log | sort | uniq -c | sort -rn | head -n 25
             echo "=== All Error blocks ==="
             awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 600
-            echo "=== Remaining context ==="
-            sed -n '41360,41382p;47710,47740p' generated/js/module.mbt | nl -ba
             exit 1
           }
+          moon test generated/js --target native
