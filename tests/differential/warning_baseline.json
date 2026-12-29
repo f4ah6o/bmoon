@@ -1,0 +1,17 @@
+{
+  "description": "Stage 4C warning baseline for generated/js (CI #182 verified). Any new warning code or count increase fails CI.",
+  "total": 2534,
+  "warnings": {
+    "0002": 11,
+    "0004": 1,
+    "0012": 11,
+    "0020": 2162,
+    "0023": 30,
+    "0024": 5,
+    "0027": 23,
+    "0033": 4,
+    "0035": 211,
+    "0046": 19,
+    "0092": 57
+  }
+}

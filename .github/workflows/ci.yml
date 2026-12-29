@@ -458,3 +458,97 @@ jobs:
           test "${OOM_RC}" -eq 3
           grep -q "HeapLimitError" /tmp/oom_err.txt
           echo "CLI_E2E_ALL_PASS"
+
+  stage4c-differential:
+    name: stage4c differential testing & warning ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned context-dot-dev/blood-browser
+        run: |
+          set -euo pipefail
+          git init /tmp/blood-browser
+          git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
+          git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
+          git -C /tmp/blood-browser checkout FETCH_HEAD
+
+      - name: Generate Pure MoonBit JS engine packages into packages/bmoon_js/generated
+        env:
+          BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
+          BMOON_VFS_ROOT: /tmp/blood-browser
+          BMOON_CORPUS_STRICT: "1"
+          BMOON_MAX_SKIPPED_TESTS: "0"
+          BMOON_MIN_EMITTED_TESTS: "391"
+          BMOON_OUT_DIR: packages/bmoon_js/generated
+          BMOON_PKG_PREFIX: f4ah6o/bmoon_js/generated
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
+        run: |
+          set -euo pipefail
+          moon run tools/corpus_check --target js
+
+      - name: Generate differential corpus MoonBit source
+        run: |
+          set -euo pipefail
+          node scripts/gen_diff_corpus.mjs tests/differential/corpus.json packages/bmoon_js/diff_runner/cases_gen.mbt
+
+      - name: Check warning ratchets (generated engine + hand-written engine/diff_runner)
+        working-directory: packages/bmoon_js
+        run: |
+          set -euo pipefail
+          moon check generated/js --target native > /tmp/warn_gen.log 2>&1
+          node ../../scripts/check_warning_ratchet.mjs /tmp/warn_gen.log ../../tests/differential/warning_baseline.json generated/js
+          moon check diff_runner --target native > /tmp/warn_runner.log 2>&1
+          if grep -E 'packages/bmoon_js/(engine|diff_runner)/' /tmp/warn_runner.log; then
+            echo "ERROR: warnings detected in hand-written engine/ or diff_runner/ packages"
+            exit 1
+          fi
+          echo "HANDWRITTEN_ZERO_WARNINGS_PASS"
+
+      - name: Run pinned Node.js 24 reference on differential corpus
+        run: |
+          set -euo pipefail
+          node -v
+          node scripts/run_node_ref.mjs tests/differential/corpus.json /tmp/diff_node.jsonl
+
+      - name: Run bmoon differential runner on native, js, wasm-gc, and wasm
+        working-directory: packages/bmoon_js
+        run: |
+          set -euo pipefail
+          echo "=== Running diff_runner (native) ==="
+          moon run diff_runner --target native --release > /tmp/diff_native.jsonl 2> /tmp/diff_native.err
+          echo "native lines=$(wc -l < /tmp/diff_native.jsonl)"
+          echo "=== Running diff_runner (js) ==="
+          moon run diff_runner --target js --release > /tmp/diff_js.jsonl 2> /tmp/diff_js.err
+          echo "js lines=$(wc -l < /tmp/diff_js.jsonl)"
+          echo "=== Running diff_runner (wasm-gc) ==="
+          moon run diff_runner --target wasm-gc --release > /tmp/diff_wasmgc.jsonl 2> /tmp/diff_wasmgc.err
+          echo "wasm-gc lines=$(wc -l < /tmp/diff_wasmgc.jsonl)"
+          echo "=== Running diff_runner (wasm, diagnostic) ==="
+          if moon run diff_runner --target wasm --release > /tmp/diff_wasm.jsonl 2> /tmp/diff_wasm.err; then
+            echo "WASM_DIFF_RUNNER_STATUS=PASS lines=$(wc -l < /tmp/diff_wasm.jsonl)"
+          else
+            echo "WASM_DIFF_RUNNER_STATUS=FAIL"
+            tail -n 30 /tmp/diff_wasm.err || true
+            rm -f /tmp/diff_wasm.jsonl
+          fi
+
+      - name: Compare differential results and enforce zero-unexplained-diff ratchet
+        run: |
+          set -euo pipefail
+          node scripts/compare_differential.mjs \
+            --node /tmp/diff_node.jsonl \
+            --native /tmp/diff_native.jsonl \
+            --js /tmp/diff_js.jsonl \
+            --wasmgc /tmp/diff_wasmgc.jsonl \
+            --wasm /tmp/diff_wasm.jsonl \
+            --known tests/differential/known_diffs.json
