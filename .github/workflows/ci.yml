@@ -87,4 +87,6 @@ jobs:
           moon check generated/js_regexp
           moon test generated/js_regexp --target native
           echo "=== DIAGNOSTIC: moon check generated/js_parse ==="
-          moon check generated/js_parse 2>&1 | head -n 220 || true
+          moon check generated/js_parse 2>&1 > /tmp/jp.log || true
+          echo "ERROR_COUNT=$(grep -c '^Error:' /tmp/jp.log || true)"
+          head -n 220 /tmp/jp.log

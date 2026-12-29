@@ -348,6 +348,13 @@ pub fn str_find(s : String, pat : String) -> UInt64? {
 }
 
 ///|
+pub fn[T : ToByteArray] text_from_utf8_lossy(b : T) -> String {
+  let bs = b.to_byte_array()
+  let buf : BytesBuf = { buf: bs }
+  buf.to_str()
+}
+
+///|
 pub fn[T : ToByteArray] text_from_utf8_slice(
   b : T,
 ) -> String raise Malformed {
@@ -478,26 +485,46 @@ pub fn bytes_decode_utf8_at(
 }
 
 ///|
-pub fn bytes_load_u16_le(buf : Array[Byte], offset : Int) -> UInt16 {
-  let b0 = buf[offset].to_int()
-  let b1 = buf[offset + 1].to_int()
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
+  buf : B,
+  offset : T,
+) -> UInt16 {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let b0 = bs[off].to_int()
+  let b1 = bs[off + 1].to_int()
   (b0 | (b1 << 8)).to_uint16()
 }
 
 ///|
-pub fn bytes_load_u32_le(buf : Array[Byte], offset : Int) -> UInt {
-  let b0 = buf[offset].to_uint()
-  let b1 = buf[offset + 1].to_uint()
-  let b2 = buf[offset + 2].to_uint()
-  let b3 = buf[offset + 3].to_uint()
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_le(
+  buf : B,
+  offset : T,
+) -> UInt {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let b0 = bs[off].to_uint()
+  let b1 = bs[off + 1].to_uint()
+  let b2 = bs[off + 2].to_uint()
+  let b3 = bs[off + 3].to_uint()
   b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
 ///|
-pub fn bytes_load_u64_le(buf : Array[Byte], offset : Int) -> UInt64 {
-  let lo = bytes_load_u32_le(buf, offset).to_uint64()
-  let hi = bytes_load_u32_le(buf, offset + 4).to_uint64()
-  lo | (hi << 32)
+pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_le(
+  buf : B,
+  offset : T,
+) -> UInt64 {
+  let bs = buf.to_byte_array()
+  let off = offset.blood_to_i32()
+  let n = bs.length()
+  let mut acc = 0UL
+  for i = 0; i < 8; i = i + 1 {
+    if off + i >= 0 && off + i < n {
+      acc = acc | (bs[off + i].to_uint64() << (i * 8))
+    }
+  }
+  acc
 }
 
 ///|

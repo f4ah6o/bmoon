@@ -228,6 +228,7 @@ fn emit_type_with_imports(
       }
       if name == "simd" && args.length() == 2 {
         match (args[0], args[1]) {
+          (@ir.U8, @ir.Named("16", _)) => return "@runtime.SimdU8x16"
           (@ir.U8, @ir.Named("32", _)) => return "@runtime.SimdU8x32"
           (@ir.U16, @ir.Named("16", _)) => return "@runtime.SimdU16x16"
           _ => ()

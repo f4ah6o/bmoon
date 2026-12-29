@@ -309,6 +309,172 @@ pub impl BloodSimd for SimdU16x16 with blood_simd_shl(self, other) {
 }
 
 ///|
+pub fn simd_boolx16_bitmask(m : SimdMask) -> UInt {
+  m.bitmask()
+}
+
+///|
+pub(all) struct SimdU8x16 {
+  lanes : FixedArray[Byte]
+}
+
+///|
+pub fn[T : BloodNum] simd_u8x16_splat(v : T) -> SimdU8x16 {
+  SimdU8x16::{ lanes: FixedArray::make(16, v.blood_to_u8()) }
+}
+
+///|
+pub fn simd_u8x16_from_array(arr : FixedArray[Byte]) -> SimdU8x16 {
+  SimdU8x16::{ lanes: FixedArray::makei(16, fn(i) { arr[i] }) }
+}
+
+///|
+pub fn[B : ToByteArray, T : BloodNum] simd_u8x16_load(
+  xs : B,
+  offset : T,
+) -> SimdU8x16 {
+  let bs = xs.to_byte_array()
+  let base = offset.blood_to_i32()
+  let n = bs.length()
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      let idx = base + i
+      if idx >= 0 && idx < n {
+        bs[idx]
+      } else {
+        b'\x00'
+      }
+    }),
+  }
+}
+
+///|
+pub fn simd_u8x16_swizzle(table : SimdU8x16, idx : SimdU8x16) -> SimdU8x16 {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      let k = idx.lanes[i].to_int()
+      if k < 16 {
+        table.lanes[k]
+      } else {
+        b'\x00'
+      }
+    }),
+  }
+}
+
+///|
+pub fn simd_u8x16_select(
+  mask : SimdMask,
+  a : SimdU8x16,
+  b : SimdU8x16,
+) -> SimdU8x16 {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      if mask.lanes[i] {
+        a.lanes[i]
+      } else {
+        b.lanes[i]
+      }
+    }),
+  }
+}
+
+///|
+pub impl BitAnd for SimdU8x16 with land(self, other) {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      (self.lanes[i].to_int() & other.lanes[i].to_int()).to_byte()
+    }),
+  }
+}
+
+///|
+pub impl BitOr for SimdU8x16 with lor(self, other) {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      (self.lanes[i].to_int() | other.lanes[i].to_int()).to_byte()
+    }),
+  }
+}
+
+///|
+pub impl BitXor for SimdU8x16 with lxor(self, other) {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      (self.lanes[i].to_int() ^ other.lanes[i].to_int()).to_byte()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_eq(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) { self.lanes[i] == other.lanes[i] }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_ne(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) { self.lanes[i] != other.lanes[i] }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_lt(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) {
+      self.lanes[i].to_int() < other.lanes[i].to_int()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_le(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) {
+      self.lanes[i].to_int() <= other.lanes[i].to_int()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_gt(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) {
+      self.lanes[i].to_int() > other.lanes[i].to_int()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_ge(self, other) {
+  SimdMask::{
+    lanes: FixedArray::makei(16, fn(i) {
+      self.lanes[i].to_int() >= other.lanes[i].to_int()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_shr(self, other) {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      (self.lanes[i].to_int() >> other.lanes[i].to_int()).to_byte()
+    }),
+  }
+}
+
+///|
+pub impl BloodSimd for SimdU8x16 with blood_simd_shl(self, other) {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      (self.lanes[i].to_int() << other.lanes[i].to_int()).to_byte()
+    }),
+  }
+}
+
+///|
 pub fn[T : BloodSimd] simd_eq(a : T, b : T) -> SimdMask {
   a.blood_simd_eq(b)
 }
