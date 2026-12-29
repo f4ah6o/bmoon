@@ -140,6 +140,7 @@ pub fn unorm_lower_locale(s : String, _locale : String) -> String {
 }
 
 ///|
-pub fn[T : BloodNum] unorm_combining_class(_cp : T) -> Byte {
+pub fn[T : BloodNum] unorm_combining_class(cp : T) -> Byte {
+  let _ = cp.blood_to_i32()
   b'\x00'
 }

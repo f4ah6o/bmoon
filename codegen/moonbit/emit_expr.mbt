@@ -2837,7 +2837,7 @@ fn emit_expr(
             return
           }
           if dotted == "Vec.with_capacity" && args.length() == 1 {
-            buf.write_string("Array(capacity=(")
+            buf.write_string("Array::new(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return
@@ -2847,7 +2847,7 @@ fn emit_expr(
             return
           }
           if dotted == "Map.with_capacity" && args.length() == 1 {
-            buf.write_string("Map([], capacity=(")
+            buf.write_string("Map::new(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return
@@ -2857,7 +2857,7 @@ fn emit_expr(
             return
           }
           if dotted == "Set.with_capacity" && args.length() == 1 {
-            buf.write_string("Set([], capacity=(")
+            buf.write_string("Set::new(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
             return

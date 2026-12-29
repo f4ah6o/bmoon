@@ -804,7 +804,8 @@ pub fn[T : BloodNum] bytes_store_u32_le_slice(
 }
 
 ///|
-pub fn[B : ToByteArray] crypto_sha256(_b : B) -> Array[Byte] {
+pub fn[B : ToByteArray] crypto_sha256(b : B) -> Array[Byte] {
+  let _ = b.to_byte_array()
   Array::make(32, b'\x00')
 }
 
@@ -823,9 +824,10 @@ pub fn[B : ToByteArray, M] enc_base64_decode_vec(
 ///|
 pub fn[B : ToByteArray, T : BloodNum] deflate_inflate_raw(
   b : B,
-  _max_out : T,
+  max_out : T,
 ) -> Array[Byte] raise Malformed {
   let bs = b.to_byte_array()
+  let _ = max_out.blood_to_i32()
   if bs.length() < 0 {
     raise Malformed(at=0UL)
   }
