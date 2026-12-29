@@ -47,9 +47,23 @@ pub fn simd_u8x32_from_array(arr : FixedArray[Int]) -> SimdU8x32 {
 }
 
 ///|
-pub fn simd_u8x32_load_slice(xs : Array[Byte], offset : UInt64) -> SimdU8x32 {
-  let base = offset.to_int()
-  SimdU8x32::{ lanes: FixedArray::makei(32, fn(i) { xs[base + i] }) }
+pub fn[B : ToByteArray, T : BloodNum] simd_u8x32_load_slice(
+  xs : B,
+  offset : T,
+) -> SimdU8x32 {
+  let bs = xs.to_byte_array()
+  let base = offset.blood_to_i32()
+  let n = bs.length()
+  SimdU8x32::{
+    lanes: FixedArray::makei(32, fn(i) {
+      let idx = base + i
+      if idx >= 0 && idx < n {
+        bs[idx]
+      } else {
+        b'\x00'
+      }
+    }),
+  }
 }
 
 ///|
@@ -310,6 +324,11 @@ pub impl BloodSimd for SimdU16x16 with blood_simd_shl(self, other) {
 
 ///|
 pub fn simd_boolx16_bitmask(m : SimdMask) -> UInt {
+  m.bitmask()
+}
+
+///|
+pub fn simd_boolx32_bitmask(m : SimdMask) -> UInt {
   m.bitmask()
 }
 

@@ -181,6 +181,28 @@ pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
 }
 
 ///|
+pub trait ByteSink {
+  blood_push_bytes(Self, Array[Byte]) -> Unit
+}
+
+///|
+pub impl ByteSink for Array[Byte] with blood_push_bytes(self, bs) {
+  for b in bs {
+    self.push(b)
+  }
+}
+
+///|
+pub impl ByteSink for BytesBuf with blood_push_bytes(self, bs) {
+  self.push_bytes(bs)
+}
+
+///|
+pub fn[D : ByteSink, S : ToByteArray] push_bytes(dst : D, src : S) -> Unit {
+  dst.blood_push_bytes(src.to_byte_array())
+}
+
+///|
 pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
   x.to_byte_array()
 }

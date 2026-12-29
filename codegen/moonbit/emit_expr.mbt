@@ -122,6 +122,8 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.simd.u8x16.swizzle" => Some("@runtime.simd_u8x16_swizzle")
     "std.simd.u8x16.select" => Some("@runtime.simd_u8x16_select")
     "std.simd.boolx16.bitmask" => Some("@runtime.simd_boolx16_bitmask")
+    "std.simd.boolx32.bitmask" => Some("@runtime.simd_boolx32_bitmask")
+    "std.simd.u8x32.load" => Some("@runtime.simd_u8x32_load_slice")
     "std.simd.u8x32.load_slice" => Some("@runtime.simd_u8x32_load_slice")
     "std.simd.u8x32.from_array" => Some("@runtime.simd_u8x32_from_array")
     "std.simd.u8x32.splat" => Some("@runtime.simd_u8x32_splat")
@@ -342,8 +344,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.simd.u8x16.swizzle"
             | "std.simd.u8x16.select" =>
               return @ir.Named("simd", [@ir.U8, @ir.Named("16", [])])
-            "std.simd.boolx16.bitmask" => return @ir.U32
-            "std.simd.u8x32.load_slice"
+            "std.simd.boolx16.bitmask" | "std.simd.boolx32.bitmask" =>
+              return @ir.U32
+            "std.simd.u8x32.load"
+            | "std.simd.u8x32.load_slice"
             | "std.simd.u8x32.from_array"
             | "std.simd.u8x32.splat"
             | "std.simd.u8x32.swizzle"
@@ -2474,6 +2478,14 @@ fn emit_expr(
           if meth == "wrapping_neg" && args.length() == 0 {
             buf.write_string("@runtime.wrapping_neg(")
             emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "push_bytes" && args.length() == 1 {
+            buf.write_string("@runtime.push_bytes(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
             buf.write_char(')')
             return
           }

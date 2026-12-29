@@ -89,4 +89,4 @@ jobs:
           echo "=== DIAGNOSTIC: moon check generated/js_parse ==="
           moon check generated/js_parse > /tmp/jp.log 2>&1 || true
           echo "ERROR_COUNT=$(grep -c '^Error:' /tmp/jp.log || true)"
-          head -n 220 /tmp/jp.log
+          awk '/^Error:/{c=8} c&&c--' /tmp/jp.log | head -n 220
