@@ -24,7 +24,7 @@ pub(all) struct EngineConfig {
   instruction_budget : UInt64
   timeout_ms : UInt64
   enable_console : Bool
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub fn EngineConfig::default() -> EngineConfig {
@@ -49,7 +49,7 @@ pub(all) enum JsErrorKind {
   HeapLimitError
   DisposedError
   RuntimeError
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) struct JsError {
@@ -60,12 +60,12 @@ pub(all) struct JsError {
   line : Int
   column : Int
   stack : String
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub suberror EngineError {
   EngineError(JsError)
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) enum JsHandleKind {
@@ -74,13 +74,13 @@ pub(all) enum JsHandleKind {
   Function
   Symbol
   Exception
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) struct JsHandle {
   id : Int
   kind : JsHandleKind
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) enum JsValue {
@@ -95,7 +95,7 @@ pub(all) enum JsValue {
   Function(JsHandle)
   Symbol(JsHandle)
   Exception(JsHandle)
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) enum ConsoleLevel {
@@ -103,13 +103,13 @@ pub(all) enum ConsoleLevel {
   Info
   Warn
   Error
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) struct ConsoleEntry {
   level : ConsoleLevel
   message : String
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub struct Engine {
