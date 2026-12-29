@@ -214,8 +214,8 @@ pub fn[R, V] web_unwrap(_rt : R, _v : V) -> WebUnwrap {
 }
 
 ///|
-pub fn[R, P, V] web_world_settle(_rt : R, _p : P, _v : V) -> Unit {
-  ()
+pub fn[R, P, V] web_world_settle(_rt : R, _p : P, v : V) -> V {
+  v
 }
 
 ///|

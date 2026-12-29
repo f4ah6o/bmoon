@@ -503,7 +503,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       }
       @ir.Infer
     }
-    Call(callee, _, args) => {
+    Call(callee, type_args, args) => {
       match ir_expr_chain_parts(callee) {
         Some(parts) =>
           match join_dot(parts) {
@@ -526,7 +526,9 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "fonts.sentence_breaks"
             | "fonts.grapheme_breaks" => return @ir.Array(@ir.U64)
             "Vec.filled" =>
-              if args.length() == 2 {
+              if type_args.length() == 1 {
+                return @ir.Array(type_args[0])
+              } else if args.length() == 2 {
                 let et = infer_expr_type(args[1].value, ctx)
                 if et != @ir.Infer {
                   return @ir.Array(et)
@@ -782,9 +784,29 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       }
       if arms.length() == 0 {
         @ir.Named("Result", [inner_ty, @ir.Named("Error", [])])
+      } else if arms.length() == 1 && blk.stmts.length() == 1 {
+        match (blk.stmts[0], inner_ty) {
+          (ExprStmt(last), @ir.Option(elem_ty)) if !expr_can_raise(last, ctx) =>
+            elem_ty
+          _ => inner_ty
+        }
       } else {
         inner_ty
       }
+    }
+    Match(scrut, arms) => {
+      let scrut_ty = infer_expr_type(scrut, ctx)
+      for arm in arms {
+        let av : Map[String, @ir.TypeRef] = Map([])
+        ctx.var_types.each(fn(k, v) { av[k] = v })
+        bind_pat_var_types(arm.pat, scrut_ty, ctx, av)
+        let ac : EmitCtx = { ..ctx, var_types: av }
+        let at = infer_expr_type(arm.body, ac)
+        if at != @ir.Infer && at != @ir.Unit && at != @ir.Never {
+          return at
+        }
+      }
+      @ir.Infer
     }
     If(_, tb, eb_opt) =>
       match eb_opt {
@@ -926,6 +948,30 @@ fn emit_expr_with_hint(
       emit_block_stmts_with_hint(buf, blk, hint, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
+      if as_operand {
+        buf.write_char(')')
+      }
+    }
+    If(cond, tb, eb_opt) => {
+      if as_operand {
+        buf.write_char('(')
+      }
+      buf.write_string("if ")
+      emit_operand_expr(buf, cond, indent, ctx)
+      buf.write_string(" {\n")
+      match eb_opt {
+        None => emit_unit_block_stmts(buf, tb, indent + 1, ctx)
+        Some(_) => emit_block_stmts_with_hint(buf, tb, hint, indent + 1, ctx)
+      }
+      emit_indent(buf, indent)
+      buf.write_char('}')
+      match eb_opt {
+        Some(eb) => {
+          buf.write_string(" else ")
+          emit_expr_with_hint(buf, eb, hint, indent, ctx, false)
+        }
+        None => ()
+      }
       if as_operand {
         buf.write_char(')')
       }
@@ -2024,6 +2070,12 @@ fn emit_block_stmts_impl(
         }
       }
       Let(PatTuple(ps), _is_mut, _ty, Some(init), None) => {
+        bind_pat_var_types(
+          PatTuple(ps),
+          infer_expr_type(init, blk_ctx),
+          blk_ctx,
+          blk_vars,
+        )
         let mut any_mut = false
         let mut_flags : Array[Bool] = []
         for p in ps {
@@ -3346,17 +3398,27 @@ fn emit_expr(
             return
           }
           if dotted == "Vec.filled" && args.length() == 2 {
-            if is_plain_struct_type(infer_expr_type(args[1].value, ctx), ctx) {
+            let elem_hint = if type_args.length() == 1 {
+              type_args[0]
+            } else {
+              @ir.Infer
+            }
+            let val_ty = if elem_hint != @ir.Infer {
+              elem_hint
+            } else {
+              infer_expr_type(args[1].value, ctx)
+            }
+            if is_plain_struct_type(val_ty, ctx) {
               buf.write_string("Array::makei((")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_string(").to_int(), fn(_) { (")
-              emit_expr(buf, args[1].value, indent, ctx)
+              emit_expr_with_hint(buf, args[1].value, elem_hint, indent, ctx, false)
               buf.write_string(")._bmoon_copy() })")
             } else {
               buf.write_string("Array::make((")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_string(").to_int(), ")
-              emit_expr(buf, args[1].value, indent, ctx)
+              emit_expr_with_hint(buf, args[1].value, elem_hint, indent, ctx, false)
               buf.write_char(')')
             }
             return
@@ -3832,6 +3894,20 @@ fn emit_expr(
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_char(')')
             return
+          }
+          if meth == "swap" && args.length() == 2 {
+            match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+              @ir.Array(_) | @ir.FixedArray(_, _) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".swap(@runtime.to_i32(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string("), @runtime.to_i32(")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_string("))")
+                return
+              }
+              _ => ()
+            }
           }
           if meth == "lines" && args.length() == 0 {
             buf.write_string("@runtime.str_lines(")
