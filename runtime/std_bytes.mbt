@@ -139,6 +139,46 @@ pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
 }
 
 ///|
+pub trait BloodLen {
+  blood_len(Self) -> UInt64
+}
+
+///|
+pub impl[T] BloodLen for Array[T] with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub impl[T] BloodLen for FixedArray[T] with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub impl BloodLen for Bytes with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub impl BloodLen for BytesBuf with blood_len(self) {
+  self.buf.length().to_uint64()
+}
+
+///|
+pub impl BloodLen for String with blood_len(self) {
+  bytes_of_str(self).length().to_uint64()
+}
+
+///|
+pub impl[K, V] BloodLen for Map[K, V] with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub fn[T : BloodLen] len(x : T) -> UInt64 {
+  x.blood_len()
+}
+
+///|
 pub fn[T] slice(arr : Array[T], start : Int, end : Int) -> Array[T] {
   let out : Array[T] = []
   let lo = if start < 0 { 0 } else { start }

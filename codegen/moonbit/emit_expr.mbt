@@ -870,8 +870,9 @@ fn emit_expr(
       match callee {
         Field(recv, meth) => {
           if meth == "len" && args.length() == 0 {
+            buf.write_string("@runtime.len(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".length().to_uint64()")
+            buf.write_char(')')
             return
           }
           if meth == "to_u8" && args.length() == 0 {
