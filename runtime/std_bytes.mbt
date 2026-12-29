@@ -455,6 +455,11 @@ pub impl ByteMutBuf for FixedArray[Byte] with blood_set_byte(self, idx, b) {
 }
 
 ///|
+pub impl ByteMutBuf for MutArrayView[Byte] with blood_set_byte(self, idx, b) {
+  self[idx] = b
+}
+
+///|
 pub fn[B : ByteMutBuf, T : BloodNum, C : BloodNum] bytes_encode_utf8_at(
   buf : B,
   offset : T,
@@ -1281,12 +1286,16 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_find_byte_range(
 }
 
 ///|
-pub fn[T : BloodNum] bytes_store_u32_le_slice(
-  buf : Array[Byte],
+pub fn[B : ByteMutBuf, T : BloodNum] bytes_store_u32_le_slice(
+  buf : B,
   offset : T,
   val : UInt,
 ) -> Unit {
-  bytes_store_u32_le(buf, offset.blood_to_i32(), val)
+  let off = offset.blood_to_i32()
+  buf.blood_set_byte(off, (val & 0xffU).to_byte())
+  buf.blood_set_byte(off + 1, ((val >> 8) & 0xffU).to_byte())
+  buf.blood_set_byte(off + 2, ((val >> 16) & 0xffU).to_byte())
+  buf.blood_set_byte(off + 3, ((val >> 24) & 0xffU).to_byte())
 }
 
 ///|
