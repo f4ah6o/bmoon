@@ -1812,3 +1812,16 @@ fn Parser::parse_provide_expr(self : Parser, start_span : Span) -> Expr {
   }
   Provide(svc, body, start_span)
 }
+
+///|
+/// Parse a single Blood expression from a source string (used for string interpolation).
+pub fn parse_expr_str(
+  source : String,
+  dialect? : BloodDialect = BloodDialect::latest(),
+) -> (Expr, Array[ParseError]) {
+  let tokens = tokenize(source, dialect~)
+  let p = Parser::new(tokens)
+  p.skip_newlines()
+  let expr = p.parse_expr(true)
+  (expr, p.errors)
+}
