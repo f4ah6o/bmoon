@@ -59,9 +59,15 @@ fn Parser::parse_type_params(self : Parser) -> Array[TypeParam] {
     let bounds : Array[TypeExpr] = []
     if self.peek().kind == Colon {
       let _ = self.advance()
+      if self.peek().kind == Question {
+        let _ = self.advance()
+      }
       bounds.push(self.parse_type())
       while self.peek().kind == Plus {
         let _ = self.advance()
+        if self.peek().kind == Question {
+          let _ = self.advance()
+        }
         bounds.push(self.parse_type())
       }
     }
@@ -71,11 +77,11 @@ fn Parser::parse_type_params(self : Parser) -> Array[TypeParam] {
     }
     params.push({ name, bounds, span: p_span })
     self.skip_newlines()
-    if self.peek().kind == Comma {
-      let _ = self.advance()
-    } else if self.peek_is_gt() {
+    if self.peek_is_gt() {
       let _ = self.consume_gt()
       break
+    } else if self.peek().kind == Comma {
+      let _ = self.advance()
     } else {
       self.push_error("expected ',' or '>' in type parameters", self.peek().span)
       let _ = self.advance()
@@ -110,11 +116,11 @@ fn Parser::parse_type_args(self : Parser) -> Array[TypeExpr] {
       _ => args.push(self.parse_type())
     }
     self.skip_newlines()
-    if self.peek().kind == Comma {
-      let _ = self.advance()
-    } else if self.peek_is_gt() {
+    if self.peek_is_gt() {
       let _ = self.consume_gt()
       break
+    } else if self.peek().kind == Comma {
+      let _ = self.advance()
     } else {
       self.push_error("expected ',' or '>' in type arguments", self.peek().span)
       break

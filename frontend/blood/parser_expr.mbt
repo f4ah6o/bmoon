@@ -962,16 +962,74 @@ fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
   if idx >= self.tokens.length() {
     return false
   }
-  // Check for `{ param (, param)* => ... }` or `{ => ... }`
+  // Check for `{ => ... }`
   if self.tokens[idx].kind == FatArrow {
     return true
   }
+  // Check for `{ (a: T, b: U) [-> Ret] => ... }`
+  if self.tokens[idx].kind == LParen {
+    idx = idx + 1
+    let mut depth = 1
+    while idx < self.tokens.length() && depth > 0 {
+      match self.tokens[idx].kind {
+        LParen => depth = depth + 1
+        RParen => depth = depth - 1
+        Eof => return false
+        _ => ()
+      }
+      idx = idx + 1
+    }
+    if depth != 0 {
+      return false
+    }
+    while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
+      idx = idx + 1
+    }
+    if idx < self.tokens.length() && self.tokens[idx].kind == Arrow {
+      idx = idx + 1
+      let mut tdepth = 0
+      while idx < self.tokens.length() {
+        match self.tokens[idx].kind {
+          LParen | LBracket | Lt => tdepth = tdepth + 1
+          RParen | RBracket | Gt =>
+            if tdepth > 0 {
+              tdepth = tdepth - 1
+            }
+          Shr =>
+            if tdepth >= 2 {
+              tdepth = tdepth - 2
+            } else {
+              tdepth = 0
+            }
+          FatArrow =>
+            if tdepth == 0 {
+              return true
+            }
+          RBrace | Newline | Semi | Eof => return false
+          _ => ()
+        }
+        idx = idx + 1
+      }
+      return false
+    }
+    return idx < self.tokens.length() && self.tokens[idx].kind == FatArrow
+  }
+  // Check for `{ [move|mut] param (, [move|mut] param)* [-> Ret] => ... }`
   while idx < self.tokens.length() {
+    while idx < self.tokens.length() {
+      match self.tokens[idx].kind {
+        Ident("move") | Ident("mut") | Ident("own") => idx = idx + 1
+        _ => break
+      }
+    }
+    if idx >= self.tokens.length() {
+      return false
+    }
     match self.tokens[idx].kind {
       Ident(_) => {
         idx = idx + 1
         if idx < self.tokens.length() && self.tokens[idx].kind == Colon {
-          // Optional type annotation on closure param: skip until `,` or `=>`
+          // Optional type annotation on closure param: skip until `,`, `->`, or `=>`
           idx = idx + 1
           let mut depth = 0
           while idx < self.tokens.length() {
@@ -981,7 +1039,13 @@ fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
                 if depth > 0 {
                   depth = depth - 1
                 }
-              Comma | FatArrow =>
+              Shr =>
+                if depth >= 2 {
+                  depth = depth - 2
+                } else {
+                  depth = 0
+                }
+              Comma | FatArrow | Arrow =>
                 if depth == 0 {
                   break
                 }
@@ -996,6 +1060,32 @@ fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
           while idx < self.tokens.length() && self.tokens[idx].kind == Newline {
             idx = idx + 1
           }
+        } else if idx < self.tokens.length() && self.tokens[idx].kind == Arrow {
+          idx = idx + 1
+          let mut tdepth = 0
+          while idx < self.tokens.length() {
+            match self.tokens[idx].kind {
+              LParen | LBracket | Lt => tdepth = tdepth + 1
+              RParen | RBracket | Gt =>
+                if tdepth > 0 {
+                  tdepth = tdepth - 1
+                }
+              Shr =>
+                if tdepth >= 2 {
+                  tdepth = tdepth - 2
+                } else {
+                  tdepth = 0
+                }
+              FatArrow =>
+                if tdepth == 0 {
+                  return true
+                }
+              RBrace | Newline | Semi | Eof => return false
+              _ => ()
+            }
+            idx = idx + 1
+          }
+          return false
         } else if idx < self.tokens.length() &&
           self.tokens[idx].kind == FatArrow {
           return true
@@ -1013,11 +1103,30 @@ fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
 fn Parser::parse_trailing_closure(self : Parser) -> Expr {
   let open_tok = self.advance() // consume `{`
   self.skip_newlines()
-  let params : Array[Param] = []
-  if self.peek().kind != FatArrow {
+  let params : Array[Param] = if self.peek().kind == LParen {
+    self.parse_param_list()
+  } else if self.peek().kind == FatArrow {
+    []
+  } else {
+    let ps : Array[Param] = []
     while true {
       self.skip_newlines()
       let p_span = self.peek().span
+      let mut is_mut = false
+      let mut is_move = false
+      while true {
+        match self.peek().kind {
+          Ident("mut") => {
+            is_mut = true
+            let _ = self.advance()
+          }
+          Ident("move") | Ident("own") => {
+            is_move = true
+            let _ = self.advance()
+          }
+          _ => break
+        }
+      }
       let name = match self.peek().kind {
         Ident(n) => {
           let _ = self.advance()
@@ -1031,14 +1140,23 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
       } else {
         None
       }
-      params.push({ name, is_mut: false, is_move: false, is_self: false, ty, span: p_span })
+      ps.push({ name, is_mut, is_move, is_self: false, ty, span: p_span })
       if self.peek().kind == Comma {
         let _ = self.advance()
       } else {
         break
       }
     }
+    ps
   }
+  self.skip_newlines()
+  let ret : TypeExpr? = if self.peek().kind == Arrow {
+    let _ = self.advance()
+    Some(self.parse_type())
+  } else {
+    None
+  }
+  self.skip_newlines()
   if self.peek().kind == FatArrow {
     let _ = self.advance()
   }
@@ -1059,7 +1177,7 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
       let _ = self.advance()
     }
   }
-  Closure(params, None, BlockExpr({ stmts, span: open_tok.span }), open_tok.span)
+  Closure(params, ret, BlockExpr({ stmts, span: open_tok.span }), open_tok.span)
 }
 
 ///|
@@ -1204,7 +1322,12 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
         }
       }
     }
-    LBrace => BlockExpr(self.parse_block())
+    LBrace =>
+      if self.looks_like_trailing_closure() {
+        self.parse_trailing_closure()
+      } else {
+        BlockExpr(self.parse_block())
+      }
     LParen => {
       let open_tok = self.advance()
       self.skip_newlines()

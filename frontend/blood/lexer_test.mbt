@@ -149,3 +149,37 @@ test "parse control flow, match, try-catch, generics, and mut args" {
   assert_true(stats.stmt_count >= 5)
   assert_true(stats.expr_count >= 15)
 }
+
+///|
+test "parse blood dialect extensions: closures, nested generics, bounds, comprehensions, is/catch/assert/fail" {
+  let src =
+    #|namespace js.ext
+    #|
+    #|priv fn swap<T: ?Discard>(mut a: T, mut b: T) {
+    #|    let tmp = a
+    #|    a = b
+    #|    b = tmp
+    #|}
+    #|
+    #|priv fn build(strs: Vec<Vec<u32>>, v: view [u8]) -> Vec<u32> fails { Throw } {
+    #|    assert strs.any({ x => x.len() > 0 })
+    #|    let ys = [x + 1 for x in v if x > 0]
+    #|    strs.drain_with { move s => s.clear() }
+    #|    strs.sort_by { (a: Vec<u32>, b: Vec<u32>) -> Ordering => std.slice.cmp(a, b) }
+    #|    if v is .Empty {
+    #|        fail Throw { v: 0 }
+    #|    }
+    #|    let res = helper() catch { _ => 0 }
+    #|    ys
+    #|}
+    #|
+    #|test "seeded" (seed: u64) {
+    #|    assert seed >= 0
+    #|}
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+  assert_eq(parsed.items.length(), 3)
+  let stats = @blood.analyze_file(parsed)
+  assert_eq(stats.fn_count, 2)
+  assert_true(stats.external_refs.contains("std.slice.cmp"))
+}
