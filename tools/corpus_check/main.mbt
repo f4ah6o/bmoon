@@ -276,9 +276,9 @@ fn main {
     ("js.num", true),
     ("js.big", true),
     ("js.date", true),
-    ("js.sym", true),
     ("js.regexp", true),
-    ("js.wasm", true),
+    ("js.ast", true),
+    ("js.parse", true),
   ])
   let all_renamed_consts : Map[String, String] = Map([])
   for m in lowered.modules {
@@ -298,6 +298,18 @@ fn main {
         Some(ast_m) => merge_ir_modules("js.parse", [ast_m, m])
         None => m
       }
+    } else if m.name == "js" {
+      let scc : Array[@ir.Module] = []
+      match mod_by_name.get("js.sym") {
+        Some(sm) => scc.push(sm)
+        None => ()
+      }
+      match mod_by_name.get("js.wasm") {
+        Some(wm) => scc.push(wm)
+        None => ()
+      }
+      scc.push(m)
+      merge_ir_modules("js", scc)
     } else {
       m
     }
@@ -306,8 +318,13 @@ fn main {
     if m.name == "js.parse" {
       pkg_imports["js.ast"] = ""
       pkg_imports["js.parse"] = ""
+    } else if m.name == "js" {
+      pkg_imports["js"] = ""
+      pkg_imports["js.sym"] = ""
+      pkg_imports["js.wasm"] = ""
     }
     let dep_pkgs : Array[String] = []
+    let dep_seen : Map[String, Bool] = Map([])
     for i = 0; i < emit_mod.imports.length(); i = i + 1 {
       let imp = emit_mod.imports[i]
       if i > 0 {
@@ -315,9 +332,14 @@ fn main {
       }
       imp_buf.write_string(imp)
       if sibling_pkgs.contains(imp) && imp != emit_mod.name {
-        let dir_name = module_dir_name(imp)
+        let dir_name = if imp == "js.ast" {
+          "js_parse"
+        } else {
+          module_dir_name(imp)
+        }
         pkg_imports[imp] = "@" + dir_name
-        if out_dir.length() > 0 {
+        if out_dir.length() > 0 && !dep_seen.contains(dir_name) {
+          dep_seen[dir_name] = true
           dep_pkgs.push("f4ah6o/bmoon/" + out_dir + "/" + dir_name)
         }
       }
