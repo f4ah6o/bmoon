@@ -2,9 +2,14 @@
 priv struct EmitCtx {
   error_types : Map[String, Bool]
   struct_defs : Map[String, @ir.StructDef]
+  enum_defs : Map[String, Bool]
+  renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
+  fn_param_types : Map[String, Array[@ir.TypeRef]]
+  fn_ret_types : Map[String, @ir.TypeRef]
+  var_types : Map[String, @ir.TypeRef]
 }
 
 ///|
@@ -247,29 +252,64 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
   for s in m.structs {
     struct_defs[s.name] = s
   }
+  let enum_defs : Map[String, Bool] = Map([])
+  for e in m.enums {
+    enum_defs[e.name] = true
+  }
+  let renamed_consts : Map[String, String] = Map([])
+  for c in m.consts {
+    let use_const = !c.is_mut &&
+      starts_with_upper(c.name) &&
+      (match c.value {
+        Some(v) => is_const_literal(v)
+        None => false
+      })
+    if !use_const && starts_with_upper(c.name) {
+      renamed_consts[c.name] = "c_" + c.name
+    }
+  }
   let fn_byte_slice_params : Map[String, Array[Bool]] = Map([])
   let fn_ref_params : Map[String, Array[Bool]] = Map([])
+  let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
+  let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   for f in m.functions {
     match f.receiver {
       None => {
         let bs : Array[Bool] = []
         let rp : Array[Bool] = []
+        let pt : Array[@ir.TypeRef] = []
         for p in f.params {
           bs.push(p.ty == @ir.Array(@ir.U8))
           rp.push(p.pass_by_ref)
+          pt.push(p.ty)
         }
         fn_byte_slice_params[f.name] = bs
         fn_ref_params[f.name] = rp
+        fn_param_types[f.name] = pt
+        if f.ret_type != @ir.Infer {
+          fn_ret_types[f.name] = f.ret_type
+        }
       }
       Some(_) => ()
+    }
+  }
+  let var_types : Map[String, @ir.TypeRef] = Map([])
+  for c in m.consts {
+    if c.ty != @ir.Infer {
+      var_types[c.name] = c.ty
     }
   }
   {
     error_types,
     struct_defs,
+    enum_defs,
+    renamed_consts,
     ref_params: Map([]),
     fn_byte_slice_params,
     fn_ref_params,
+    fn_param_types,
+    fn_ret_types,
+    var_types,
   }
 }
 
@@ -319,9 +359,123 @@ fn emit_suberror_def(
 }
 
 ///|
+fn collect_mutated_fields_expr(e : @ir.Expr, out : Map[String, Bool]) -> Unit {
+  match e {
+    Call(callee, _, args) => {
+      collect_mutated_fields_expr(callee, out)
+      for a in args {
+        collect_mutated_fields_expr(a.value, out)
+      }
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => collect_mutated_fields_expr(inner, out)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      collect_mutated_fields_expr(a, out)
+      collect_mutated_fields_expr(b, out)
+    }
+    TupleExpr(es) | ArrayLit(es) =>
+      for x in es {
+        collect_mutated_fields_expr(x, out)
+      }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      collect_mutated_fields_block(blk, out)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) => {
+      collect_mutated_fields_expr(c, out)
+      collect_mutated_fields_block(tb, out)
+      match eb {
+        Some(x) => collect_mutated_fields_expr(x, out)
+        None => ()
+      }
+    }
+    Match(scrut, arms) => {
+      collect_mutated_fields_expr(scrut, out)
+      for arm in arms {
+        collect_mutated_fields_expr(arm.body, out)
+      }
+    }
+    TryCatch(blk, arms) => {
+      collect_mutated_fields_block(blk, out)
+      for arm in arms {
+        collect_mutated_fields_expr(arm.body, out)
+      }
+    }
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+      collect_mutated_fields_expr(c, out)
+      collect_mutated_fields_block(blk, out)
+    }
+    Closure(_, _, body) => collect_mutated_fields_expr(body, out)
+    _ => ()
+  }
+}
+
+///|
+fn collect_mutated_fields_block(
+  blk : @ir.Block,
+  out : Map[String, Bool],
+) -> Unit {
+  for stmt in blk.stmts {
+    match stmt {
+      Assign(_, lhs, rhs) => {
+        match lhs {
+          Field(_, fname) => out[fname] = true
+          _ => ()
+        }
+        collect_mutated_fields_expr(lhs, out)
+        collect_mutated_fields_expr(rhs, out)
+      }
+      Let(_, _, _, init_opt, else_opt) => {
+        match init_opt {
+          Some(e) => collect_mutated_fields_expr(e, out)
+          None => ()
+        }
+        match else_opt {
+          Some(b) => collect_mutated_fields_block(b, out)
+          None => ()
+        }
+      }
+      TryFinally(body, defers) => {
+        collect_mutated_fields_block(body, out)
+        for d in defers {
+          collect_mutated_fields_expr(d, out)
+        }
+      }
+      Return(e_opt) | Break(_, e_opt) =>
+        match e_opt {
+          Some(e) => collect_mutated_fields_expr(e, out)
+          None => ()
+        }
+      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) => {
+        collect_mutated_fields_expr(c, out)
+        collect_mutated_fields_block(b, out)
+      }
+      Loop(_, b) => collect_mutated_fields_block(b, out)
+      ExprStmt(e) => collect_mutated_fields_expr(e, out)
+      Continue(_) => ()
+    }
+  }
+}
+
+///|
 /// Emit Pure MoonBit source code from a Core IR module.
 pub fn emit_module(m : @ir.Module) -> String {
   let ctx = build_emit_ctx(m)
+  let mutated_fields : Map[String, Bool] = Map([])
+  for f in m.functions {
+    match f.body {
+      Some(blk) => collect_mutated_fields_block(blk, mutated_fields)
+      None => ()
+    }
+  }
+  for t in m.tests {
+    collect_mutated_fields_block(t.body, mutated_fields)
+  }
   let buf = StringBuilder()
   buf.write_string("// Generated by bmoon from module: ")
   buf.write_string(m.name)
@@ -361,7 +515,10 @@ pub fn emit_module(m : @ir.Module) -> String {
     buf.write_string(" {\n")
     if s.fields.length() > 0 {
       for f in s.fields {
-        buf.write_string("  mut ")
+        buf.write_string("  ")
+        if s.is_pub || mutated_fields.contains(f.name) {
+          buf.write_string("mut ")
+        }
         buf.write_string(escape_ident(f.name))
         buf.write_string(" : ")
         buf.write_string(emit_type(f.ty))
@@ -460,7 +617,10 @@ pub fn emit_module(m : @ir.Module) -> String {
       if c.is_mut {
         buf.write_string("mut ")
       }
-      buf.write_string(escape_ident(c.name))
+      match ctx.renamed_consts.get(c.name) {
+        Some(renamed) => buf.write_string(renamed)
+        None => buf.write_string(escape_ident(c.name))
+      }
     }
     if c.ty != @ir.Infer {
       buf.write_string(" : ")
@@ -479,12 +639,17 @@ pub fn emit_module(m : @ir.Module) -> String {
     emit_func_sig(buf, f, false)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
+    let fn_vars : Map[String, @ir.TypeRef] = Map([])
+    ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
     for p in f.params {
       if p.pass_by_ref {
         fn_refs[p.name] = true
       }
+      if p.ty != @ir.Infer {
+        fn_vars[p.name] = p.ty
+      }
     }
-    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs }
+    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs, var_types: fn_vars }
     match f.body {
       Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
       None => buf.write_string("  abort(\"unimplemented\")\n")

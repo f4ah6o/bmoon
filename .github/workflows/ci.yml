@@ -67,14 +67,16 @@ jobs:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
           BMOON_CORPUS_STRICT: "1"
           BMOON_OUT_DIR: generated
-          BMOON_EMIT_MODULES: js.regexp.data,js.json
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num
         run: |
           set -euo pipefail
           moon run tools/corpus_check --target js
 
-      - name: Stage 3B compile-check & test generated leaf modules (js.regexp.data, js.json)
+      - name: Stage 3C compile-check & test generated leaf modules (js.regexp.data, js.json, js.num)
         run: |
           set -euo pipefail
           moon check generated/js_regexp_data
           moon check generated/js_json
           moon test generated/js_json --target js
+          moon check generated/js_num
+          moon test generated/js_num --target js

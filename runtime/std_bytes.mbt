@@ -15,6 +15,23 @@ pub fn BytesBuf::new() -> BytesBuf {
 }
 
 ///|
+pub fn[T : BloodNum] BytesBuf::with_capacity(n : T) -> BytesBuf {
+  { buf: Array(capacity=n.blood_to_i32()) }
+}
+
+///|
+pub fn BytesBuf::view_of(self : BytesBuf) -> Array[Byte] {
+  self.buf
+}
+
+///|
+pub fn BytesBuf::truncate(self : BytesBuf, n : Int) -> Unit {
+  while self.buf.length() > n {
+    ignore(self.buf.pop())
+  }
+}
+
+///|
 pub fn BytesBuf::push_byte(self : BytesBuf, b : Byte) -> Unit {
   self.buf.push(b)
 }
@@ -24,6 +41,11 @@ pub fn BytesBuf::push_bytes(self : BytesBuf, bs : Array[Byte]) -> Unit {
   for b in bs {
     self.buf.push(b)
   }
+}
+
+///|
+pub fn BytesBuf::push_str(self : BytesBuf, s : String) -> Unit {
+  self.push_bytes(bytes_of_str(s))
 }
 
 ///|
@@ -134,6 +156,15 @@ pub impl ToByteArray for BytesBuf with to_byte_array(self) {
 }
 
 ///|
+pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
+  let out : Array[Byte] = Array(capacity=self.length())
+  for i = 0; i < self.length(); i = i + 1 {
+    out.push(self[i])
+  }
+  out
+}
+
+///|
 pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
   x.to_byte_array()
 }
@@ -179,19 +210,150 @@ pub fn[T : BloodLen] len(x : T) -> UInt64 {
 }
 
 ///|
-pub fn[T] slice(arr : Array[T], start : Int, end : Int) -> Array[T] {
+pub trait Sliceable {
+  blood_slice(Self, Int, Int) -> Self
+  blood_slice_from(Self, Int) -> Self
+}
+
+///|
+pub impl[T] Sliceable for Array[T] with blood_slice(self, start, end) {
   let out : Array[T] = []
   let lo = if start < 0 { 0 } else { start }
-  let hi = if end > arr.length() { arr.length() } else { end }
+  let hi = if end > self.length() { self.length() } else { end }
   for i = lo; i < hi; i = i + 1 {
-    out.push(arr[i])
+    out.push(self[i])
   }
   out
 }
 
 ///|
-pub fn[T] slice_from(arr : Array[T], start : Int) -> Array[T] {
-  slice(arr, start, arr.length())
+pub impl[T] Sliceable for Array[T] with blood_slice_from(self, start) {
+  Sliceable::blood_slice(self, start, self.length())
+}
+
+///|
+pub impl[T] Sliceable for FixedArray[T] with blood_slice(self, start, end) {
+  let lo = if start < 0 {
+    0
+  } else if start > self.length() {
+    self.length()
+  } else {
+    start
+  }
+  let hi = if end < lo {
+    lo
+  } else if end > self.length() {
+    self.length()
+  } else {
+    end
+  }
+  let n = hi - lo
+  if n == 0 {
+    return []
+  }
+  FixedArray::makei(n, fn(i) { self[lo + i] })
+}
+
+///|
+pub impl[T] Sliceable for FixedArray[T] with blood_slice_from(self, start) {
+  Sliceable::blood_slice(self, start, self.length())
+}
+
+///|
+pub impl Sliceable for Bytes with blood_slice(self, start, end) {
+  let lo = if start < 0 {
+    0
+  } else if start > self.length() {
+    self.length()
+  } else {
+    start
+  }
+  let hi = if end < lo {
+    lo
+  } else if end > self.length() {
+    self.length()
+  } else {
+    end
+  }
+  let n = hi - lo
+  Bytes::makei(n, fn(i) { self[lo + i] })
+}
+
+///|
+pub impl Sliceable for Bytes with blood_slice_from(self, start) {
+  Sliceable::blood_slice(self, start, self.length())
+}
+
+///|
+pub impl Sliceable for String with blood_slice(self, start, end) {
+  let lo = if start < 0 {
+    0
+  } else if start > self.length() {
+    self.length()
+  } else {
+    start
+  }
+  let hi = if end < lo {
+    lo
+  } else if end > self.length() {
+    self.length()
+  } else {
+    end
+  }
+  self.clamped_view(start=lo, end=hi).to_owned()
+}
+
+///|
+pub impl Sliceable for String with blood_slice_from(self, start) {
+  Sliceable::blood_slice(self, start, self.length())
+}
+
+///|
+pub fn[T : Sliceable] slice(x : T, start : Int, end : Int) -> T {
+  x.blood_slice(start, end)
+}
+
+///|
+pub fn[T : Sliceable] slice_from(x : T, start : Int) -> T {
+  x.blood_slice_from(start)
+}
+
+///|
+pub fn str_byte(s : String, i : Int) -> Byte {
+  bytes_of_str(s)[i]
+}
+
+///|
+pub fn[T : ToByteArray] text_from_utf8_slice(
+  b : T,
+) -> String raise Malformed {
+  let bs = b.to_byte_array()
+  if bs.length() < 0 {
+    raise Malformed(at=0UL)
+  }
+  let buf : BytesBuf = { buf: bs }
+  buf.to_str()
+}
+
+///|
+pub fn text_decimal_len(n : UInt64) -> UInt64 {
+  if n < 10UL {
+    1UL
+  } else if n < 100UL {
+    2UL
+  } else if n < 1000UL {
+    3UL
+  } else if n < 10000UL {
+    4UL
+  } else {
+    let mut x = n
+    let mut d = 0UL
+    while x > 0UL {
+      x = x / 10UL
+      d = d + 1UL
+    }
+    d
+  }
 }
 
 ///|
