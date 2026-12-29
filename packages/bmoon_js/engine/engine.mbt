@@ -436,9 +436,9 @@ fn Context::from_raw(self : Context, v : @js.Value) -> JsValue {
     Symbol(self.root_handle(v, JsHandleKind::Symbol))
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.c_CLASS_ERROR {
+    if cls == @js.CLASS_ERROR {
       Exception(self.root_handle(v, JsHandleKind::Exception))
-    } else if cls == @js.c_CLASS_ARRAY {
+    } else if cls == @js.CLASS_ARRAY {
       Array(self.root_handle(v, JsHandleKind::Array))
     } else if self.rt.is_callable(v) {
       Function(self.root_handle(v, JsHandleKind::Function))
@@ -785,7 +785,7 @@ pub fn Context::array_length(
   handle : JsHandle,
 ) -> Int raise EngineError {
   let arr = self.resolve_handle(handle)
-  if self.rt.class_of(arr) == @js.c_CLASS_ARRAY {
+  if self.rt.class_of(arr) == @js.CLASS_ARRAY {
     self.rt.array_len(arr.ix()).reinterpret_as_int()
   } else {
     match self.get_property(handle, "length") {
@@ -912,7 +912,7 @@ fn Context::format_raw_depth(
     }
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.c_CLASS_ERROR {
+    if cls == @js.CLASS_ERROR {
       return self.rt.error_summary(v)
     }
     if self.rt.is_callable(v) {
@@ -922,10 +922,10 @@ fn Context::format_raw_depth(
       return "[Circular]"
     }
     if depth <= 0 {
-      return if cls == @js.c_CLASS_ARRAY { "[Array]" } else { "[Object]" }
+      return if cls == @js.CLASS_ARRAY { "[Array]" } else { "[Object]" }
     }
     ancestors.push(v.bits)
-    let out = if cls == @js.c_CLASS_ARRAY {
+    let out = if cls == @js.CLASS_ARRAY {
       let n = self.rt.array_len(v.ix()).reinterpret_as_int()
       let sb = StringBuilder()
       sb.write_char('[')
@@ -1031,7 +1031,7 @@ fn Context::raw_to_json_value(
     "{\"type\":\"symbol\",\"value\":" + json_escape_str(desc) + "}"
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.c_CLASS_ERROR {
+    if cls == @js.CLASS_ERROR {
       return "{\"type\":\"exception\",\"value\":" +
         json_escape_str(self.rt.error_summary(v)) +
         "}"
@@ -1046,7 +1046,7 @@ fn Context::raw_to_json_value(
       return "{\"type\":\"truncated\"}"
     }
     ancestors.push(v.bits)
-    let out = if cls == @js.c_CLASS_ARRAY {
+    let out = if cls == @js.CLASS_ARRAY {
       let n = self.rt.array_len(v.ix()).reinterpret_as_int()
       let sb = StringBuilder()
       sb.write_string("{\"type\":\"array\",\"value\":[")
