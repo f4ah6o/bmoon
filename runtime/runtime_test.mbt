@@ -120,3 +120,34 @@ test "bytes_utf8_step distinguishes truncated prefixes from malformed bytes" {
   assert_eq(utf8_step_err_at([b'\x80'], 0UL), Some(0UL))
   assert_eq(utf8_step_err_at([b'\xc0', b'\x80'], 0UL), Some(0UL))
 }
+
+///|
+fn from_utf8_err_at(bs : Array[Byte]) -> UInt64? {
+  try {
+    ignore(@runtime.text_from_utf8_slice(bs))
+    None
+  } catch {
+    @runtime.Malformed(at~) => Some(at)
+  }
+}
+
+///|
+test "text_from_utf8_slice validates strict UTF-8 and preserves lossy recovery" {
+  assert_eq(@runtime.text_from_utf8_slice([b'a', b'b', b'c']), "abc")
+  assert_eq(
+    @runtime.text_from_utf8_slice([b'\xe2', b'\x82', b'\xac']),
+    "€",
+  )
+  // Invalid byte 0xff
+  assert_eq(from_utf8_err_at([b'a', b'\xff', b'b']), Some(1UL))
+  // Overlong encodings
+  assert_eq(from_utf8_err_at([b'\xc0', b'\x80']), Some(0UL))
+  assert_eq(from_utf8_err_at([b'\xe0', b'\x80', b'\x80']), Some(1UL))
+  // UTF-16 surrogate U+D800
+  assert_eq(from_utf8_err_at([b'\xed', b'\xa0', b'\x80']), Some(1UL))
+  // Truncated multi-byte sequences
+  assert_eq(from_utf8_err_at([b'\xe2', b'\x82']), Some(2UL))
+  assert_eq(from_utf8_err_at([b'\xf0', b'\x9f', b'\x98']), Some(3UL))
+  // Lossy decoding still succeeds without raising
+  assert_true(@runtime.text_from_utf8_lossy([b'a', b'\xff', b'b']).length() > 0)
+}

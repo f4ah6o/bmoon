@@ -1141,8 +1141,10 @@ pub fn[T : ToByteArray] text_from_utf8_slice(
   b : T,
 ) -> String raise Malformed {
   let bs = b.to_byte_array()
-  if bs.length() < 0 {
-    raise Malformed(at=0UL)
+  let n = bs.length().to_uint64()
+  let mut i = 0UL
+  while i < n {
+    i = i + bytes_utf8_step(bs, i)
   }
   let buf : BytesBuf = { buf: bs }
   buf.to_str()
