@@ -111,7 +111,13 @@ pub let f64_nan : Double = 0x7ff8_0000_0000_0000UL.reinterpret_as_double()
 pub let f64_e : Double = 2.718281828459045
 
 ///|
-pub fn u64_mul_wide(a : UInt64, b : UInt64) -> (UInt64, UInt64) {
+pub(all) struct U64Wide {
+  hi : UInt64
+  lo : UInt64
+}
+
+///|
+pub fn u64_mul_wide(a : UInt64, b : UInt64) -> U64Wide {
   let mask = 0xffff_ffffUL
   let a_lo = a & mask
   let a_hi = a >> 32
@@ -124,7 +130,52 @@ pub fn u64_mul_wide(a : UInt64, b : UInt64) -> (UInt64, UInt64) {
   let mid = (p0 >> 32) + (p1 & mask) + (p2 & mask)
   let lo = (p0 & mask) | (mid << 32)
   let hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32)
-  (hi, lo)
+  { hi, lo }
+}
+
+///|
+pub fn f64_to_shortest_compact(x : Double) -> String {
+  x.to_string()
+}
+
+///|
+pub trait BloodInt {
+  blood_wrapping_neg(Self) -> Self
+}
+
+///|
+pub impl BloodInt for Byte with blood_wrapping_neg(self) {
+  (0 - self.to_int()).to_byte()
+}
+
+///|
+pub impl BloodInt for UInt16 with blood_wrapping_neg(self) {
+  (0 - self.to_int()).to_uint16()
+}
+
+///|
+pub impl BloodInt for UInt with blood_wrapping_neg(self) {
+  0U - self
+}
+
+///|
+pub impl BloodInt for UInt64 with blood_wrapping_neg(self) {
+  0UL - self
+}
+
+///|
+pub impl BloodInt for Int with blood_wrapping_neg(self) {
+  -self
+}
+
+///|
+pub impl BloodInt for Int64 with blood_wrapping_neg(self) {
+  -self
+}
+
+///|
+pub fn[T : BloodInt] wrapping_neg(x : T) -> T {
+  x.blood_wrapping_neg()
 }
 
 ///|

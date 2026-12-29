@@ -44,6 +44,11 @@ pub fn BytesBuf::push_bytes(self : BytesBuf, bs : Array[Byte]) -> Unit {
 }
 
 ///|
+pub fn BytesBuf::push_str(self : BytesBuf, s : String) -> Unit {
+  self.push_bytes(bytes_of_str(s))
+}
+
+///|
 pub fn BytesBuf::as_bytes(self : BytesBuf) -> Array[Byte] {
   self.buf
 }
