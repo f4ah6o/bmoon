@@ -861,18 +861,37 @@ fn infer_loop_var_type_expr(
   ctx : EmitCtx,
 ) -> @ir.TypeRef {
   match e {
-    Binary(_, Var(v), other) | Binary(_, other, Var(v)) =>
-      if v == vname {
-        let t = infer_expr_type(other, ctx)
-        match t {
-          U64 | I64 | U32 => t
-          _ => @ir.Infer
-        }
-      } else {
-        let ta = infer_loop_var_type_expr(other, vname, ctx)
-        ta
+    Binary(_, a, b) => {
+      match a {
+        Var(v) =>
+          if v == vname {
+            let t = infer_expr_type(b, ctx)
+            match t {
+              U64 | I64 | U32 => return t
+              _ => ()
+            }
+          }
+        _ => ()
       }
-    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      match b {
+        Var(v) =>
+          if v == vname {
+            let t = infer_expr_type(a, ctx)
+            match t {
+              U64 | I64 | U32 => return t
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+      let ta = infer_loop_var_type_expr(a, vname, ctx)
+      if ta != @ir.Infer {
+        ta
+      } else {
+        infer_loop_var_type_expr(b, vname, ctx)
+      }
+    }
+    Index(a, b) | ArrayRepeat(a, b) => {
       let ta = infer_loop_var_type_expr(a, vname, ctx)
       if ta != @ir.Infer {
         ta
@@ -1000,12 +1019,33 @@ fn emit_block_stmts(
     let stmt = blk.stmts[idx]
     match stmt {
       Let(PatIdent(name, _), is_mut, ty, init_opt, else_opt) => {
-        let inferred_ty = if ty != @ir.Infer {
+        let mut inferred_ty = if ty != @ir.Infer {
           ty
         } else {
           match init_opt {
             Some(init) => infer_expr_type(init, blk_ctx)
             None => @ir.Infer
+          }
+        }
+        let mut hint_ty = ty
+        if inferred_ty == @ir.Infer {
+          match init_opt {
+            Some(IntLit(_)) => {
+              let rest : Array[@ir.Stmt] = []
+              for j = idx + 1; j < n; j = j + 1 {
+                rest.push(blk.stmts[j])
+              }
+              let used_ty = infer_loop_var_type_block(
+                { stmts: rest },
+                name,
+                blk_ctx,
+              )
+              if used_ty != @ir.Infer {
+                inferred_ty = used_ty
+                hint_ty = used_ty
+              }
+            }
+            _ => ()
           }
         }
         if inferred_ty != @ir.Infer {
@@ -1022,7 +1062,13 @@ fn emit_block_stmts(
         }
         emit_stmt(
           buf,
-          @ir.Let(@ir.PatIdent(name, need_mut), need_mut, ty, init_opt, else_opt),
+          @ir.Let(
+            @ir.PatIdent(name, need_mut),
+            need_mut,
+            hint_ty,
+            init_opt,
+            else_opt,
+          ),
           indent,
           blk_ctx,
         )
