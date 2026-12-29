@@ -7,6 +7,9 @@ priv struct EmitCtx {
   ref_params : Map[String, Bool]
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
+  fn_param_types : Map[String, Array[@ir.TypeRef]]
+  fn_ret_types : Map[String, @ir.TypeRef]
+  var_types : Map[String, @ir.TypeRef]
 }
 
 ///|
@@ -267,19 +270,33 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
   }
   let fn_byte_slice_params : Map[String, Array[Bool]] = Map([])
   let fn_ref_params : Map[String, Array[Bool]] = Map([])
+  let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
+  let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   for f in m.functions {
     match f.receiver {
       None => {
         let bs : Array[Bool] = []
         let rp : Array[Bool] = []
+        let pt : Array[@ir.TypeRef] = []
         for p in f.params {
           bs.push(p.ty == @ir.Array(@ir.U8))
           rp.push(p.pass_by_ref)
+          pt.push(p.ty)
         }
         fn_byte_slice_params[f.name] = bs
         fn_ref_params[f.name] = rp
+        fn_param_types[f.name] = pt
+        if f.ret_type != @ir.Infer {
+          fn_ret_types[f.name] = f.ret_type
+        }
       }
       Some(_) => ()
+    }
+  }
+  let var_types : Map[String, @ir.TypeRef] = Map([])
+  for c in m.consts {
+    if c.ty != @ir.Infer {
+      var_types[c.name] = c.ty
     }
   }
   {
@@ -290,6 +307,9 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
     ref_params: Map([]),
     fn_byte_slice_params,
     fn_ref_params,
+    fn_param_types,
+    fn_ret_types,
+    var_types,
   }
 }
 
@@ -502,12 +522,17 @@ pub fn emit_module(m : @ir.Module) -> String {
     emit_func_sig(buf, f, false)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
+    let fn_vars : Map[String, @ir.TypeRef] = Map([])
+    ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
     for p in f.params {
       if p.pass_by_ref {
         fn_refs[p.name] = true
       }
+      if p.ty != @ir.Infer {
+        fn_vars[p.name] = p.ty
+      }
     }
-    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs }
+    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs, var_types: fn_vars }
     match f.body {
       Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
       None => buf.write_string("  abort(\"unimplemented\")\n")

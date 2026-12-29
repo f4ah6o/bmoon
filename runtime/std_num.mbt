@@ -108,6 +108,68 @@ pub let f64_neg_infinity : Double = 0xfff0_0000_0000_0000UL.reinterpret_as_doubl
 pub let f64_nan : Double = 0x7ff8_0000_0000_0000UL.reinterpret_as_double()
 
 ///|
+pub let f64_e : Double = 2.718281828459045
+
+///|
+pub fn u64_mul_wide(a : UInt64, b : UInt64) -> (UInt64, UInt64) {
+  let mask = 0xffff_ffffUL
+  let a_lo = a & mask
+  let a_hi = a >> 32
+  let b_lo = b & mask
+  let b_hi = b >> 32
+  let p0 = a_lo * b_lo
+  let p1 = a_lo * b_hi
+  let p2 = a_hi * b_lo
+  let p3 = a_hi * b_hi
+  let mid = (p0 >> 32) + (p1 & mask) + (p2 & mask)
+  let lo = (p0 & mask) | (mid << 32)
+  let hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32)
+  (hi, lo)
+}
+
+///|
+fn f64_split(x : Double) -> (Double, Double) {
+  let c = 134217729.0 * x
+  let hi = c - (c - x)
+  let lo = x - hi
+  (hi, lo)
+}
+
+///|
+pub fn f64_fma(a : Double, b : Double, c : Double) -> Double {
+  if !f64_is_finite(a) || !f64_is_finite(b) || !f64_is_finite(c) {
+    return a * b + c
+  }
+  if a == 0.0 || b == 0.0 {
+    return a * b + c
+  }
+  let p = a * b
+  if !f64_is_finite(p) || p == 0.0 {
+    return p + c
+  }
+  let (a_hi, a_lo) = f64_split(a)
+  let (b_hi, b_lo) = f64_split(b)
+  let err = ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo
+  if !f64_is_finite(err) {
+    return p + c
+  }
+  let s = p + c
+  let v = s - p
+  let d = (p - (s - v)) + (c - v)
+  s + (d + err)
+}
+
+///|
+pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
+  let s = text_from_utf8_slice(b)
+  try {
+    @strconv.parse_double(s)
+  } catch {
+    _ => raise Malformed(at=0UL)
+  }
+}
+
+///|
 pub let u64_max : UInt64 = 0xffff_ffff_ffff_ffffUL
 
 ///|
