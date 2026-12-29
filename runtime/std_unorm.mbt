@@ -451,7 +451,16 @@ pub fn unorm_nfkd(s : String) -> String {
 ///|
 pub fn[T : BloodNum] unorm_is_letter_or_number(cp : T) -> Bool {
   let c = cp.blood_to_i32()
-  (c >= 0x30 && c <= 0x39) || unorm_id_start(c)
+  if c < 0x80 {
+    return (c >= 0x30 && c <= 0x39) ||
+      (c >= 0x41 && c <= 0x5A) ||
+      (c >= 0x61 && c <= 0x7A)
+  }
+  (c >= 0x0660 && c <= 0x0669) ||
+  (c >= 0x06F0 && c <= 0x06F9) ||
+  (c >= 0x0966 && c <= 0x096F) ||
+  (c >= 0xFF10 && c <= 0xFF19) ||
+  unorm_id_start(c)
 }
 
 ///|

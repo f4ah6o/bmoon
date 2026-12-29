@@ -28,6 +28,10 @@ test "runtime std.bytes and std.text shims" {
   let ks = ["kn", "hc-h24", "ca-gregory"]
   @runtime.array_sort(ks)
   assert_eq(ks, ["ca-gregory", "hc-h24", "kn"])
+  assert_true(!@runtime.unorm_is_letter_or_number(0x24))
+  assert_true(!@runtime.unorm_is_letter_or_number(0x5F))
+  assert_true(@runtime.unorm_is_letter_or_number(0x41))
+  assert_true(@runtime.unorm_is_letter_or_number(0x30))
 }
 
 ///|
