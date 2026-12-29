@@ -122,6 +122,8 @@ fn sanitize_mbt_str_lit(s : String) -> String {
       let next = chars[i + 1]
       if next == '0' {
         buf.write_string("\\u{00}")
+      } else if next == '$' {
+        buf.write_char('$')
       } else {
         buf.write_char('\\')
         buf.write_char(next)
@@ -2095,11 +2097,41 @@ fn emit_expr(
             buf.write_string(" is Some(_))")
             return
           }
+          if meth == "view_of" && args.length() == 0 {
+            let rt = infer_expr_type(recv, ctx)
+            match rt {
+              @ir.Array(_) => {
+                emit_expr(buf, recv, indent, ctx)
+                return
+              }
+              @ir.FixedArray(_, _) => {
+                buf.write_string("Array::from_fixed_array(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+              @ir.Str => {
+                buf.write_string("@runtime.bytes_of_str(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+              _ => ()
+            }
+          }
           if meth == "clone" && args.length() == 0 {
             let rt = infer_expr_type(recv, ctx)
             if rt == @ir.Str || rt == @ir.Named("std.bigint.BigInt", []) {
               emit_expr(buf, recv, indent, ctx)
               return
+            }
+            match rt {
+              @ir.Array(_) => {
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_string(".copy()")
+                return
+              }
+              _ => ()
             }
           }
           if meth == "find" && args.length() == 1 {

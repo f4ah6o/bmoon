@@ -258,13 +258,27 @@ pub fn tokenize(
               break
             }
           }
-          if chars[j] == '\n' {
+          let rch = chars[j]
+          if rch == '\n' {
             cur_line = cur_line + 1
             cur_col = 1
+            buf.write_string("\\n")
           } else {
             cur_col = cur_col + 1
+            if rch == '\\' {
+              buf.write_string("\\\\")
+            } else if rch == '"' {
+              buf.write_string("\\\"")
+            } else if rch == '\r' {
+              buf.write_string("\\r")
+            } else if rch == '\t' {
+              buf.write_string("\\t")
+            } else if rch == '$' {
+              buf.write_string("\\$")
+            } else {
+              buf.write_char(rch)
+            }
           }
-          buf.write_char(chars[j])
           j = j + 1
         }
         i = j
