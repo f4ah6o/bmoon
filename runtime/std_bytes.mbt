@@ -1246,20 +1246,20 @@ pub fn fs_read_text(path : String) -> String raise {
 pub fn[B : ToByteArray, T : BloodNum] bytes_find_byte_range(
   buf : B,
   start : T,
-  len : T,
+  end_idx : T,
   target : Byte,
-) -> UInt64? {
+) -> UInt64 {
   let bs = buf.to_byte_array()
   let s = start.blood_to_i32()
-  let end = s + len.blood_to_i32()
+  let end = end_idx.blood_to_i32()
   let hi = if end > bs.length() { bs.length() } else { end }
   let lo = if s < 0 { 0 } else { s }
   for i = lo; i < hi; i = i + 1 {
     if bs[i] == target {
-      return Some(i.to_uint64())
+      return i.to_uint64()
     }
   }
-  None
+  end_idx.blood_to_u64()
 }
 
 ///|

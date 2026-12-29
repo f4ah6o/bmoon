@@ -99,6 +99,6 @@ jobs:
             echo "=== All Error blocks ==="
             awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 600
             echo "=== Remaining context ==="
-            sed -n '8838,8852p;21824,21838p;39715,39728p;41510,41530p;44235,44256p;44325,44365p' generated/js/module.mbt | nl -ba
+            sed -n '41360,41382p;47710,47740p' generated/js/module.mbt | nl -ba
             exit 1
           }

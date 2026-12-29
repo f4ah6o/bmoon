@@ -294,7 +294,51 @@ fn emit_typed_int_lit(s : String, hint : @ir.TypeRef) -> String {
     U64 => s + "UL"
     I64 => s + "L"
     U32 => s + "U"
+    U8 => "(" + s + " : Byte)"
     _ => s
+  }
+}
+
+///|
+fn qualify_ext_type(
+  ty : @ir.TypeRef,
+  pkg_prefix : String,
+  ctx : EmitCtx,
+) -> @ir.TypeRef {
+  if pkg_prefix.length() == 0 {
+    return ty
+  }
+  match ty {
+    @ir.Named(n, args) =>
+      if !n.contains(".") &&
+        (ctx.struct_defs.contains(pkg_prefix + n) ||
+        ctx.enum_defs.contains(pkg_prefix + n)) {
+        @ir.Named(pkg_prefix + n, args)
+      } else {
+        ty
+      }
+    @ir.Array(elem) => @ir.Array(qualify_ext_type(elem, pkg_prefix, ctx))
+    @ir.FixedArray(elem, len) =>
+      @ir.FixedArray(qualify_ext_type(elem, pkg_prefix, ctx), len)
+    @ir.Option(elem) => @ir.Option(qualify_ext_type(elem, pkg_prefix, ctx))
+    _ => ty
+  }
+}
+
+///|
+fn bind_cond_is_pattern(
+  cond : @ir.Expr,
+  ctx : EmitCtx,
+  out : Map[String, @ir.TypeRef],
+) -> Unit {
+  match cond {
+    IsPattern(scrut, pat) =>
+      bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, out)
+    Binary("&&", lhs, rhs) => {
+      bind_cond_is_pattern(lhs, ctx, out)
+      bind_cond_is_pattern(rhs, ctx, out)
+    }
+    _ => ()
   }
 }
 
@@ -490,12 +534,21 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             Map([]),
           )
           match ctx.struct_defs.get(local_name) {
-            Some(sd) =>
+            Some(sd) => {
+              let pkg_prefix = if local_name.has_prefix("@") {
+                match local_name.find(".") {
+                  Some(dot) => str_slice(local_name, 0, dot + 1)
+                  None => ""
+                }
+              } else {
+                ""
+              }
               for fd in sd.fields {
                 if fd.name == fname {
-                  return fd.ty
+                  return qualify_ext_type(fd.ty, pkg_prefix, ctx)
                 }
               }
+            }
             None => ()
           }
         }
@@ -515,8 +568,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.perf.heap_bytes" => return @ir.U64
             "std.num.parse_u32" => return @ir.U32
             "std.num.parse_i64" => return @ir.I64
-            "std.bytes.find_byte" | "std.bytes.rfind_byte" =>
-              return @ir.Option(@ir.U64)
+            "std.bytes.find_byte" => return @ir.U64
+            "std.bytes.rfind_byte" => return @ir.Option(@ir.U64)
             "html.encoding_name" => return @ir.Option(@ir.Str)
             "std.bytes.encode_utf8_at" => return @ir.U64
             "std.crypto.sha256"
@@ -650,13 +703,18 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
           match meth {
             "len"
             | "cap"
-            | "leading_zeros"
-            | "trailing_zeros"
-            | "count_ones"
-            | "popcount"
             | "to_u64"
             | "to_u64_wrapping"
             | "bit_len" => @ir.U64
+            "leading_zeros"
+            | "trailing_zeros"
+            | "count_ones"
+            | "popcount" =>
+              if infer_expr_type(recv, ctx) == @ir.U32 {
+                @ir.U32
+              } else {
+                @ir.U64
+              }
             "split" | "lines" => @ir.Array(@ir.Str)
             "chars" => @ir.Array(@ir.U32)
             "trim" | "trim_start" | "trim_end" => @ir.Str
@@ -1603,9 +1661,18 @@ fn infer_loop_var_type_expr(
   ctx : EmitCtx,
 ) -> @ir.TypeRef {
   match e {
-    Binary(_, a, b) => {
+    Binary(op, a, b) => {
       match a {
         Var(v) =>
+          if v == vname {
+            let t = infer_expr_type(b, ctx)
+            match t {
+              U64 | I64 | U32 => return t
+              _ => ()
+            }
+          }
+        Binary("<<", Var(v), _) | Binary(">>", Var(v), _) if op != "<<" &&
+          op != ">>" =>
           if v == vname {
             let t = infer_expr_type(b, ctx)
             match t {
@@ -1617,6 +1684,15 @@ fn infer_loop_var_type_expr(
       }
       match b {
         Var(v) =>
+          if v == vname {
+            let t = infer_expr_type(a, ctx)
+            match t {
+              U64 | I64 | U32 => return t
+              _ => ()
+            }
+          }
+        Binary("<<", Var(v), _) | Binary(">>", Var(v), _) if op != "<<" &&
+          op != ">>" =>
           if v == vname {
             let t = infer_expr_type(a, ctx)
             match t {
@@ -1903,10 +1979,14 @@ fn emit_unit_expr(
       buf.write_char('}')
     }
     If(cond, tb, eb_opt) => {
+      let tb_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { tb_vars[k] = v })
+      bind_cond_is_pattern(cond, ctx, tb_vars)
+      let tb_ctx : EmitCtx = { ..ctx, var_types: tb_vars }
       buf.write_string("if ")
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_unit_block_stmts(buf, tb, indent + 1, ctx)
+      emit_unit_block_stmts(buf, tb, indent + 1, tb_ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
       match eb_opt {
@@ -2151,7 +2231,7 @@ fn emit_block_stmts_impl(
         let mut hint_ty = ty
         if inferred_ty == @ir.Infer {
           match init_opt {
-            Some(IntLit(_)) | Some(Binary(_, _, _)) => {
+            Some(IntLit(_)) | Some(Binary(_, _, _)) | Some(If(_, _, _)) => {
               let rest : Array[@ir.Stmt] = []
               for j = idx + 1; j < n; j = j + 1 {
                 rest.push(blk.stmts[j])
@@ -3697,17 +3777,29 @@ fn emit_expr(
           }
           if meth == "leading_zeros" && args.length() == 0 {
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".clz().to_uint64()")
+            if infer_expr_type(recv, ctx) == @ir.U32 {
+              buf.write_string(".clz().reinterpret_as_uint()")
+            } else {
+              buf.write_string(".clz().to_uint64()")
+            }
             return
           }
           if meth == "trailing_zeros" && args.length() == 0 {
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".ctz().to_uint64()")
+            if infer_expr_type(recv, ctx) == @ir.U32 {
+              buf.write_string(".ctz().reinterpret_as_uint()")
+            } else {
+              buf.write_string(".ctz().to_uint64()")
+            }
             return
           }
           if (meth == "count_ones" || meth == "popcount") && args.length() == 0 {
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".popcnt().to_uint64()")
+            if infer_expr_type(recv, ctx) == @ir.U32 {
+              buf.write_string(".popcnt().reinterpret_as_uint()")
+            } else {
+              buf.write_string(".popcnt().to_uint64()")
+            }
             return
           }
           if meth == "reverse" && args.length() == 0 {
@@ -5071,9 +5163,13 @@ fn emit_expr(
       buf.write_char('}')
     }
     If(cond, tb, eb_opt) => {
+      let tb_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { tb_vars[k] = v })
+      bind_cond_is_pattern(cond, ctx, tb_vars)
+      let tb_ctx : EmitCtx = { ..ctx, var_types: tb_vars }
       let tt = if tb.stmts.length() > 0 {
         match tb.stmts[tb.stmts.length() - 1] {
-          ExprStmt(last) => infer_expr_type(last, ctx)
+          ExprStmt(last) => infer_expr_type(last, tb_ctx)
           _ => @ir.Infer
         }
       } else {
@@ -5087,12 +5183,12 @@ fn emit_expr(
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
       match eb_opt {
-        None => emit_unit_block_stmts(buf, tb, indent + 1, ctx)
+        None => emit_unit_block_stmts(buf, tb, indent + 1, tb_ctx)
         Some(_) =>
           if tt == @ir.Infer && et != @ir.Infer {
-            emit_block_stmts_with_hint(buf, tb, et, indent + 1, ctx)
+            emit_block_stmts_with_hint(buf, tb, et, indent + 1, tb_ctx)
           } else {
-            emit_block_stmts(buf, tb, indent + 1, ctx)
+            emit_block_stmts(buf, tb, indent + 1, tb_ctx)
           }
       }
       emit_indent(buf, indent)
