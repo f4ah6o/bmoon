@@ -3349,6 +3349,21 @@ fn emit_expr(
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") &&
+          (lt == @ir.Str || rt == @ir.Str) {
+          let cmp_fn = match op {
+            "<" => "@runtime.str_lt("
+            "<=" => "@runtime.str_le("
+            ">" => "@runtime.str_gt("
+            _ => "@runtime.str_ge("
+          }
+          buf.write_string(cmp_fn)
+          emit_expr(buf, lhs, indent, ctx)
+          buf.write_string(", ")
+          emit_expr(buf, rhs, indent, ctx)
+          buf.write_string("))")
+          return
+        }
         let is_cmp = op == "==" ||
           op == "!=" ||
           op == "<" ||
@@ -3964,6 +3979,25 @@ fn emit_expr(
             emit_expr(buf, args[1].value, indent, ctx)
             buf.write_char(')')
             return
+          }
+          if meth == "sort" && args.length() == 0 {
+            let has_user_sort = match infer_expr_type(recv, ctx) {
+              @ir.Named(tname, _) => {
+                let local_t = rewrite_pkg_qualified(
+                  tname,
+                  ctx.pkg_imports,
+                  Map([]),
+                )
+                ctx.fn_param_types.contains(local_t + "::sort")
+              }
+              _ => false
+            }
+            if !has_user_sort {
+              buf.write_string("@runtime.array_sort(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_char(')')
+              return
+            }
           }
           if meth == "sort_by" && args.length() == 1 {
             buf.write_string("@runtime.array_sort_by(")

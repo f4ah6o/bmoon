@@ -1615,8 +1615,169 @@ pub fn[T] array_append_move(dst : Array[T], src : Array[T]) -> Unit {
 }
 
 ///|
-pub fn[T : Compare] blood_cmp(a : T, b : T) -> Ordering {
-  let c = a.compare(b)
+fn utf16_order_key(cu : Int) -> Int {
+  if cu >= 0xd800 && cu <= 0xdfff {
+    cu + 0x2000
+  } else if cu >= 0xe000 {
+    cu - 0x0800
+  } else {
+    cu
+  }
+}
+
+///|
+pub fn str_cmp_lex(a : String, b : String) -> Int {
+  let la = a.length()
+  let lb = b.length()
+  let n = if la < lb { la } else { lb }
+  for i = 0; i < n; i = i + 1 {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return utf16_order_key(ca).compare(utf16_order_key(cb))
+    }
+  }
+  la.compare(lb)
+}
+
+///|
+pub fn[A : BloodStr, B : BloodStr] str_lt(a : A, b : B) -> Bool {
+  str_cmp_lex(a.blood_to_string(), b.blood_to_string()) < 0
+}
+
+///|
+pub fn[A : BloodStr, B : BloodStr] str_le(a : A, b : B) -> Bool {
+  str_cmp_lex(a.blood_to_string(), b.blood_to_string()) <= 0
+}
+
+///|
+pub fn[A : BloodStr, B : BloodStr] str_gt(a : A, b : B) -> Bool {
+  str_cmp_lex(a.blood_to_string(), b.blood_to_string()) > 0
+}
+
+///|
+pub fn[A : BloodStr, B : BloodStr] str_ge(a : A, b : B) -> Bool {
+  str_cmp_lex(a.blood_to_string(), b.blood_to_string()) >= 0
+}
+
+///|
+pub trait BloodCmp {
+  blood_cmp_int(Self, Self) -> Int
+}
+
+///|
+pub impl BloodCmp for String with blood_cmp_int(self, other) {
+  str_cmp_lex(self, other)
+}
+
+///|
+pub impl BloodCmp for StringView with blood_cmp_int(self, other) {
+  str_cmp_lex(self.to_owned(), other.to_owned())
+}
+
+///|
+pub impl BloodCmp for Int with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Int64 with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for UInt with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for UInt64 with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for UInt16 with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Byte with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Double with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Float with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Bool with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Char with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for BigInt with blood_cmp_int(self, other) {
+  self.compare(other)
+}
+
+///|
+pub impl BloodCmp for Array[Byte] with blood_cmp_int(self, other) {
+  let n = if self.length() < other.length() {
+    self.length()
+  } else {
+    other.length()
+  }
+  for i = 0; i < n; i = i + 1 {
+    let c = self[i].compare(other[i])
+    if c != 0 {
+      return c
+    }
+  }
+  self.length().compare(other.length())
+}
+
+///|
+pub impl BloodCmp for Bytes with blood_cmp_int(self, other) {
+  let n = if self.length() < other.length() {
+    self.length()
+  } else {
+    other.length()
+  }
+  for i = 0; i < n; i = i + 1 {
+    let c = self[i].compare(other[i])
+    if c != 0 {
+      return c
+    }
+  }
+  self.length().compare(other.length())
+}
+
+///|
+pub impl[A : BloodCmp, B : BloodCmp] BloodCmp for (A, B) with blood_cmp_int(
+  self,
+  other,
+) {
+  let c0 = self.0.blood_cmp_int(other.0)
+  if c0 != 0 {
+    c0
+  } else {
+    self.1.blood_cmp_int(other.1)
+  }
+}
+
+///|
+pub fn[T : BloodCmp] blood_cmp(a : T, b : T) -> Ordering {
+  let c = a.blood_cmp_int(b)
   if c < 0 {
     Ordering::Less
   } else if c > 0 {
@@ -1624,6 +1785,11 @@ pub fn[T : Compare] blood_cmp(a : T, b : T) -> Ordering {
   } else {
     Ordering::Equal
   }
+}
+
+///|
+pub fn[T : BloodCmp] array_sort(arr : Array[T]) -> Unit {
+  arr.sort_by(fn(a, b) { a.blood_cmp_int(b) })
 }
 
 ///|

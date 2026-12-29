@@ -23,6 +23,11 @@ test "runtime std.bytes and std.text shims" {
   assert_eq(@runtime.text_repeat("ab", 3), "ababab")
   assert_eq(@runtime.text_join(["a", "b", "c"], ","), "a,b,c")
   assert_eq(@runtime.text_ascii_lower("HelloJS!"), "hellojs!")
+  assert_true(@runtime.str_lt("hc-h24", "kn"))
+  assert_true(@runtime.blood_cmp("hc-h24", "kn") == @runtime.Ordering::Less)
+  let ks = ["kn", "hc-h24", "ca-gregory"]
+  @runtime.array_sort(ks)
+  assert_eq(ks, ["ca-gregory", "hc-h24", "kn"])
 }
 
 ///|
