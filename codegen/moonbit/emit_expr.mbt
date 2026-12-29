@@ -713,6 +713,18 @@ fn emit_expr(
             buf.write_string(").to_int())")
             return
           }
+          if meth == "is_err" && args.length() == 0 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" is Err(_))")
+            return
+          }
+          if meth == "is_ok" && args.length() == 0 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" is Ok(_))")
+            return
+          }
           if meth == "eq" && args.length() == 1 {
             match args[0].value {
               BytesLit(_) => {
@@ -760,7 +772,7 @@ fn emit_expr(
         for pair in ref_binds {
           buf.write_string("let _ref_")
           buf.write_string(pair.0.to_string())
-          buf.write_string(" = Ref::new(")
+          buf.write_string(" = Ref(")
           buf.write_string(escape_ident(pair.1))
           buf.write_string("); ")
         }
@@ -817,7 +829,7 @@ fn emit_expr(
               }
             _ => ()
           }
-          buf.write_string("Ref::new(")
+          buf.write_string("Ref(")
           emit_expr(buf, args[i].value, indent, ctx)
           buf.write_char(')')
           continue
@@ -1164,7 +1176,17 @@ fn emit_expr(
       buf.write_string(" }")
     }
     Range(s, e, inc) => {
+      let end_is_len = match e {
+        Some(Call(Field(_, "len"), _, args)) => args.length() == 0
+        _ => false
+      }
       match s {
+        Some(IntLit("0")) =>
+          if end_is_len {
+            buf.write_string("0UL")
+          } else {
+            buf.write_char('0')
+          }
         Some(x) => emit_expr(buf, x, indent, ctx)
         None => buf.write_char('0')
       }

@@ -72,8 +72,9 @@ jobs:
           set -euo pipefail
           moon run tools/corpus_check --target js
 
-      - name: Stage 3B compile-check generated leaf modules (js.regexp.data, js.json)
+      - name: Stage 3B compile-check & test generated leaf modules (js.regexp.data, js.json)
         run: |
           set -euo pipefail
           moon check generated/js_regexp_data
           moon check generated/js_json
+          moon test generated/js_json --target js

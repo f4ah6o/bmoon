@@ -37,6 +37,45 @@ pub fn BytesBuf::length(self : BytesBuf) -> Int {
 }
 
 ///|
+pub fn BytesBuf::to_str(self : BytesBuf) -> String {
+  let buf = StringBuilder()
+  let n = self.buf.length()
+  let mut i = 0
+  while i < n {
+    let b0 = self.buf[i].to_int()
+    if b0 < 0x80 {
+      buf.write_char(Int::unsafe_to_char(b0))
+      i = i + 1
+    } else if b0 >= 0xc0 && b0 < 0xe0 && i + 1 < n {
+      let b1 = self.buf[i + 1].to_int()
+      let cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f)
+      buf.write_char(Int::unsafe_to_char(cp))
+      i = i + 2
+    } else if b0 >= 0xe0 && b0 < 0xf0 && i + 2 < n {
+      let b1 = self.buf[i + 1].to_int()
+      let b2 = self.buf[i + 2].to_int()
+      let cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f)
+      buf.write_char(Int::unsafe_to_char(cp))
+      i = i + 3
+    } else if b0 >= 0xf0 && i + 3 < n {
+      let b1 = self.buf[i + 1].to_int()
+      let b2 = self.buf[i + 2].to_int()
+      let b3 = self.buf[i + 3].to_int()
+      let cp = ((b0 & 0x07) << 18) |
+        ((b1 & 0x3f) << 12) |
+        ((b2 & 0x3f) << 6) |
+        (b3 & 0x3f)
+      buf.write_char(Int::unsafe_to_char(cp))
+      i = i + 4
+    } else {
+      buf.write_char(Int::unsafe_to_char(b0))
+      i = i + 1
+    }
+  }
+  buf.to_string()
+}
+
+///|
 pub fn bytes_of_str(s : String) -> Array[Byte] {
   let out : Array[Byte] = []
   for ch in s {
@@ -130,7 +169,7 @@ pub fn bytes_eq(a : Array[Byte], b : Bytes) -> Bool {
 
 ///|
 pub(all) struct Utf8Decoded {
-  cp : Int
+  c : Int
   len : UInt64
 }
 
@@ -209,7 +248,7 @@ pub fn bytes_decode_utf8_at(
     ((b[idx + 2].to_int() & 0x3f) << 6) |
     (b[idx + 3].to_int() & 0x3f)
   }
-  { cp, len: step }
+  { c: cp, len: step }
 }
 
 ///|
