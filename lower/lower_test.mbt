@@ -1,0 +1,122 @@
+///|
+test "lower multi-file namespaces and resolve shorthand .Variant" {
+  let f1 = @blood.parse(
+    #|namespace js
+    #|pub enum Value {
+    #|    Null,
+    #|    Num(f64),
+    #|}
+  )
+  let f2 = @blood.parse(
+    #|namespace js
+    #|pub fn make_null() -> Value {
+    #|    .Null
+    #|}
+    #|pub fn is_null(v: Value) -> bool {
+    #|    match v {
+    #|        .Null => true,
+    #|        .Num(_) => false,
+    #|    }
+    #|}
+  )
+  assert_eq(f1.errors.length(), 0)
+  assert_eq(f2.errors.length(), 0)
+  let res = @lower.lower_files([("value.blood", f1), ("ops.blood", f2)])
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.modules.length(), 1)
+  assert_eq(res.modules[0].name, "js")
+  assert_eq(res.modules[0].enums.length(), 1)
+  assert_eq(res.modules[0].functions.length(), 2)
+  assert_eq(res.stats.shorthand_total, 3)
+  assert_eq(res.stats.shorthand_resolved, 3)
+  match res.modules[0].functions[0].body {
+    Some(blk) =>
+      assert_eq(blk.stmts, [@ir.ExprStmt(@ir.EnumCtor("Value", "Null"))])
+    None => fail("expected body")
+  }
+}
+
+///|
+test "lower defer statements into reverse-order TryFinally" {
+  let sf = @blood.parse(
+    #|namespace js
+    #|pub fn work() {
+    #|    defer cleanup_a()
+    #|    let x = 1
+    #|    defer cleanup_b()
+    #|    use_x(x)
+    #|}
+  )
+  assert_eq(sf.errors.length(), 0)
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.stats.defers_desugared, 2)
+  match res.modules[0].functions[0].body {
+    Some(blk) => {
+      assert_eq(blk.stmts.length(), 1)
+      match blk.stmts[0] {
+        @ir.TryFinally(inner, defers) => {
+          assert_eq(inner.stmts.length(), 2)
+          assert_eq(defers.length(), 2)
+          // LIFO order: cleanup_b first, then cleanup_a
+          match defers[0] {
+            @ir.Call(@ir.Var(name), _, _) => assert_eq(name, "cleanup_b")
+            _ => fail("expected cleanup_b first")
+          }
+          match defers[1] {
+            @ir.Call(@ir.Var(name), _, _) => assert_eq(name, "cleanup_a")
+            _ => fail("expected cleanup_a second")
+          }
+        }
+        _ => fail("expected TryFinally")
+      }
+    }
+    None => fail("expected body")
+  }
+}
+
+///|
+test "lower let mutability analysis and primitive mut pass_by_ref" {
+  let sf = @blood.parse(
+    #|namespace js
+    #|pub fn bump(mut n: i32, mut xs: Vec<u8>) -> i32 {
+    #|    let a = 1
+    #|    let b = 2
+    #|    b += 1
+    #|    n += a + b
+    #|    n
+    #|}
+  )
+  assert_eq(sf.errors.length(), 0)
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors.length(), 0)
+  let f = res.modules[0].functions[0]
+  assert_true(f.params[0].pass_by_ref)
+  assert_true(!f.params[1].pass_by_ref)
+  assert_eq(res.stats.mut_ref_params, 1)
+  // `a` is immutable, `b` is mutated via `+=`
+  assert_eq(res.stats.imm_lets, 1)
+  assert_eq(res.stats.mut_lets, 1)
+}
+
+///|
+test "lower error handling (fail, ?, ??, catch, try expr) and string interp" {
+  let sf = @blood.parse(
+    #|namespace js
+    #|pub error Throw { msg: str }
+    #|pub fn check(x: i32) -> str fails { Throw } {
+    #|    if x < 0 {
+    #|        fail Throw { msg: "neg=${x}!" }
+    #|    }
+    #|    let v = helper()? ?? 0
+    #|    let r = try other()
+    #|    "ok=${v}"
+    #|}
+  )
+  assert_eq(sf.errors.length(), 0)
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.stats.interps_desugared, 2)
+  assert_eq(res.modules[0].errors.length(), 1)
+  assert_eq(res.modules[0].functions[0].errors, ["Throw"])
+}
