@@ -629,7 +629,7 @@ fn Parser::can_continue_across_newline(self : Parser) -> Bool {
     return false
   }
   match self.tokens[idx].kind {
-    QuestionQuestion | PipePipe | AmpAmp | Question => true
+    QuestionQuestion | PipePipe | AmpAmp | Question | Plus => true
     Dot =>
       // Only continue method chains like `\n .foo()`, never shorthand `.Variant`
       if idx + 1 < self.tokens.length() {
@@ -1130,7 +1130,7 @@ fn Parser::parse_postfix_tail(
         expr = TryPostfix(expr, q_tok.span)
       }
       LBrace =>
-        if self.looks_like_trailing_closure() {
+        if allow_struct_lit && self.looks_like_trailing_closure() {
           let cl_span = self.peek().span
           let cl = self.parse_trailing_closure()
           expr = Call(
@@ -1343,6 +1343,11 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
       let _ = self.advance()
       let val = self.parse_expr(allow_struct_lit)
       FailExpr(val, tok.span)
+    }
+    Ident("assert") => {
+      let _ = self.advance()
+      let cond = self.parse_expr(allow_struct_lit)
+      AssertExpr(cond, tok.span)
     }
     Ident("break") => {
       let _ = self.advance()

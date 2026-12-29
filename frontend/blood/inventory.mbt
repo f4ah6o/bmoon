@@ -117,7 +117,11 @@ fn walk_expr(
         _ => ()
       }
     }
-    Unary(_, inner, _) | TryPostfix(inner, _) | Perform(inner, _) | FailExpr(inner, _) =>
+    Unary(_, inner, _)
+    | TryPostfix(inner, _)
+    | Perform(inner, _)
+    | FailExpr(inner, _)
+    | AssertExpr(inner, _) =>
       walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)
     Cast(inner, ty, _) => {
       walk_expr(inner, stmt_count, expr_count, fn_count, seen, refs)

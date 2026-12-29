@@ -156,6 +156,7 @@ pub(all) enum Expr {
   Closure(Array[Param], TypeExpr?, Expr, Span)
   ReturnExpr(Expr?, Span)
   FailExpr(Expr, Span)
+  AssertExpr(Expr, Span)
   BreakExpr(String?, Expr?, Span)
   ContinueExpr(String?, Span)
   WhileExpr(String?, Expr, Block, Span)
