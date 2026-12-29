@@ -26,10 +26,20 @@ priv struct EmitCtx {
 }
 
 ///|
-/// Output of MoonBit code generation along with discovered package dependencies.
+/// A Blood test that was not emitted as a runnable MoonBit `test` block.
+pub(all) struct SkippedTest {
+  module_name : String
+  name : String
+  reason : String
+}
+
+///|
+/// Output of MoonBit code generation along with discovered package dependencies and test audit metadata.
 pub(all) struct EmittedModule {
   code : String
   uses_runtime : Bool
+  emitted_tests : Int
+  skipped_tests : Array[SkippedTest]
 }
 
 ///|
@@ -1899,6 +1909,8 @@ pub fn emit_module_with_ext_info(
     buf.write_string("}\n")
   }
   // Tests
+  let mut emitted_tests = 0
+  let skipped_tests : Array[SkippedTest] = []
   for t in m.tests {
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
@@ -1906,22 +1918,45 @@ pub fn emit_module_with_ext_info(
         buf.write_string("// skipped integration test requiring root module 'js': ")
         buf.write_string(t.name)
         buf.write_char('\n')
+        skipped_tests.push({
+          module_name: m.name,
+          name: t.name,
+          reason: "requires_root_js",
+        })
       } else {
         buf.write_string("test \"")
         buf.write_string(t.name)
         buf.write_string("\" {\n")
         emit_unit_block_stmts(buf, t.body, 1, ctx)
         buf.write_string("}\n")
+        emitted_tests = emitted_tests + 1
       }
     } else {
+      let pbuf = StringBuilder()
+      for i = 0; i < t.params.length(); i = i + 1 {
+        if i > 0 {
+          pbuf.write_string(", ")
+        }
+        pbuf.write_string(t.params[i].name)
+        pbuf.write_string(": ")
+        pbuf.write_string(emit_type_with_imports(t.params[i].ty, pkg_imports))
+      }
+      let reason = "parameterized(" + pbuf.to_string() + ")"
       buf.write_string("// parameterized test: ")
       buf.write_string(t.name)
-      buf.write_char('\n')
+      buf.write_string(" [")
+      buf.write_string(reason)
+      buf.write_string("]\n")
+      skipped_tests.push({
+        module_name: m.name,
+        name: t.name,
+        reason,
+      })
     }
   }
   let code = buf.to_string()
   let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
-  { code, uses_runtime }
+  { code, uses_runtime, emitted_tests, skipped_tests }
 }
 
 ///|

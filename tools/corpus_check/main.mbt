@@ -790,6 +790,22 @@ fn rel_vfs_path(
 }
 
 ///|
+fn parse_nonneg_int(s : String) -> Int? {
+  if s.length() == 0 {
+    return None
+  }
+  let mut acc = 0
+  for ch in s {
+    let cp = ch.to_int()
+    if cp < '0'.to_int() || cp > '9'.to_int() {
+      return None
+    }
+    acc = acc * 10 + (cp - '0'.to_int())
+  }
+  Some(acc)
+}
+
+///|
 fn main {
   let dir = js_env("BMOON_CORPUS_DIR")
   if dir.length() == 0 {
@@ -887,6 +903,8 @@ fn main {
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
   let mut written_modules = 0
+  let mut total_emitted_tests = 0
+  let all_skipped_tests : Array[@moonbit.SkippedTest] = []
   let mod_by_name : Map[String, @ir.Module] = Map([])
   for m in lowered.modules {
     mod_by_name[m.name] = m
@@ -1048,21 +1066,62 @@ fn main {
           )
         }
         written_modules = written_modules + 1
+        total_emitted_tests = total_emitted_tests + emitted.emitted_tests
+        for sk in emitted.skipped_tests {
+          all_skipped_tests.push(sk)
+        }
       }
     }
     println(
-      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
+      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} emitted_tests=\{emitted.emitted_tests} skipped_tests=\{emitted.skipped_tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
     )
   }
+  for sk in all_skipped_tests {
+    println(
+      "SKIPPED_TEST module=\{sk.module_name} reason=\{sk.reason} name=\{sk.name}",
+    )
+  }
+  println(
+    "TEST_AUDIT lowered=\{ls.tests_count} emitted=\{total_emitted_tests} skipped=\{all_skipped_tests.length()}",
+  )
   println(
     "CODEGEN_SUMMARY modules=\{lowered.modules.length()} lines=\{total_gen_lines} chars=\{total_gen_bytes} written=\{written_modules}",
   )
   let strict = js_env("BMOON_CORPUS_STRICT")
+  let mut audit_failed = false
+  if out_dir.length() > 0 &&
+    total_emitted_tests + all_skipped_tests.length() != ls.tests_count {
+    println(
+      "TEST_AUDIT_FAIL accounted=\{total_emitted_tests + all_skipped_tests.length()} != lowered=\{ls.tests_count}",
+    )
+    audit_failed = true
+  }
+  match parse_nonneg_int(js_env("BMOON_MAX_SKIPPED_TESTS")) {
+    Some(max_skip) =>
+      if all_skipped_tests.length() > max_skip {
+        println(
+          "TEST_AUDIT_FAIL skipped=\{all_skipped_tests.length()} > max_skipped=\{max_skip}",
+        )
+        audit_failed = true
+      }
+    None => ()
+  }
+  match parse_nonneg_int(js_env("BMOON_MIN_EMITTED_TESTS")) {
+    Some(min_emit) =>
+      if total_emitted_tests < min_emit {
+        println(
+          "TEST_AUDIT_FAIL emitted=\{total_emitted_tests} < min_emitted=\{min_emit}",
+        )
+        audit_failed = true
+      }
+    None => ()
+  }
   if strict == "1" &&
     (
       ok_lex != files.length() ||
       ok_parse != files.length() ||
-      lowered.errors.length() != 0
+      lowered.errors.length() != 0 ||
+      audit_failed
     ) {
     js_exit(1)
   }
