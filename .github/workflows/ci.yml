@@ -154,3 +154,104 @@ jobs:
             echo "EXECUTED_TESTS_AUDIT_FAIL: mismatch between emitted (${EMITTED}), executed (${EXECUTED}), passed (${PASSED}), failed (${FAILED})"
             exit 1
           fi
+
+  stage4c-cross-target:
+    name: stage4c cross-target (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: ${{ !matrix.required }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: native
+            required: true
+          - target: js
+            required: true
+          - target: wasm-gc
+            required: true
+          - target: wasm
+            required: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned context-dot-dev/blood-browser
+        run: |
+          set -euo pipefail
+          git init /tmp/blood-browser
+          git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
+          git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
+          git -C /tmp/blood-browser checkout FETCH_HEAD
+
+      - name: Generate Pure MoonBit JS engine packages
+        env:
+          BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
+          BMOON_VFS_ROOT: /tmp/blood-browser
+          BMOON_CORPUS_STRICT: "1"
+          BMOON_MAX_SKIPPED_TESTS: "0"
+          BMOON_MIN_EMITTED_TESTS: "391"
+          BMOON_OUT_DIR: generated
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
+        run: |
+          set -euo pipefail
+          moon run tools/corpus_check --target js | tee /tmp/corpus_check.log
+
+      - name: Check, release-build, and test generated engine on ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          EMITTED=$(grep '^TEST_AUDIT ' /tmp/corpus_check.log | sed -E 's/.*emitted=([0-9]+).*/\1/')
+          echo "=== Target: ${TARGET} ==="
+
+          echo "--- moon check --target ${TARGET} generated/js ---"
+          START_CHECK=$(date +%s)
+          moon check --target "${TARGET}" generated/js 2>&1 | tee /tmp/ct_check.log
+          END_CHECK=$(date +%s)
+          echo "CHECK_TIME_SEC target=${TARGET} sec=$((END_CHECK - START_CHECK))"
+          echo "=== Warning histogram (${TARGET}) ==="
+          grep -oE 'Warning: \[[0-9]+\]' /tmp/ct_check.log | sort | uniq -c | sort -rn || true
+
+          echo "--- moon build --target ${TARGET} --release generated/js ---"
+          START_BUILD=$(date +%s)
+          moon build --target "${TARGET}" --release generated/js 2>&1 | tee /tmp/ct_build.log
+          END_BUILD=$(date +%s)
+          echo "BUILD_TIME_SEC target=${TARGET} sec=$((END_BUILD - START_BUILD))"
+          echo "=== Release artifact sizes (${TARGET}) ==="
+          find "_build/${TARGET}/release" -maxdepth 6 -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.exe' -o -name 'js' -o -name '*.core' -o -name '*.c' \) -exec ls -lh {} + 2>/dev/null | head -n 40 || true
+
+          echo "--- moon test --target ${TARGET} --release (all generated packages) ---"
+          : > /tmp/ct_tests_all.log
+          START_TEST=$(date +%s)
+          TEST_RC=0
+          for pkg in js_json js_num js_big js_date js_regexp js_parse js; do
+            echo ">>> Testing generated/${pkg} (${TARGET})"
+            if command -v /usr/bin/time >/dev/null 2>&1; then
+              timeout 300 /usr/bin/time -f "PKG_STATS pkg=${pkg} target=${TARGET} wall_sec=%e max_rss_kb=%M" moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
+            else
+              timeout 300 moon test -v "generated/${pkg}" --target "${TARGET}" --release 2>&1 | tee "/tmp/ct_test_${pkg}.log" || TEST_RC=$?
+            fi
+            cat "/tmp/ct_test_${pkg}.log" >> /tmp/ct_tests_all.log
+          done
+          END_TEST=$(date +%s)
+          echo "TOTAL_TEST_TIME_SEC target=${TARGET} sec=$((END_TEST - START_TEST))"
+          echo "=== Peak RSS / Wall Time Summary (${TARGET}) ==="
+          grep '^PKG_STATS ' /tmp/ct_tests_all.log || true
+          echo "=== Failing tests / errors (${TARGET}) ==="
+          grep -E 'FAILED|PanicError|Error:|RuntimeError|RangeError|TypeError|SyntaxError' /tmp/ct_tests_all.log | head -n 60 || true
+          EXECUTED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $3); s+=$3} END {print s+0}')
+          PASSED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $5); s+=$5} END {print s+0}')
+          FAILED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $7); s+=$7} END {print s+0}')
+          echo "CROSS_TARGET_SUMMARY target=${TARGET} emitted=${EMITTED} executed=${EXECUTED} passed=${PASSED} failed=${FAILED} rc=${TEST_RC}"
+          if [ "${TEST_RC}" -ne 0 ] || [ "${FAILED}" -ne 0 ] || [ "${EXECUTED}" -ne "${EMITTED}" ] || [ "${PASSED}" -ne "${EMITTED}" ]; then
+            echo "CROSS_TARGET_FAIL target=${TARGET}"
+            exit 1
+          fi
