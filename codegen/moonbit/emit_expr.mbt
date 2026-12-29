@@ -229,6 +229,25 @@ fn resolve_alias_type(ty : @ir.TypeRef, ctx : EmitCtx) -> @ir.TypeRef {
 }
 
 ///|
+fn is_plain_struct_type(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
+  match resolve_alias_type(ty, ctx) {
+    @ir.Named(sname, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(sname, ctx.pkg_imports, Map([]))
+      ctx.plain_structs.contains(q)
+    }
+    _ => false
+  }
+}
+
+///|
+fn needs_value_copy(e : @ir.Expr, ctx : EmitCtx) -> Bool {
+  match e {
+    StructLit(_, _, _) | Call(_, _, _) => false
+    _ => is_plain_struct_type(infer_expr_type(e, ctx), ctx)
+  }
+}
+
+///|
 fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
   match e {
     IntLit(s) =>
@@ -1718,6 +1737,10 @@ fn emit_stmt(
             buf.write_string("@runtime.to_byte_array(")
             emit_expr(buf, init, indent, ctx)
             buf.write_char(')')
+          } else if needs_value_copy(init, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, init, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
           } else {
             emit_expr_with_hint(buf, init, ty, indent, ctx, false)
           }
@@ -1791,8 +1814,14 @@ fn emit_stmt(
           buf.write_char(' ')
           buf.write_string(op)
           buf.write_char(' ')
-          let lt = infer_expr_type(lhs, ctx)
-          emit_expr_with_hint(buf, rhs, lt, indent, ctx, false)
+          if op == "=" && needs_value_copy(rhs, ctx) {
+            buf.write_char('(')
+            emit_expr(buf, rhs, indent, ctx)
+            buf.write_string(")._bmoon_copy()")
+          } else {
+            let lt = infer_expr_type(lhs, ctx)
+            emit_expr_with_hint(buf, rhs, lt, indent, ctx, false)
+          }
           buf.write_char('\n')
         }
       }
@@ -3416,13 +3445,23 @@ fn emit_expr(
         match fields[i].1 {
           Some(v) => {
             buf.write_string(": ")
-            emit_expr(buf, v, indent, ctx)
+            if needs_value_copy(v, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, v, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr(buf, v, indent, ctx)
+            }
           }
           None =>
             if ctx.ref_params.contains(fname) {
               buf.write_string(": ")
               buf.write_string(escape_ident(fname))
               buf.write_string(".val")
+            } else if needs_value_copy(@ir.Var(fname), ctx) {
+              buf.write_string(": ")
+              buf.write_string(escape_ident(fname))
+              buf.write_string("._bmoon_copy()")
             }
         }
         emitted_count = emitted_count + 1

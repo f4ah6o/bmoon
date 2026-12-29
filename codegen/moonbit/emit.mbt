@@ -3,6 +3,7 @@ priv struct EmitCtx {
   error_types : Map[String, Bool]
   error_field_types : Map[String, @ir.TypeRef]
   struct_defs : Map[String, @ir.StructDef]
+  plain_structs : Map[String, Bool]
   enum_defs : Map[String, Bool]
   type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
@@ -428,6 +429,7 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 fn is_eq_derivable_type(
   ty : @ir.TypeRef,
   unit_enums : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
   match ty {
@@ -447,7 +449,14 @@ fn is_eq_derivable_type(
     | Str => true
     Named(n, args) if args.length() == 0 => {
       let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
-      unit_enums.contains(q)
+      if unit_enums.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_eq_derivable_type(target, unit_enums, type_aliases, pkg_imports)
+        None => false
+      }
     }
     _ => false
   }
@@ -457,18 +466,19 @@ fn is_eq_derivable_type(
 fn is_plain_eq_struct(
   s : @ir.StructDef,
   unit_enums : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
   if s.type_params.length() > 0 {
     return false
   }
   for f in s.fields {
-    if !is_eq_derivable_type(f.ty, unit_enums, pkg_imports) {
+    if !is_eq_derivable_type(f.ty, unit_enums, type_aliases, pkg_imports) {
       return false
     }
   }
   for t in s.tuple_fields {
-    if !is_eq_derivable_type(t, unit_enums, pkg_imports) {
+    if !is_eq_derivable_type(t, unit_enums, type_aliases, pkg_imports) {
       return false
     }
   }
@@ -508,13 +518,25 @@ fn build_emit_ctx(
     struct_defs[s.name] = s
   }
   let enum_defs : Map[String, Bool] = Map([])
+  let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
+    if is_unit_only_enum(e) {
+      unit_enums[e.name] = true
+    }
   }
   let type_aliases : Map[String, @ir.TypeRef] = Map([])
   for ta in m.type_aliases {
     if ta.type_params.length() == 0 {
       type_aliases[ta.name] = ta.target
+    }
+  }
+  let plain_structs : Map[String, Bool] = Map([])
+  for s in m.structs {
+    if !error_types.contains(s.name) &&
+      s.fields.length() > 0 &&
+      is_plain_eq_struct(s, unit_enums, type_aliases, pkg_imports) {
+      plain_structs[s.name] = true
     }
   }
   let renamed_consts : Map[String, String] = Map([])
@@ -583,6 +605,7 @@ fn build_emit_ctx(
     error_types,
     error_field_types,
     struct_defs,
+    plain_structs,
     enum_defs,
     type_aliases,
     renamed_consts,
@@ -874,7 +897,7 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
-    if is_plain_eq_struct(s, unit_enums, pkg_imports) {
+    if is_plain_eq_struct(s, unit_enums, ctx.type_aliases, pkg_imports) {
       buf.write_string("#derive(Eq)\n")
     }
     buf.write_string("pub(all) ")
@@ -900,6 +923,28 @@ pub fn emit_module_with_imports_and_consts(
       }
     }
     buf.write_string("}\n")
+    if ctx.plain_structs.contains(s.name) {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn ")
+      buf.write_string(sname)
+      buf.write_string("::_bmoon_copy(self : ")
+      buf.write_string(sname)
+      buf.write_string(") -> ")
+      buf.write_string(sname)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fn_i = escape_ident(s.fields[i].name)
+        buf.write_string(fn_i)
+        buf.write_string(": self.")
+        buf.write_string(fn_i)
+      }
+      buf.write_string(" }\n}\n")
+    }
   }
   // Enums
   for e in m.enums {
