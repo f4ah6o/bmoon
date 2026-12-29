@@ -370,6 +370,87 @@ pub fn str_find(s : String, pat : String) -> UInt64? {
 }
 
 ///|
+pub fn str_split(s : String, sep : String) -> Array[String] {
+  let out : Array[String] = []
+  for part in s.split(sep) {
+    out.push(part.to_string())
+  }
+  out
+}
+
+///|
+pub trait BloodSaturatingSub {
+  blood_saturating_sub(Self, Self) -> Self
+}
+
+///|
+pub impl BloodSaturatingSub for UInt64 with blood_saturating_sub(self, other) {
+  if self > other {
+    self - other
+  } else {
+    0UL
+  }
+}
+
+///|
+pub impl BloodSaturatingSub for UInt with blood_saturating_sub(self, other) {
+  if self > other {
+    self - other
+  } else {
+    0U
+  }
+}
+
+///|
+pub impl BloodSaturatingSub for Int with blood_saturating_sub(self, other) {
+  if self > other {
+    self - other
+  } else {
+    0
+  }
+}
+
+///|
+pub fn[T : BloodSaturatingSub] saturating_sub(a : T, b : T) -> T {
+  a.blood_saturating_sub(b)
+}
+
+///|
+pub trait BloodClone {
+  blood_clone(Self) -> Self
+}
+
+///|
+pub impl BloodClone for String with blood_clone(self) {
+  self
+}
+
+///|
+pub impl BloodClone for BigInt with blood_clone(self) {
+  self
+}
+
+///|
+pub impl BloodClone for BytesBuf with blood_clone(self) {
+  { buf: self.buf.copy() }
+}
+
+///|
+pub impl[T] BloodClone for Array[T] with blood_clone(self) {
+  self.copy()
+}
+
+///|
+pub impl[T] BloodClone for FixedArray[T] with blood_clone(self) {
+  self.copy()
+}
+
+///|
+pub fn[T : BloodClone] blood_clone(x : T) -> T {
+  x.blood_clone()
+}
+
+///|
 pub fn[T : ToByteArray] text_from_utf8_lossy(b : T) -> String {
   let bs = b.to_byte_array()
   let buf : BytesBuf = { buf: bs }

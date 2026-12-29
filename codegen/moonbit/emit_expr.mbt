@@ -2758,6 +2758,26 @@ fn emit_expr(
             buf.write_string(").to_int())")
             return
           }
+          if dotted == "Map.new" && args.length() == 0 {
+            buf.write_string("Map::new()")
+            return
+          }
+          if dotted == "Map.with_capacity" && args.length() == 1 {
+            buf.write_string("Map::new(capacity=(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(").to_int())")
+            return
+          }
+          if dotted == "Set.new" && args.length() == 0 {
+            buf.write_string("Set::new()")
+            return
+          }
+          if dotted == "Set.with_capacity" && args.length() == 1 {
+            buf.write_string("Set::new(capacity=(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(").to_int())")
+            return
+          }
           match rewrite_std_callee(dotted) {
             Some(target) => {
               buf.write_string(target)
@@ -2956,6 +2976,31 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
+          if meth == "split" && args.length() == 1 {
+            buf.write_string("@runtime.str_split(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "replace" && args.length() == 2 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".replace(old=")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", new=")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "saturating_sub" && args.length() == 1 {
+            buf.write_string("@runtime.saturating_sub(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if meth == "wrapping_add" && args.length() == 1 {
             buf.write_char('(')
             emit_expr(buf, recv, indent, ctx)
@@ -3086,6 +3131,12 @@ fn emit_expr(
                 } else {
                   buf.write_string(".copy()")
                 }
+                return
+              }
+              @ir.Infer => {
+                buf.write_string("@runtime.blood_clone(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_char(')')
                 return
               }
               _ => ()

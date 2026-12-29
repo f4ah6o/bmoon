@@ -91,9 +91,13 @@ jobs:
           moon check generated/js 2>&1 | tee /tmp/js_check.log || {
             echo "=== Error code histogram ==="
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
-            echo "=== Top 50 error messages (grouped) ==="
-            grep -E '╰─' /tmp/js_check.log | sed 's/.*╰─* //' | sort | uniq -c | sort -rn | head -n 50
-            echo "=== Duplicate declarations (4051/4056) ==="
-            grep -E '^Error: \[(4051|4056)\]' -A 5 /tmp/js_check.log | grep -E '╰─' | sed 's/.*╰─* //' | head -n 40
+            echo "=== Sample: rt unbound ==="
+            grep -B 3 'The value identifier rt is unbound' /tmp/js_check.log | head -n 25
+            echo "=== Sample: std/web/unorm unbound ==="
+            grep -B 2 -E 'The value identifier (std|web|unorm) is unbound' /tmp/js_check.log | grep -E '[0-9]+ │' | sed 's/^[ 0-9]*│ //' | sort | uniq -c | sort -rn | head -n 35
+            echo "=== Sample: Discard & String::repeat ==="
+            grep -B 2 -E 'trait Discard|String::repeat|Runtime::poll' /tmp/js_check.log | head -n 30
+            echo "=== Sample: index & result & d ==="
+            grep -n -E '^(pub )?(fn|let|const) (index|result|d)\b' generated/js/module.mbt | head -n 20
             exit 1
           }
