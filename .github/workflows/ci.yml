@@ -290,7 +290,8 @@ jobs:
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
 
       - name: Checkout pinned context-dot-dev/blood-browser
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           git init /tmp/blood-browser
           git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
           git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
