@@ -55,16 +55,96 @@ fn join_dot(parts : Array[String]) -> String {
 }
 
 ///|
+fn rewrite_std_value(path : String) -> String? {
+  match path {
+    "std.f64.INFINITY" => Some("@runtime.f64_infinity")
+    "std.f64.NEG_INFINITY" => Some("@runtime.f64_neg_infinity")
+    "std.f64.NAN" => Some("@runtime.f64_nan")
+    "std.u64.MAX" => Some("@runtime.u64_max")
+    "std.u32.MAX" => Some("@runtime.u32_max")
+    "std.i64.MAX" => Some("@runtime.i64_max")
+    "std.i64.MIN" => Some("@runtime.i64_min")
+    "std.i32.MAX" => Some("@runtime.i32_max")
+    "std.i32.MIN" => Some("@runtime.i32_min")
+    _ => None
+  }
+}
+
+///|
 fn rewrite_std_callee(path : String) -> String? {
   match path {
     "std.bytes.Bytes.new" => Some("@runtime.BytesBuf::new")
+    "std.bytes.of_str" => Some("@runtime.bytes_of_str")
     "std.bytes.utf8_step" => Some("@runtime.bytes_utf8_step")
     "std.bytes.decode_utf8_at" => Some("@runtime.bytes_decode_utf8_at")
     "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
     "std.utf16.surrogate_scalar" => Some("@runtime.utf16_surrogate_scalar")
     "std.utf16.utf16_to_wtf8" => Some("@runtime.utf16_to_wtf8")
+    "std.f64.from_bits" => Some("@runtime.f64_from_bits")
+    "std.f64.to_bits" => Some("@runtime.f64_to_bits")
+    "std.f32.from_bits" => Some("@runtime.f32_from_bits")
+    "std.num.min" => Some("@runtime.num_min")
+    "std.num.max" => Some("@runtime.num_max")
+    "std.num.clamp" => Some("@runtime.num_clamp")
+    "std.mem.swap" => Some("@runtime.mem_swap")
+    "std.mem.replace" => Some("@runtime.mem_replace")
     _ => None
+  }
+}
+
+///|
+fn emit_int_lit(s : String) -> String {
+  if s.has_suffix("u64") {
+    return s.view(end_offset=s.length() - 3).to_string() + "UL"
+  }
+  if s.has_suffix("i64") {
+    return s.view(end_offset=s.length() - 3).to_string() + "L"
+  }
+  if s.has_suffix("u32") {
+    return s.view(end_offset=s.length() - 3).to_string() + "U"
+  }
+  if s.has_suffix("i32") || s.has_suffix("u16") || s.has_suffix("i16") {
+    return s.view(end_offset=s.length() - 3).to_string()
+  }
+  if s.has_suffix("u8") || s.has_suffix("i8") {
+    return s.view(end_offset=s.length() - 2).to_string()
+  }
+  s
+}
+
+///|
+fn emit_float_lit(s : String) -> String {
+  let mut core = s
+  let mut is_f32 = false
+  if core.has_suffix("f64") {
+    core = core.view(end_offset=core.length() - 3).to_string()
+  } else if core.has_suffix("f32") {
+    core = core.view(end_offset=core.length() - 3).to_string()
+    is_f32 = true
+  }
+  let has_dot = core.contains(".")
+  let mut exp_idx = -1
+  let chars = core.to_array()
+  for i = 0; i < chars.length(); i = i + 1 {
+    if chars[i] == 'e' || chars[i] == 'E' {
+      exp_idx = i
+      break
+    }
+  }
+  let normalized = if !has_dot && exp_idx > 0 {
+    core.view(end_offset=exp_idx).to_string() +
+    ".0" +
+    core.view(start_offset=exp_idx).to_string()
+  } else if !has_dot {
+    core + ".0"
+  } else {
+    core
+  }
+  if is_f32 {
+    "Float::from_double(" + normalized + ")"
+  } else {
+    normalized
   }
 }
 
@@ -560,7 +640,18 @@ fn emit_stmt(
       buf.write_char(' ')
       buf.write_string(op)
       buf.write_char(' ')
-      emit_expr(buf, rhs, indent, ctx)
+      if op == "<<=" || op == ">>=" {
+        match rhs {
+          IntLit(_) => emit_expr(buf, rhs, indent, ctx)
+          _ => {
+            buf.write_string("@runtime.to_i32(")
+            emit_expr(buf, rhs, indent, ctx)
+            buf.write_char(')')
+          }
+        }
+      } else {
+        emit_expr(buf, rhs, indent, ctx)
+      }
       buf.write_char('\n')
     }
     Return(e_opt) => {
@@ -778,8 +869,8 @@ fn emit_expr(
   ctx : EmitCtx,
 ) -> Unit {
   match expr {
-    IntLit(s) => buf.write_string(s)
-    FloatLit(s) => buf.write_string(s)
+    IntLit(s) => buf.write_string(emit_int_lit(s))
+    FloatLit(s) => buf.write_string(emit_float_lit(s))
     StringLit(s) => {
       buf.write_char('"')
       buf.write_string(s)
@@ -816,7 +907,10 @@ fn emit_expr(
     BoolLit(b) => buf.write_string(if b { "true" } else { "false" })
     UnitLit => buf.write_string("()")
     Var(name) => {
-      buf.write_string(escape_ident(name))
+      match ctx.renamed_consts.get(name) {
+        Some(renamed) => buf.write_string(renamed)
+        None => buf.write_string(escape_ident(name))
+      }
       if ctx.ref_params.contains(name) {
         buf.write_string(".val")
       }
@@ -842,7 +936,18 @@ fn emit_expr(
       buf.write_char(' ')
       buf.write_string(op)
       buf.write_char(' ')
-      emit_expr(buf, rhs, indent, ctx)
+      if op == "<<" || op == ">>" {
+        match rhs {
+          IntLit(_) => emit_expr(buf, rhs, indent, ctx)
+          _ => {
+            buf.write_string("@runtime.to_i32(")
+            emit_expr(buf, rhs, indent, ctx)
+            buf.write_char(')')
+          }
+        }
+      } else {
+        emit_expr(buf, rhs, indent, ctx)
+      }
       buf.write_char(')')
     }
     Call(callee, _, args) => {
@@ -876,38 +981,114 @@ fn emit_expr(
             return
           }
           if meth == "to_u8" && args.length() == 0 {
+            buf.write_string("@runtime.to_u8(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int().to_byte()")
+            buf.write_char(')')
             return
           }
           if meth == "to_u16" && args.length() == 0 {
+            buf.write_string("@runtime.to_u16(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int().to_uint16()")
+            buf.write_char(')')
             return
           }
           if meth == "to_u32" && args.length() == 0 {
+            buf.write_string("@runtime.to_u32(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int().reinterpret_as_uint()")
+            buf.write_char(')')
             return
           }
           if meth == "to_u64" && args.length() == 0 {
+            buf.write_string("@runtime.to_u64(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int().to_uint64()")
+            buf.write_char(')')
             return
           }
           if meth == "to_i32" && args.length() == 0 {
+            buf.write_string("@runtime.to_i32(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int()")
+            buf.write_char(')')
             return
           }
           if meth == "to_i64" && args.length() == 0 {
+            buf.write_string("@runtime.to_i64(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_int64()")
+            buf.write_char(')')
+            return
+          }
+          if meth == "to_f32" && args.length() == 0 {
+            buf.write_string("@runtime.to_f32(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
             return
           }
           if meth == "to_f64" && args.length() == 0 {
+            buf.write_string("@runtime.to_f64(")
             emit_expr(buf, recv, indent, ctx)
-            buf.write_string(".to_double()")
+            buf.write_char(')')
+            return
+          }
+          if meth == "to_bits" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".reinterpret_as_uint64()")
+            return
+          }
+          if meth == "copysign" && args.length() == 1 {
+            buf.write_string("@runtime.f64_copysign(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "is_infinite" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".is_inf()")
+            return
+          }
+          if meth == "is_finite" && args.length() == 0 {
+            buf.write_string("@runtime.f64_is_finite(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "leading_zeros" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".clz().to_uint64()")
+            return
+          }
+          if meth == "trailing_zeros" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".ctz().to_uint64()")
+            return
+          }
+          if meth == "count_ones" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".popcnt().to_uint64()")
+            return
+          }
+          if meth == "wrapping_add" && args.length() == 1 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" + ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "wrapping_sub" && args.length() == 1 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" - ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "wrapping_mul" && args.length() == 1 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" * ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
             return
           }
           if meth == "truncate" && args.length() == 1 {
@@ -1065,6 +1246,28 @@ fn emit_expr(
       buf.write_char(')')
     }
     Field(recv, name) => {
+      match ir_expr_chain_parts(expr) {
+        Some(parts) =>
+          match rewrite_std_value(join_dot(parts)) {
+            Some(target) => {
+              buf.write_string(target)
+              return
+            }
+            None => ()
+          }
+        None => ()
+      }
+      match recv {
+        Var(tname) =>
+          if starts_with_upper(tname) &&
+            (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname)) {
+            buf.write_string(tname)
+            buf.write_string("::")
+            buf.write_string(escape_ident(name))
+            return
+          }
+        _ => ()
+      }
       emit_expr(buf, recv, indent, ctx)
       buf.write_char('.')
       buf.write_string(escape_ident(name))

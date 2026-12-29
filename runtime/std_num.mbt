@@ -126,6 +126,390 @@ pub let i32_max : Int = 2147483647
 pub let i32_min : Int = -2147483648
 
 ///|
+pub fn f64_copysign(mag : Double, sgn : Double) -> Double {
+  let m = mag.reinterpret_as_uint64() & 0x7fff_ffff_ffff_ffffUL
+  let s = sgn.reinterpret_as_uint64() & 0x8000_0000_0000_0000UL
+  (m | s).reinterpret_as_double()
+}
+
+///|
+pub fn f64_is_finite(x : Double) -> Bool {
+  !x.is_nan() && !x.is_inf()
+}
+
+///|
+pub trait BloodNum {
+  blood_to_u8(Self) -> Byte
+  blood_to_u16(Self) -> UInt16
+  blood_to_u32(Self) -> UInt
+  blood_to_u64(Self) -> UInt64
+  blood_to_i32(Self) -> Int
+  blood_to_i64(Self) -> Int64
+  blood_to_f32(Self) -> Float
+  blood_to_f64(Self) -> Double
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_u8(self) {
+  self
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_u16(self) {
+  self.to_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_u32(self) {
+  self.to_uint()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_u64(self) {
+  self.to_uint64()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_i64(self) {
+  self.to_int64()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_f32(self) {
+  self.to_float()
+}
+
+///|
+pub impl BloodNum for Byte with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_u8(self) {
+  self.to_int().to_byte()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_u16(self) {
+  self
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_u32(self) {
+  self.to_int().reinterpret_as_uint()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_u64(self) {
+  self.to_int().to_uint64()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_i64(self) {
+  self.to_int().to_int64()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_f32(self) {
+  self.to_int().to_float()
+}
+
+///|
+pub impl BloodNum for UInt16 with blood_to_f64(self) {
+  self.to_int().to_double()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_u8(self) {
+  self.reinterpret_as_int().to_byte()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_u16(self) {
+  self.reinterpret_as_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_u32(self) {
+  self
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_u64(self) {
+  self.to_uint64()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_i32(self) {
+  self.reinterpret_as_int()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_i64(self) {
+  self.to_uint64().reinterpret_as_int64()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_f32(self) {
+  self.to_float()
+}
+
+///|
+pub impl BloodNum for UInt with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_u8(self) {
+  self.to_byte()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_u16(self) {
+  self.to_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_u32(self) {
+  self.to_uint()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_u64(self) {
+  self
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_i64(self) {
+  self.reinterpret_as_int64()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_f32(self) {
+  self.to_float()
+}
+
+///|
+pub impl BloodNum for UInt64 with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_u8(self) {
+  self.to_byte()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_u16(self) {
+  self.to_uint16()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_u32(self) {
+  self.reinterpret_as_uint()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_u64(self) {
+  self.to_int64().reinterpret_as_uint64()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_i32(self) {
+  self
+}
+
+///|
+pub impl BloodNum for Int with blood_to_i64(self) {
+  self.to_int64()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_f32(self) {
+  self.to_float()
+}
+
+///|
+pub impl BloodNum for Int with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_u8(self) {
+  self.to_byte()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_u16(self) {
+  self.to_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_u32(self) {
+  self.to_int().reinterpret_as_uint()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_u64(self) {
+  self.reinterpret_as_uint64()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_i64(self) {
+  self
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_f32(self) {
+  self.to_float()
+}
+
+///|
+pub impl BloodNum for Int64 with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_u8(self) {
+  self.to_int().to_byte()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_u16(self) {
+  self.to_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_u32(self) {
+  self.to_uint()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_u64(self) {
+  self.to_uint64()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_i64(self) {
+  self.to_int64()
+}
+
+///|
+pub impl BloodNum for Float with blood_to_f32(self) {
+  self
+}
+
+///|
+pub impl BloodNum for Float with blood_to_f64(self) {
+  self.to_double()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_u8(self) {
+  self.to_int().to_byte()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_u16(self) {
+  self.to_int().to_uint16()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_u32(self) {
+  self.to_uint()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_u64(self) {
+  self.to_uint64()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_i32(self) {
+  self.to_int()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_i64(self) {
+  self.to_int64()
+}
+
+///|
+pub impl BloodNum for Double with blood_to_f32(self) {
+  Float::from_double(self)
+}
+
+///|
+pub impl BloodNum for Double with blood_to_f64(self) {
+  self
+}
+
+///|
+pub fn[T : BloodNum] to_u8(x : T) -> Byte {
+  x.blood_to_u8()
+}
+
+///|
+pub fn[T : BloodNum] to_u16(x : T) -> UInt16 {
+  x.blood_to_u16()
+}
+
+///|
+pub fn[T : BloodNum] to_u32(x : T) -> UInt {
+  x.blood_to_u32()
+}
+
+///|
+pub fn[T : BloodNum] to_u64(x : T) -> UInt64 {
+  x.blood_to_u64()
+}
+
+///|
+pub fn[T : BloodNum] to_i32(x : T) -> Int {
+  x.blood_to_i32()
+}
+
+///|
+pub fn[T : BloodNum] to_i64(x : T) -> Int64 {
+  x.blood_to_i64()
+}
+
+///|
+pub fn[T : BloodNum] to_f32(x : T) -> Float {
+  x.blood_to_f32()
+}
+
+///|
+pub fn[T : BloodNum] to_f64(x : T) -> Double {
+  x.blood_to_f64()
+}
+
+///|
 pub fn base_to_u32(x : Int) -> UInt {
   x.reinterpret_as_uint()
 }

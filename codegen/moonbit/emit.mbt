@@ -2,6 +2,8 @@
 priv struct EmitCtx {
   error_types : Map[String, Bool]
   struct_defs : Map[String, @ir.StructDef]
+  enum_defs : Map[String, Bool]
+  renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
@@ -247,6 +249,22 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
   for s in m.structs {
     struct_defs[s.name] = s
   }
+  let enum_defs : Map[String, Bool] = Map([])
+  for e in m.enums {
+    enum_defs[e.name] = true
+  }
+  let renamed_consts : Map[String, String] = Map([])
+  for c in m.consts {
+    let use_const = !c.is_mut &&
+      starts_with_upper(c.name) &&
+      (match c.value {
+        Some(v) => is_const_literal(v)
+        None => false
+      })
+    if !use_const && starts_with_upper(c.name) {
+      renamed_consts[c.name] = "c_" + c.name
+    }
+  }
   let fn_byte_slice_params : Map[String, Array[Bool]] = Map([])
   let fn_ref_params : Map[String, Array[Bool]] = Map([])
   for f in m.functions {
@@ -267,6 +285,8 @@ fn build_emit_ctx(m : @ir.Module) -> EmitCtx {
   {
     error_types,
     struct_defs,
+    enum_defs,
+    renamed_consts,
     ref_params: Map([]),
     fn_byte_slice_params,
     fn_ref_params,
@@ -460,7 +480,10 @@ pub fn emit_module(m : @ir.Module) -> String {
       if c.is_mut {
         buf.write_string("mut ")
       }
-      buf.write_string(escape_ident(c.name))
+      match ctx.renamed_consts.get(c.name) {
+        Some(renamed) => buf.write_string(renamed)
+        None => buf.write_string(escape_ident(c.name))
+      }
     }
     if c.ty != @ir.Infer {
       buf.write_string(" : ")
