@@ -1194,18 +1194,22 @@ pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_within(
   let d = dst.blood_to_i32()
   let s = src.blood_to_i32()
   let n = count.blood_to_i32()
-  if n <= 0 {
+  if n <= 0 || d == s {
     return
   }
-  if d < s {
-    for i = 0; i < n; i = i + 1 {
-      arr[d + i] = arr[s + i]
-    }
-  } else if d > s {
-    let mut i = n - 1
-    while i >= 0 {
-      arr[d + i] = arr[s + i]
-      i = i - 1
+  let tmp : Array[T] = Array(capacity=n)
+  for i = 0; i < n; i = i + 1 {
+    tmp.push(arr[s + i])
+  }
+  for i = 0; i < n; i = i + 1 {
+    let idx = d + i
+    if idx < arr.length() {
+      arr[idx] = tmp[i]
+    } else {
+      while arr.length() < idx {
+        arr.push(tmp[i])
+      }
+      arr.push(tmp[i])
     }
   }
 }
