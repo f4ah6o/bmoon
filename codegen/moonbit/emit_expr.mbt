@@ -819,10 +819,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         @ir.Named("Result", [infer_expr_type(inner, ctx), @ir.Named("Error", [])])
       }
     Propagate(inner) =>
-      match resolve_alias_type(infer_expr_type(inner, ctx), ctx) {
-        @ir.Option(t) => t
-        @ir.Named("Result", [t, _]) => t
-        other => other
+      if expr_can_raise(inner, ctx) {
+        infer_expr_type(inner, ctx)
+      } else {
+        match infer_expr_type(inner, ctx) {
+          @ir.Option(t) => t
+          @ir.Named("Result", [t, _]) => t
+          other => other
+        }
       }
     BlockExpr(blk) =>
       if blk.stmts.length() > 0 {
@@ -5457,30 +5461,32 @@ fn emit_expr(
       }
     }
     Propagate(inner) =>
-      match resolve_alias_type(infer_expr_type(inner, ctx), ctx) {
-        @ir.Named("Result", _) => {
-          buf.write_string("(match ")
-          emit_expr(buf, inner, indent, ctx)
-          buf.write_string(" { Ok(_v) => _v; Err(_e) => raise _e })")
+      if expr_can_raise(inner, ctx) {
+        emit_expr(buf, inner, indent, ctx)
+      } else {
+        match infer_expr_type(inner, ctx) {
+          @ir.Named("Result", _) => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Ok(_v) => _v; Err(_e) => raise _e })")
+          }
+          @ir.Option(_) if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Some(_v) => _v; None => return None })")
+          }
+          @ir.Option(_) => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Some(_v) => _v; None => raise @runtime.not_found_err() })")
+          }
+          @ir.Infer if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Some(_v) => _v; None => return None })")
+          }
+          _ => emit_expr(buf, inner, indent, ctx)
         }
-        @ir.Option(_) if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
-          buf.write_string("(match ")
-          emit_expr(buf, inner, indent, ctx)
-          buf.write_string(" { Some(_v) => _v; None => return None })")
-        }
-        @ir.Option(_) => {
-          buf.write_string("(match ")
-          emit_expr(buf, inner, indent, ctx)
-          buf.write_string(" { Some(_v) => _v; None => raise @runtime.not_found_err() })")
-        }
-        @ir.Infer if !expr_can_raise(inner, ctx) &&
-          ctx.cur_fn_returns_option &&
-          !ctx.cur_fn_has_errors => {
-          buf.write_string("(match ")
-          emit_expr(buf, inner, indent, ctx)
-          buf.write_string(" { Some(_v) => _v; None => return None })")
-        }
-        _ => emit_expr(buf, inner, indent, ctx)
       }
     Assert(inner) => {
       let cond_buf = StringBuilder()
