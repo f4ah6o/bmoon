@@ -87,4 +87,12 @@ jobs:
           moon check generated/js_regexp
           moon test generated/js_regexp --target native
           moon check generated/js_parse
-          moon test generated/js_parse --target native
+          moon test generated/js_parse --target native || {
+            echo "=== declare_lexical (6340..6375) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '6340,6375p'
+            echo "=== declare_function (6420..6440) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '6420,6440p'
+            echo "=== p.open usages ==="
+            grep -n 'p\.open' generated/js_parse/module.mbt | head -n 30
+            exit 1
+          }
