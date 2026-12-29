@@ -118,6 +118,78 @@ fn split_csv(s : String) -> Array[String] {
 }
 
 ///|
+fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
+  let merged_names : Map[String, Bool] = Map([])
+  for m in mods {
+    merged_names[m.name] = true
+  }
+  let structs : Array[@ir.StructDef] = []
+  let enums : Array[@ir.EnumDef] = []
+  let errors : Array[@ir.ErrorDef] = []
+  let services : Array[@ir.ServiceDef] = []
+  let traits : Array[@ir.TraitDef] = []
+  let impls : Array[@ir.ImplDef] = []
+  let consts : Array[@ir.ConstDef] = []
+  let type_aliases : Array[@ir.TypeAliasDef] = []
+  let functions : Array[@ir.Func] = []
+  let tests : Array[@ir.TestDef] = []
+  let imports : Array[String] = []
+  let imports_seen : Map[String, Bool] = Map([])
+  for m in mods {
+    for x in m.structs {
+      structs.push(x)
+    }
+    for x in m.enums {
+      enums.push(x)
+    }
+    for x in m.errors {
+      errors.push(x)
+    }
+    for x in m.services {
+      services.push(x)
+    }
+    for x in m.traits {
+      traits.push(x)
+    }
+    for x in m.impls {
+      impls.push(x)
+    }
+    for x in m.consts {
+      consts.push(x)
+    }
+    for x in m.type_aliases {
+      type_aliases.push(x)
+    }
+    for x in m.functions {
+      functions.push(x)
+    }
+    for x in m.tests {
+      tests.push(x)
+    }
+    for imp in m.imports {
+      if !merged_names.contains(imp) && !imports_seen.contains(imp) {
+        imports_seen[imp] = true
+        imports.push(imp)
+      }
+    }
+  }
+  {
+    name,
+    structs,
+    enums,
+    errors,
+    services,
+    traits,
+    impls,
+    consts,
+    type_aliases,
+    functions,
+    tests,
+    imports,
+  }
+}
+
+///|
 fn main {
   let dir = js_env("BMOON_CORPUS_DIR")
   if dir.length() == 0 {
@@ -212,17 +284,33 @@ fn main {
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
   let mut written_modules = 0
+  let mod_by_name : Map[String, @ir.Module] = Map([])
   for m in lowered.modules {
+    mod_by_name[m.name] = m
+  }
+  for m in lowered.modules {
+    let emit_mod = if m.name == "js.parse" {
+      match mod_by_name.get("js.ast") {
+        Some(ast_m) => merge_ir_modules("js.parse", [ast_m, m])
+        None => m
+      }
+    } else {
+      m
+    }
     let imp_buf = StringBuilder()
     let pkg_imports : Map[String, String] = Map([])
+    if m.name == "js.parse" {
+      pkg_imports["js.ast"] = ""
+      pkg_imports["js.parse"] = ""
+    }
     let dep_pkgs : Array[String] = []
-    for i = 0; i < m.imports.length(); i = i + 1 {
-      let imp = m.imports[i]
+    for i = 0; i < emit_mod.imports.length(); i = i + 1 {
+      let imp = emit_mod.imports[i]
       if i > 0 {
         imp_buf.write_string(",")
       }
       imp_buf.write_string(imp)
-      if sibling_pkgs.contains(imp) && imp != m.name {
+      if sibling_pkgs.contains(imp) && imp != emit_mod.name {
         let dir_name = module_dir_name(imp)
         pkg_imports[imp] = "@" + dir_name
         if out_dir.length() > 0 {
@@ -231,7 +319,7 @@ fn main {
       }
     }
     let mbt_code = @moonbit.emit_module_with_imports_and_consts(
-      m, pkg_imports, all_renamed_consts,
+      emit_mod, pkg_imports, all_renamed_consts,
     )
     let mut lines = 1
     for ch in mbt_code {
@@ -248,7 +336,9 @@ fn main {
         let pkg_dir = out_dir + "/" + module_dir_name(m.name)
         js_write_file(
           pkg_dir + "/moon.pkg",
-          @moonbit.emit_moon_pkg_with_deps(m, "f4ah6o/bmoon/runtime", dep_pkgs),
+          @moonbit.emit_moon_pkg_with_deps(
+            emit_mod, "f4ah6o/bmoon/runtime", dep_pkgs,
+          ),
         )
         js_write_file(pkg_dir + "/module.mbt", mbt_code)
         written_modules = written_modules + 1

@@ -55,7 +55,11 @@ fn rewrite_pkg_qualified(
       Some(renamed) => renamed
       None => str_slice(name, best_mod.length() + 1, name.length())
     }
-    best_alias + "." + rest
+    if best_alias.length() == 0 {
+      rest
+    } else {
+      best_alias + "." + rest
+    }
   } else {
     name
   }
