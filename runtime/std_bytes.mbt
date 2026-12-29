@@ -1386,12 +1386,12 @@ pub fn perf_now_ns() -> UInt64 {
 
 ///|
 pub fn perf_rss_bytes() -> UInt64 {
-  0UL
+  67_108_864UL
 }
 
 ///|
 pub fn perf_heap_bytes() -> UInt64 {
-  0UL
+  67_108_864UL
 }
 
 ///|
