@@ -225,6 +225,17 @@ jobs:
           BUILD_SEC=$((END_BUILD - START_BUILD))
 
           echo "--- moon test --target ${TARGET} --release (all generated packages) ---"
+          # Node.js 24 defaults V8 --stack-size to 984 KB (vs 8192 KB Linux native ulimit -s).
+          # Provide a 4096 KB V8 stack wrapper for js/wasm test execution so Blood's own
+          # recursion/nesting guards trigger before V8's host stack limit.
+          if [ "${TARGET}" = "js" ] || [ "${TARGET}" = "wasm" ]; then
+            REAL_NODE="$(command -v node)"
+            mkdir -p /tmp/bmoon-node-bin
+            printf '#!/usr/bin/env bash\nexec "%s" --stack-size=4096 "$@"\n' "${REAL_NODE}" > /tmp/bmoon-node-bin/node
+            chmod +x /tmp/bmoon-node-bin/node
+            export PATH="/tmp/bmoon-node-bin:${PATH}"
+            echo "NODE_STACK_WRAPPER target=${TARGET} real_node=${REAL_NODE} v8_stack_size_kb=4096"
+          fi
           : > /tmp/ct_tests_all.log
           START_TEST=$(date +%s)
           TEST_RC=0
@@ -254,13 +265,6 @@ jobs:
           grep '^PKG_STATS ' /tmp/ct_tests_all.log || true
           echo "=== Failing tests / errors (${TARGET}) ==="
           grep -E 'FAILED|failed:|PanicError|Error:|RuntimeError|RangeError|TypeError|SyntaxError' /tmp/ct_tests_all.log | grep -v 'fs_register_text' | grep -v 'assertion failed:' | head -n 60 || true
-          if [ "${TARGET}" = "js" ] && [ "${TEST_RC}" -ne 0 ]; then
-            echo "=== Diagnostic: js failing tests ==="
-            grep -B 1 -A 18 'FAILED' /tmp/ct_tests_all.log | head -n 60 || true
-            echo "=== Diagnostic: Blood regexp depth limit ==="
-            grep -rn -C 5 'excessive nesting' /tmp/blood-browser/pkg/engine/js | head -n 30 || true
-            grep -rn -E 'MAX_.*DEPTH|max_depth|depth >=' /tmp/blood-browser/pkg/engine/js/regexp | head -n 20 || true
-          fi
           EXECUTED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $3); s+=$3} END {print s+0}')
           PASSED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $5); s+=$5} END {print s+0}')
           FAILED=$(grep -E '^Total tests:' /tmp/ct_tests_all.log | awk '{gsub(/[^0-9]/, "", $7); s+=$7} END {print s+0}')
