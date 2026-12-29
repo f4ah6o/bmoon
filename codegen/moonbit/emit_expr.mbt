@@ -5541,7 +5541,7 @@ fn emit_expr(
             }
             buf.write_string("; if !(_a == _b) { abort(\"assertion failed: ")
             buf.write_string(escape_diag_str(cond_str))
-            buf.write_string(" | lhs=\\(_a) rhs=\\(_b)\") } }")
+            buf.write_string(" | lhs=\\{_a} rhs=\\{_b}\") } }")
             return
           }
         }
