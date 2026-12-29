@@ -91,21 +91,102 @@ pub fn[T : BloodNum] unorm_id_continue(cp : T) -> Bool {
 }
 
 ///|
+fn unorm_locale_lang(locale : String) -> String {
+  let lo = text_ascii_lower(locale)
+  match lo.find("-") {
+    Some(i) => lo.clamped_view(start=0, end=i).to_owned()
+    None =>
+      match lo.find("_") {
+        Some(i) => lo.clamped_view(start=0, end=i).to_owned()
+        None => lo
+      }
+  }
+}
+
+///|
+fn unorm_lower_char(cp : Int) -> String {
+  if cp >= 0x41 && cp <= 0x5A {
+    return Int::unsafe_to_char(cp + 32).to_string()
+  }
+  if (cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE) {
+    return Int::unsafe_to_char(cp + 32).to_string()
+  }
+  if cp == 0x0130 {
+    return "i\u{0307}"
+  }
+  if cp == 0x0178 {
+    return "\u{00FF}"
+  }
+  if (cp >= 0x0100 && cp <= 0x012E && cp % 2 == 0) ||
+    (cp >= 0x0132 && cp <= 0x0136 && cp % 2 == 0) ||
+    (cp >= 0x014A && cp <= 0x0176 && cp % 2 == 0) {
+    return Int::unsafe_to_char(cp + 1).to_string()
+  }
+  if (cp >= 0x0139 && cp <= 0x0147 && cp % 2 == 1) ||
+    (cp >= 0x0179 && cp <= 0x017D && cp % 2 == 1) {
+    return Int::unsafe_to_char(cp + 1).to_string()
+  }
+  if (cp >= 0x0391 && cp <= 0x03A1) || (cp >= 0x03A3 && cp <= 0x03AB) {
+    return Int::unsafe_to_char(cp + 32).to_string()
+  }
+  if cp >= 0x0400 && cp <= 0x040F {
+    return Int::unsafe_to_char(cp + 80).to_string()
+  }
+  if cp >= 0x0410 && cp <= 0x042F {
+    return Int::unsafe_to_char(cp + 32).to_string()
+  }
+  Int::unsafe_to_char(cp).to_string()
+}
+
+///|
+fn unorm_upper_char(cp : Int) -> String {
+  if cp >= 0x61 && cp <= 0x7A {
+    return Int::unsafe_to_char(cp - 32).to_string()
+  }
+  if cp == 0x00DF {
+    return "SS"
+  }
+  if (cp >= 0x00E0 && cp <= 0x00F6) || (cp >= 0x00F8 && cp <= 0x00FE) {
+    return Int::unsafe_to_char(cp - 32).to_string()
+  }
+  if cp == 0x00FF {
+    return "\u{0178}"
+  }
+  if cp == 0x0131 {
+    return "I"
+  }
+  if (cp >= 0x0101 && cp <= 0x012F && cp % 2 == 1) ||
+    (cp >= 0x0133 && cp <= 0x0137 && cp % 2 == 1) ||
+    (cp >= 0x014B && cp <= 0x0177 && cp % 2 == 1) {
+    return Int::unsafe_to_char(cp - 1).to_string()
+  }
+  if (cp >= 0x013A && cp <= 0x0148 && cp % 2 == 0) ||
+    (cp >= 0x017A && cp <= 0x017E && cp % 2 == 0) {
+    return Int::unsafe_to_char(cp - 1).to_string()
+  }
+  if cp == 0x03C2 {
+    return "\u{03A3}"
+  }
+  if (cp >= 0x03B1 && cp <= 0x03C1) || (cp >= 0x03C3 && cp <= 0x03CB) {
+    return Int::unsafe_to_char(cp - 32).to_string()
+  }
+  if cp >= 0x0450 && cp <= 0x045F {
+    return Int::unsafe_to_char(cp - 80).to_string()
+  }
+  if cp >= 0x0430 && cp <= 0x044F {
+    return Int::unsafe_to_char(cp - 32).to_string()
+  }
+  Int::unsafe_to_char(cp).to_string()
+}
+
+///|
 pub fn unorm_lower(s : String) -> String {
-  text_ascii_lower(s)
+  unorm_lower_locale(s, "")
 }
 
 ///|
 pub fn unorm_upper(s : String) -> String {
-  let buf = StringBuilder()
-  for ch in s {
-    if ch >= 'a' && ch <= 'z' {
-      buf.write_char(Int::unsafe_to_char(ch.to_int() - 32))
-    } else {
-      buf.write_char(ch)
-    }
-  }
-  buf.to_string()
+  unorm_upper_locale(s, "")
 }
 
 ///|
@@ -135,13 +216,96 @@ pub fn[T : BloodNum] unorm_is_letter_or_number(cp : T) -> Bool {
 }
 
 ///|
-pub fn unorm_lower_locale(s : String, _locale : String) -> String {
-  unorm_lower(s)
+pub fn unorm_lower_locale(s : String, locale : String) -> String {
+  let lang = unorm_locale_lang(locale)
+  let is_turkic = lang == "tr" || lang == "az"
+  let is_lt = lang == "lt"
+  let chars = s.to_array()
+  let n = chars.length()
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < n {
+    let cp = chars[i].to_int()
+    if is_turkic {
+      if cp == 0x0130 {
+        buf.write_char('i')
+        i = i + 1
+        continue
+      }
+      if cp == 0x0049 {
+        if i + 1 < n && chars[i + 1].to_int() == 0x0307 {
+          buf.write_char('i')
+          i = i + 2
+          continue
+        }
+        buf.write_char(Int::unsafe_to_char(0x0131))
+        i = i + 1
+        continue
+      }
+    }
+    if is_lt {
+      if cp == 0x00CC {
+        buf.write_string("i\u{0307}\u{0300}")
+        i = i + 1
+        continue
+      }
+      if cp == 0x00CD {
+        buf.write_string("i\u{0307}\u{0301}")
+        i = i + 1
+        continue
+      }
+      if cp == 0x0128 {
+        buf.write_string("i\u{0307}\u{0303}")
+        i = i + 1
+        continue
+      }
+    }
+    if cp == 0x03A3 {
+      // Greek final sigma: preceded by cased letter and not followed by cased letter
+      let prev_cased = i > 0 && unorm_id_start(chars[i - 1].to_int())
+      let next_cased = i + 1 < n && unorm_id_start(chars[i + 1].to_int())
+      if prev_cased && !next_cased {
+        buf.write_char(Int::unsafe_to_char(0x03C2))
+      } else {
+        buf.write_char(Int::unsafe_to_char(0x03C3))
+      }
+      i = i + 1
+      continue
+    }
+    buf.write_string(unorm_lower_char(cp))
+    i = i + 1
+  }
+  buf.to_string()
 }
 
 ///|
-pub fn unorm_upper_locale(s : String, _locale : String) -> String {
-  unorm_upper(s)
+pub fn unorm_upper_locale(s : String, locale : String) -> String {
+  let lang = unorm_locale_lang(locale)
+  let is_turkic = lang == "tr" || lang == "az"
+  let is_lt = lang == "lt"
+  let chars = s.to_array()
+  let n = chars.length()
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < n {
+    let cp = chars[i].to_int()
+    if is_turkic && cp == 0x0069 {
+      buf.write_char(Int::unsafe_to_char(0x0130))
+      i = i + 1
+      continue
+    }
+    if is_lt &&
+      (cp == 0x0069 || cp == 0x006A) &&
+      i + 1 < n &&
+      chars[i + 1].to_int() == 0x0307 {
+      buf.write_string(unorm_upper_char(cp))
+      i = i + 2
+      continue
+    }
+    buf.write_string(unorm_upper_char(cp))
+    i = i + 1
+  }
+  buf.to_string()
 }
 
 ///|
