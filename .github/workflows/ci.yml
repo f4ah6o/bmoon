@@ -85,12 +85,8 @@ jobs:
           moon check generated/js_date
           moon test generated/js_date --target js
           moon check generated/js_regexp
-          echo "=== DEPTH ==="
-          grep -n "depth\|MAX_DEPTH\|nesting" generated/js_regexp/module.mbt | head -n 40
-          echo "=== DISJUNCTION ==="
-          sed -n '2690,2715p' generated/js_regexp/module.mbt
-          echo "=== CAPTURE ==="
-          sed -n '2990,3015p' generated/js_regexp/module.mbt
-          echo "=== CLASS RANGE ==="
-          grep -n "45U\|113U" generated/js_regexp/module.mbt | head -n 30
-          moon test generated/js_regexp --target js
+          echo "=== CLASS 3540-3580 ==="
+          sed -n '3540,3580p' generated/js_regexp/module.mbt
+          echo "=== CLASS_Q 3680-3720 ==="
+          sed -n '3680,3720p' generated/js_regexp/module.mbt
+          NODE_OPTIONS="--stack-size=8192" moon test generated/js_regexp --target js
