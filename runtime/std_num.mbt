@@ -247,21 +247,6 @@ pub fn f64_fma(a : Double, b : Double, c : Double) -> Double {
 }
 
 ///|
-fn pow10_f64(exp : Int) -> Double {
-  let mut e = exp
-  let mut base = 10.0
-  let mut res = 1.0
-  while e > 0 {
-    if (e & 1) == 1 {
-      res = res * base
-    }
-    base = base * base
-    e = e >> 1
-  }
-  res
-}
-
-///|
 pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   let bs = b.to_byte_array()
   let n = bs.length()
@@ -289,28 +274,30 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   if s == "NaN" || s == "nan" || s == "+NaN" || s == "-NaN" {
     return f64_nan
   }
-  let mut mant : UInt64 = 0UL
-  let mut sig_digits = 0
+  let mut mant_nonzero = false
   let mut exp10 = 0
+  let mut sig_digits = 0
   let mut has_digits = false
   let mut seen_dot = false
   while i < n {
     let ch = bs[i]
     if ch >= b'0' && ch <= b'9' {
       has_digits = true
-      let d = (ch.to_int() - 48).to_uint64()
-      if sig_digits == 0 && d == 0UL {
+      let d = ch.to_int() - 48
+      if sig_digits == 0 && d == 0 {
         if seen_dot {
           exp10 = exp10 - 1
         }
-      } else if sig_digits < 19 {
-        mant = mant * 10UL + d
-        sig_digits = sig_digits + 1
-        if seen_dot {
-          exp10 = exp10 - 1
+      } else {
+        mant_nonzero = true
+        if sig_digits < 19 {
+          sig_digits = sig_digits + 1
+          if seen_dot {
+            exp10 = exp10 - 1
+          }
+        } else if !seen_dot {
+          exp10 = exp10 + 1
         }
-      } else if !seen_dot {
-        exp10 = exp10 + 1
       }
       i = i + 1
     } else if ch == b'.' && !seen_dot {
@@ -351,42 +338,28 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   if i != n {
     raise Malformed(at=i.to_uint64())
   }
-  let val = if mant == 0UL {
-    0.0
-  } else if exp10 == 0 {
-    mant.to_double()
-  } else if exp10 > 0 {
-    if exp10 > 308 {
-      f64_infinity
-    } else if exp10 <= 22 {
-      mant.to_double() * pow10_f64(exp10)
-    } else {
-      let mut v = mant.to_double() * pow10_f64(22)
-      let rem = exp10 - 22
-      if rem > 308 {
-        f64_infinity
-      } else {
-        v = v * pow10_f64(rem)
-        v
-      }
-    }
-  } else {
-    let neg_e = -exp10
-    if neg_e > 350 {
-      0.0
-    } else if neg_e <= 22 {
-      mant.to_double() / pow10_f64(neg_e)
-    } else if neg_e <= 308 {
-      mant.to_double() / pow10_f64(neg_e)
-    } else {
-      let v = mant.to_double() / pow10_f64(300)
-      v / pow10_f64(neg_e - 300)
-    }
+  if !mant_nonzero {
+    return if neg { -0.0 } else { 0.0 }
   }
-  if neg {
-    -val
+  if exp10 > 309 {
+    return if neg { f64_neg_infinity } else { f64_infinity }
+  }
+  if exp10 < -350 {
+    return if neg { -0.0 } else { 0.0 }
+  }
+  let s_clean = if bs[0] == b'+' {
+    let rest : Array[Byte] = Array::new(capacity=n - 1)
+    for j = 1; j < n; j = j + 1 {
+      rest.push(bs[j])
+    }
+    text_from_utf8_slice(rest)
   } else {
-    val
+    s
+  }
+  try {
+    @strconv.parse_double(s_clean)
+  } catch {
+    _ => raise Malformed(at=0UL)
   }
 }
 

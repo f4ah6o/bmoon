@@ -8,6 +8,14 @@ test "runtime std.num and f64 shims" {
   assert_eq(@runtime.num_parse_u32("99"), Some(99U))
   assert_eq(@runtime.f64_from_bits(0x3ff0_0000_0000_0000UL), 1.0)
   assert_eq(@runtime.f64_to_bits(1.0), 0x3ff0_0000_0000_0000UL)
+  assert_eq(@runtime.num_parse_f64_bytes("1e300"), 1.0e300)
+  assert_eq(@runtime.num_parse_f64_bytes("1e-300"), 1.0e-300)
+  assert_eq(@runtime.num_parse_f64_bytes(".5"), 0.5)
+  assert_eq(@runtime.num_parse_f64_bytes("5."), 5.0)
+  assert_eq(@runtime.num_parse_f64_bytes("+1.5"), 1.5)
+  assert_eq(@runtime.f64_to_bits(@runtime.num_parse_f64_bytes("-0")), 0x8000_0000_0000_0000UL)
+  assert_eq(@runtime.num_parse_f64_bytes("1e400"), @runtime.f64_infinity)
+  assert_eq(@runtime.num_parse_f64_bytes("1e-400"), 0.0)
 }
 
 ///|
