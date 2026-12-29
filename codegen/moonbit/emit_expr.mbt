@@ -494,6 +494,11 @@ fn emit_expr_with_hint(
   }
   match e {
     IntLit(s) => buf.write_string(emit_typed_int_lit(s, hint))
+    CharLit(s) =>
+      match char_lit_to_int_str(s) {
+        Some(num) => buf.write_string(emit_typed_int_lit(num, hint))
+        None => emit_expr(buf, e, indent, ctx)
+      }
     Unary("-", IntLit(s)) => {
       buf.write_char('-')
       buf.write_string(emit_typed_int_lit(s, hint))
@@ -1079,7 +1084,7 @@ fn infer_loop_var_type_expr(
     }
     Unary(_, inner) | Field(inner, _) | Cast(inner, _) =>
       infer_loop_var_type_expr(inner, vname, ctx)
-    If(c, tb, eb_opt) => {
+    If(c, tb, eb_opt) | IfLet(_, c, tb, eb_opt) => {
       let tc = infer_loop_var_type_expr(c, vname, ctx)
       if tc != @ir.Infer {
         return tc
@@ -1092,6 +1097,19 @@ fn infer_loop_var_type_expr(
         Some(eb) => infer_loop_var_type_expr(eb, vname, ctx)
         None => @ir.Infer
       }
+    }
+    Match(scrut, arms) => {
+      let ts = infer_loop_var_type_expr(scrut, vname, ctx)
+      if ts != @ir.Infer {
+        return ts
+      }
+      for arm in arms {
+        let ta = infer_loop_var_type_expr(arm.body, vname, ctx)
+        if ta != @ir.Infer {
+          return ta
+        }
+      }
+      @ir.Infer
     }
     BlockExpr(blk) => infer_loop_var_type_block(blk, vname, ctx)
     _ => @ir.Infer
@@ -1195,7 +1213,7 @@ fn emit_block_stmts(
         let mut hint_ty = ty
         if inferred_ty == @ir.Infer {
           match init_opt {
-            Some(IntLit(_)) => {
+            Some(IntLit(_)) | Some(Binary(_, _, _)) => {
               let rest : Array[@ir.Stmt] = []
               for j = idx + 1; j < n; j = j + 1 {
                 rest.push(blk.stmts[j])
@@ -1737,12 +1755,21 @@ fn emit_call_arg(
     buf.write_char(')')
   } else {
     let val_ty = infer_expr_type(a.value, ctx)
-    match (expected_ty, val_ty) {
-      (@ir.Array(_), @ir.FixedArray(_, _)) => {
-        buf.write_string("Array::from_fixed_array(")
-        emit_expr(buf, a.value, indent, ctx)
-        buf.write_char(')')
-      }
+    match expected_ty {
+      @ir.Array(_) =>
+        match (a.value, val_ty) {
+          (@ir.BytesLit(_), _) | (_, @ir.Str) => {
+            buf.write_string("@runtime.to_byte_array(")
+            emit_expr(buf, a.value, indent, ctx)
+            buf.write_char(')')
+          }
+          (_, @ir.FixedArray(_, _)) => {
+            buf.write_string("Array::from_fixed_array(")
+            emit_expr(buf, a.value, indent, ctx)
+            buf.write_char(')')
+          }
+          _ => emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
+        }
       _ => emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
     }
   }
@@ -2402,10 +2429,19 @@ fn emit_expr(
         _ => ()
       }
       // Check local function byte-slice and pass-by-ref parameters
-      let callee_key : String? = match callee {
-        Var(fn_name) => Some(fn_name)
-        Field(Var(tname), meth) => Some(tname + "::" + meth)
-        _ => None
+      let (callee_key, arg_offset) : (String?, Int) = match callee {
+        Var(fn_name) => (Some(fn_name), 0)
+        Field(recv, meth) =>
+          match recv {
+            Var(tname) if ctx.struct_defs.contains(tname) ||
+              ctx.enum_defs.contains(tname) => (Some(tname + "::" + meth), 0)
+            _ =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named(tname, _) => (Some(tname + "::" + meth), 1)
+                _ => (None, 0)
+              }
+          }
+        _ => (None, 0)
       }
       let bs_flags : Array[Bool]? = match callee_key {
         Some(k) => ctx.fn_byte_slice_params.get(k)
@@ -2424,7 +2460,8 @@ fn emit_expr(
       match ref_flags {
         Some(flags) =>
           for i = 0; i < args.length(); i = i + 1 {
-            if i < flags.length() && flags[i] {
+            let pidx = i + arg_offset
+            if pidx < flags.length() && flags[pidx] {
               match unwrap_ref_var(args[i].value) {
                 Some(vname) =>
                   if !ctx.ref_params.contains(vname) {
@@ -2462,8 +2499,9 @@ fn emit_expr(
             }
           }
           if !handled {
+            let pidx = i + arg_offset
             let is_ref_param = match ref_flags {
-              Some(fl) => i < fl.length() && fl[i]
+              Some(fl) => pidx < fl.length() && fl[pidx]
               None => false
             }
             if is_ref_param {
@@ -2481,11 +2519,11 @@ fn emit_expr(
               continue
             }
             let needs_bs = match bs_flags {
-              Some(fl) => i < fl.length() && fl[i]
+              Some(fl) => pidx < fl.length() && fl[pidx]
               None => false
             }
             let expected_ty = match param_tys {
-              Some(pt) => if i < pt.length() { pt[i] } else { @ir.Infer }
+              Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
               None => @ir.Infer
             }
             emit_call_arg(buf, args[i], needs_bs, expected_ty, indent, ctx)
@@ -2507,8 +2545,9 @@ fn emit_expr(
         if i > 0 {
           buf.write_string(", ")
         }
+        let pidx = i + arg_offset
         let is_ref_param = match ref_flags {
-          Some(fl) => i < fl.length() && fl[i]
+          Some(fl) => pidx < fl.length() && fl[pidx]
           None => false
         }
         if is_ref_param {
@@ -2526,11 +2565,11 @@ fn emit_expr(
           continue
         }
         let needs_bs = match bs_flags {
-          Some(fl) => i < fl.length() && fl[i]
+          Some(fl) => pidx < fl.length() && fl[pidx]
           None => false
         }
         let expected_ty = match param_tys {
-          Some(pt) => if i < pt.length() { pt[i] } else { @ir.Infer }
+          Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
           None => @ir.Infer
         }
         emit_call_arg(buf, args[i], needs_bs, expected_ty, indent, ctx)

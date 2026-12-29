@@ -14,15 +14,24 @@ pub fn[T] mem_replace(dest : Ref[T], src : T) -> T {
 }
 
 ///|
-pub fn[T : Compare] slice_cmp(a : Array[T], b : Array[T]) -> Int {
+pub fn[T : Compare] slice_cmp(a : Array[T], b : Array[T]) -> Ordering {
   let n = if a.length() < b.length() { a.length() } else { b.length() }
   for i = 0; i < n; i = i + 1 {
     let c = a[i].compare(b[i])
-    if c != 0 {
-      return c
+    if c < 0 {
+      return Ordering::Less
+    } else if c > 0 {
+      return Ordering::Greater
     }
   }
-  a.length().compare(b.length())
+  let lc = a.length().compare(b.length())
+  if lc < 0 {
+    Ordering::Less
+  } else if lc > 0 {
+    Ordering::Greater
+  } else {
+    Ordering::Equal
+  }
 }
 
 ///|

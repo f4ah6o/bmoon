@@ -585,8 +585,14 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
 }
 
 ///|
-pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Int) -> Unit {
-  arr.sort_by(cmp)
+pub fn[T] array_sort_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Unit {
+  arr.sort_by(fn(a, b) {
+    match cmp(a, b) {
+      Ordering::Less => -1
+      Ordering::Equal => 0
+      Ordering::Greater => 1
+    }
+  })
 }
 
 ///|
