@@ -6,19 +6,498 @@ fn emit_indent(buf : StringBuilder, indent : Int) -> Unit {
 }
 
 ///|
-fn emit_block_stmts(buf : StringBuilder, blk : @ir.Block, indent : Int) -> Unit {
+fn char_lit_to_int_str(s : String) -> String? {
+  if s.length() == 1 {
+    let cp = s.code_unit_at(0).to_int()
+    if cp >= 0 && cp < 128 {
+      return Some(cp.to_string())
+    }
+    return None
+  }
+  match s {
+    "\\n" => Some("10")
+    "\\r" => Some("13")
+    "\\t" => Some("9")
+    "\\\\" => Some("92")
+    "\\\"" => Some("34")
+    "\\'" => Some("39")
+    "\\0" => Some("0")
+    _ => None
+  }
+}
+
+///|
+fn ir_expr_chain_parts(e : @ir.Expr) -> Array[String]? {
+  match e {
+    Var(name) => Some([name])
+    Field(recv, name) =>
+      match ir_expr_chain_parts(recv) {
+        Some(parts) => {
+          parts.push(name)
+          Some(parts)
+        }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn join_dot(parts : Array[String]) -> String {
+  let buf = StringBuilder()
+  for i = 0; i < parts.length(); i = i + 1 {
+    if i > 0 {
+      buf.write_char('.')
+    }
+    buf.write_string(parts[i])
+  }
+  buf.to_string()
+}
+
+///|
+fn rewrite_std_callee(path : String) -> String? {
+  match path {
+    "std.bytes.Bytes.new" => Some("@runtime.BytesBuf::new")
+    "std.bytes.utf8_step" => Some("@runtime.bytes_utf8_step")
+    "std.bytes.decode_utf8_at" => Some("@runtime.bytes_decode_utf8_at")
+    "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
+    "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
+    "std.utf16.surrogate_scalar" => Some("@runtime.utf16_surrogate_scalar")
+    "std.utf16.utf16_to_wtf8" => Some("@runtime.utf16_to_wtf8")
+    _ => None
+  }
+}
+
+///|
+fn escape_diag_str(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    match ch {
+      '\\' => buf.write_string("\\\\")
+      '"' => buf.write_string("\\\"")
+      '\n' => buf.write_string("\\n")
+      '\r' => buf.write_string("\\r")
+      '\t' => buf.write_string("\\t")
+      _ => buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn unwrap_ref_var(e : @ir.Expr) -> String? {
+  match e {
+    Var(name) => Some(name)
+    Unary(op, inner) =>
+      if op == "mut" || op == "&mut" || op == "&" {
+        unwrap_ref_var(inner)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+fn expr_uses_var(e : @ir.Expr, name : String) -> Bool {
+  match e {
+    Var(v) => v == name
+    Call(callee, _, args) => {
+      if expr_uses_var(callee, name) {
+        return true
+      }
+      for a in args {
+        if expr_uses_var(a.value, name) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => expr_uses_var(inner, name)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_uses_var(a, name) || expr_uses_var(b, name)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if expr_uses_var(x, name) {
+          return true
+        }
+      }
+      false
+    }
+    StringInterp(parts) => {
+      for p in parts {
+        match p {
+          InterpExpr(x) => if expr_uses_var(x, name) { return true }
+          InterpLit(_) => ()
+        }
+      }
+      false
+    }
+    ListComp(body, _, iter, g) =>
+      expr_uses_var(body, name) ||
+      expr_uses_var(iter, name) ||
+      (match g {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(v) => if expr_uses_var(v, name) { return true }
+          None => if f.0 == name { return true }
+        }
+      }
+      match spread {
+        Some(s) => expr_uses_var(s, name)
+        None => false
+      }
+    }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      block_uses_var(blk, name)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
+      expr_uses_var(c, name) ||
+      block_uses_var(tb, name) ||
+      (match eb {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    Match(scrut, arms) => {
+      if expr_uses_var(scrut, name) {
+        return true
+      }
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => if expr_uses_var(g, name) { return true }
+          None => ()
+        }
+        if expr_uses_var(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    TryCatch(blk, arms) => {
+      if block_uses_var(blk, name) {
+        return true
+      }
+      for arm in arms {
+        if expr_uses_var(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    Closure(_, _, body) => expr_uses_var(body, name)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
+      expr_uses_var(c, name) || block_uses_var(blk, name)
+    Range(s, e, _) =>
+      (match s {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      }) ||
+      (match e {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    Resume(e_opt) | ReturnExpr(e_opt) | BreakExpr(_, e_opt) =>
+      match e_opt {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      }
+    _ => false
+  }
+}
+
+///|
+fn stmt_uses_var(stmt : @ir.Stmt, name : String) -> Bool {
+  match stmt {
+    Assign(_, lhs, rhs) => expr_uses_var(lhs, name) || expr_uses_var(rhs, name)
+    Let(_, _, _, init_opt, else_opt) =>
+      (match init_opt {
+        Some(e) => expr_uses_var(e, name)
+        None => false
+      }) ||
+      (match else_opt {
+        Some(b) => block_uses_var(b, name)
+        None => false
+      })
+    TryFinally(body, defers) => {
+      if block_uses_var(body, name) {
+        return true
+      }
+      for d in defers {
+        if expr_uses_var(d, name) {
+          return true
+        }
+      }
+      false
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) => expr_uses_var(e, name)
+        None => false
+      }
+    Continue(_) => false
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+      expr_uses_var(c, name) || block_uses_var(b, name)
+    Loop(_, b) => block_uses_var(b, name)
+    ExprStmt(e) => expr_uses_var(e, name)
+  }
+}
+
+///|
+fn block_uses_var(blk : @ir.Block, name : String) -> Bool {
+  for stmt in blk.stmts {
+    if stmt_uses_var(stmt, name) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn expr_directly_mutates_var(
+  e : @ir.Expr,
+  name : String,
+  ctx : EmitCtx,
+) -> Bool {
+  match e {
+    Call(callee, _, args) => {
+      if expr_directly_mutates_var(callee, name, ctx) {
+        return true
+      }
+      let ref_flags : Array[Bool]? = match callee {
+        Var(fn_name) => ctx.fn_ref_params.get(fn_name)
+        _ => None
+      }
+      for i = 0; i < args.length(); i = i + 1 {
+        match ref_flags {
+          Some(flags) =>
+            if i < flags.length() && flags[i] {
+              match unwrap_ref_var(args[i].value) {
+                Some(v) => if v == name { return true }
+                None => ()
+              }
+            }
+          None => ()
+        }
+        if expr_directly_mutates_var(args[i].value, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => expr_directly_mutates_var(inner, name, ctx)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_directly_mutates_var(a, name, ctx) ||
+      expr_directly_mutates_var(b, name, ctx)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if expr_directly_mutates_var(x, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    ListComp(body, _, iter, g) =>
+      expr_directly_mutates_var(body, name, ctx) ||
+      expr_directly_mutates_var(iter, name, ctx) ||
+      (match g {
+        Some(x) => expr_directly_mutates_var(x, name, ctx)
+        None => false
+      })
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(v) => if expr_directly_mutates_var(v, name, ctx) { return true }
+          None => ()
+        }
+      }
+      match spread {
+        Some(s) => expr_directly_mutates_var(s, name, ctx)
+        None => false
+      }
+    }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      block_directly_mutates_var(blk, name, ctx)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
+      expr_directly_mutates_var(c, name, ctx) ||
+      block_directly_mutates_var(tb, name, ctx) ||
+      (match eb {
+        Some(x) => expr_directly_mutates_var(x, name, ctx)
+        None => false
+      })
+    Match(scrut, arms) => {
+      if expr_directly_mutates_var(scrut, name, ctx) {
+        return true
+      }
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => if expr_directly_mutates_var(g, name, ctx) { return true }
+          None => ()
+        }
+        if expr_directly_mutates_var(arm.body, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    TryCatch(blk, arms) => {
+      if block_directly_mutates_var(blk, name, ctx) {
+        return true
+      }
+      for arm in arms {
+        if expr_directly_mutates_var(arm.body, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    Closure(_, _, body) => expr_directly_mutates_var(body, name, ctx)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
+      expr_directly_mutates_var(c, name, ctx) ||
+      block_directly_mutates_var(blk, name, ctx)
+    Range(s, e, _) =>
+      (match s {
+        Some(x) => expr_directly_mutates_var(x, name, ctx)
+        None => false
+      }) ||
+      (match e {
+        Some(x) => expr_directly_mutates_var(x, name, ctx)
+        None => false
+      })
+    Resume(e_opt) | ReturnExpr(e_opt) | BreakExpr(_, e_opt) =>
+      match e_opt {
+        Some(x) => expr_directly_mutates_var(x, name, ctx)
+        None => false
+      }
+    _ => false
+  }
+}
+
+///|
+fn stmt_directly_mutates_var(
+  stmt : @ir.Stmt,
+  name : String,
+  ctx : EmitCtx,
+) -> Bool {
+  match stmt {
+    Assign(_, lhs, rhs) =>
+      (match lhs {
+        Var(v) => v == name
+        _ => false
+      }) ||
+      expr_directly_mutates_var(lhs, name, ctx) ||
+      expr_directly_mutates_var(rhs, name, ctx)
+    Let(_, _, _, init_opt, else_opt) =>
+      (match init_opt {
+        Some(e) => expr_directly_mutates_var(e, name, ctx)
+        None => false
+      }) ||
+      (match else_opt {
+        Some(b) => block_directly_mutates_var(b, name, ctx)
+        None => false
+      })
+    TryFinally(body, defers) => {
+      if block_directly_mutates_var(body, name, ctx) {
+        return true
+      }
+      for d in defers {
+        if expr_directly_mutates_var(d, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) => expr_directly_mutates_var(e, name, ctx)
+        None => false
+      }
+    Continue(_) => false
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+      expr_directly_mutates_var(c, name, ctx) ||
+      block_directly_mutates_var(b, name, ctx)
+    Loop(_, b) => block_directly_mutates_var(b, name, ctx)
+    ExprStmt(e) => expr_directly_mutates_var(e, name, ctx)
+  }
+}
+
+///|
+fn block_directly_mutates_var(
+  blk : @ir.Block,
+  name : String,
+  ctx : EmitCtx,
+) -> Bool {
+  for stmt in blk.stmts {
+    if stmt_directly_mutates_var(stmt, name, ctx) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn emit_block_stmts(
+  buf : StringBuilder,
+  blk : @ir.Block,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
   if blk.stmts.length() == 0 {
     emit_indent(buf, indent)
     buf.write_string("()\n")
     return
   }
-  for stmt in blk.stmts {
-    emit_stmt(buf, stmt, indent)
+  let n = blk.stmts.length()
+  for idx = 0; idx < n; idx = idx + 1 {
+    let stmt = blk.stmts[idx]
+    match stmt {
+      Let(PatIdent(name, _), is_mut, ty, init_opt, else_opt) => {
+        let mut need_mut = false
+        if is_mut {
+          for j = idx + 1; j < n; j = j + 1 {
+            if stmt_directly_mutates_var(blk.stmts[j], name, ctx) {
+              need_mut = true
+              break
+            }
+          }
+        }
+        emit_stmt(
+          buf,
+          @ir.Let(@ir.PatIdent(name, need_mut), need_mut, ty, init_opt, else_opt),
+          indent,
+          ctx,
+        )
+      }
+      _ => emit_stmt(buf, stmt, indent, ctx)
+    }
   }
 }
 
 ///|
-fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
+fn emit_stmt(
+  buf : StringBuilder,
+  stmt : @ir.Stmt,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
   match stmt {
     Let(pat, is_mut, ty, init_opt, else_opt) => {
       emit_indent(buf, indent)
@@ -26,15 +505,15 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
       if is_mut {
         buf.write_string("mut ")
       }
-      emit_pattern(buf, pat)
+      emit_pattern(buf, pat, ctx)
       if ty != @ir.Infer {
         buf.write_string(" : ")
-        buf.write_string(emit_type(ty))
+        buf.write_string(emit_const_type(ty, init_opt))
       }
       match init_opt {
         Some(init) => {
           buf.write_string(" = ")
-          emit_expr(buf, init, indent)
+          emit_expr(buf, init, indent, ctx)
         }
         None => ()
       }
@@ -51,14 +530,14 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
     TryFinally(body, defers) => {
       emit_indent(buf, indent)
       buf.write_string("let _defer_res = try {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
       emit_indent(buf, indent + 1)
       buf.write_string("_err => {\n")
       for d in defers {
         emit_indent(buf, indent + 2)
-        emit_expr(buf, d, indent + 2)
+        emit_expr(buf, d, indent + 2, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent + 2)
@@ -69,7 +548,7 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
       buf.write_string("}\n")
       for d in defers {
         emit_indent(buf, indent)
-        emit_expr(buf, d, indent)
+        emit_expr(buf, d, indent, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -77,11 +556,11 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
     }
     Assign(op, lhs, rhs) => {
       emit_indent(buf, indent)
-      emit_expr(buf, lhs, indent)
+      emit_expr(buf, lhs, indent, ctx)
       buf.write_char(' ')
       buf.write_string(op)
       buf.write_char(' ')
-      emit_expr(buf, rhs, indent)
+      emit_expr(buf, rhs, indent, ctx)
       buf.write_char('\n')
     }
     Return(e_opt) => {
@@ -90,7 +569,7 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent)
+          emit_expr(buf, e, indent, ctx)
         }
         None => ()
       }
@@ -102,7 +581,7 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent)
+          emit_expr(buf, e, indent, ctx)
         }
         None => ()
       }
@@ -115,9 +594,9 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
     While(_, cond, body) => {
       emit_indent(buf, indent)
       buf.write_string("while ")
-      emit_expr(buf, cond, indent)
+      emit_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
@@ -126,12 +605,12 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
       buf.write_string("while true {\n")
       emit_indent(buf, indent + 1)
       buf.write_string("match ")
-      emit_expr(buf, expr, indent + 1)
+      emit_expr(buf, expr, indent + 1, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 2)
-      emit_pattern(buf, pat)
+      emit_pattern(buf, pat, ctx)
       buf.write_string(" => {\n")
-      emit_block_stmts(buf, body, indent + 3)
+      emit_block_stmts(buf, body, indent + 3, ctx)
       emit_indent(buf, indent + 2)
       buf.write_string("}\n")
       emit_indent(buf, indent + 2)
@@ -144,38 +623,52 @@ fn emit_stmt(buf : StringBuilder, stmt : @ir.Stmt, indent : Int) -> Unit {
     For(_, pat, iter, body) => {
       emit_indent(buf, indent)
       buf.write_string("for ")
-      emit_pattern(buf, pat)
+      match pat {
+        PatIdent(vname, _) =>
+          if block_uses_var(body, vname) {
+            emit_pattern(buf, pat, ctx)
+          } else {
+            buf.write_char('_')
+          }
+        _ => emit_pattern(buf, pat, ctx)
+      }
       buf.write_string(" in ")
-      emit_expr(buf, iter, indent)
+      emit_expr(buf, iter, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
     Loop(_, body) => {
       emit_indent(buf, indent)
       buf.write_string("while true {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
     ExprStmt(e) => {
       emit_indent(buf, indent)
-      emit_expr(buf, e, indent)
+      emit_expr(buf, e, indent, ctx)
       buf.write_char('\n')
     }
   }
 }
 
 ///|
-fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
+fn emit_pattern(
+  buf : StringBuilder,
+  pat : @ir.Pattern,
+  ctx : EmitCtx,
+) -> Unit {
   match pat {
     PatWildcard => buf.write_char('_')
     PatRest => buf.write_string("..")
     PatIdent(name, _) => buf.write_string(escape_ident(name))
-    PatLiteral(e) => emit_expr(buf, e, 0)
+    PatLiteral(e) => emit_expr(buf, e, 0, ctx)
     PatVariant(enum_name, variant_name, args, fields, has_rest) => {
-      if enum_name.length() > 0 {
+      if enum_name == "std" || enum_name.has_prefix("std.") {
+        buf.write_string("@runtime.")
+      } else if enum_name.length() > 0 {
         buf.write_string(enum_name)
         buf.write_string("::")
       }
@@ -186,7 +679,7 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
           if i > 0 {
             buf.write_string(", ")
           }
-          emit_pattern(buf, args[i])
+          emit_pattern(buf, args[i], ctx)
         }
         buf.write_char(')')
       } else if fields.length() > 0 || has_rest {
@@ -197,7 +690,7 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
           }
           buf.write_string(escape_ident(fields[i].0))
           buf.write_string("=")
-          emit_pattern(buf, fields[i].1)
+          emit_pattern(buf, fields[i].1, ctx)
         }
         if has_rest {
           if fields.length() > 0 {
@@ -214,7 +707,7 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
         if i > 0 {
           buf.write_string(", ")
         }
-        emit_pattern(buf, ps[i])
+        emit_pattern(buf, ps[i], ctx)
       }
       buf.write_char(')')
     }
@@ -224,13 +717,13 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
         if i > 0 {
           buf.write_string(", ")
         }
-        emit_pattern(buf, ps[i])
+        emit_pattern(buf, ps[i], ctx)
       }
       buf.write_char(']')
     }
     PatRange(s, e, inc) => {
       match s {
-        Some(x) => emit_expr(buf, x, 0)
+        Some(x) => emit_expr(buf, x, 0, ctx)
         None => ()
       }
       if inc {
@@ -239,7 +732,7 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
         buf.write_string("..<")
       }
       match e {
-        Some(x) => emit_expr(buf, x, 0)
+        Some(x) => emit_expr(buf, x, 0, ctx)
         None => ()
       }
     }
@@ -248,13 +741,42 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern) -> Unit {
         if i > 0 {
           buf.write_string(" | ")
         }
-        emit_pattern(buf, ps[i])
+        emit_pattern(buf, ps[i], ctx)
       }
   }
 }
 
 ///|
-fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
+fn emit_call_arg(
+  buf : StringBuilder,
+  a : @ir.CallArg,
+  needs_byte_array : Bool,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
+  match a.label {
+    Some(lbl) => {
+      buf.write_string(escape_ident(lbl))
+      buf.write_char('=')
+    }
+    None => ()
+  }
+  if needs_byte_array {
+    buf.write_string("@runtime.to_byte_array(")
+    emit_expr(buf, a.value, indent, ctx)
+    buf.write_char(')')
+  } else {
+    emit_expr(buf, a.value, indent, ctx)
+  }
+}
+
+///|
+fn emit_expr(
+  buf : StringBuilder,
+  expr : @ir.Expr,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
   match expr {
     IntLit(s) => buf.write_string(s)
     FloatLit(s) => buf.write_string(s)
@@ -270,7 +792,7 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
           InterpLit(s) => buf.write_string(s)
           InterpExpr(e) => {
             buf.write_string("\\{")
-            emit_expr(buf, e, indent)
+            emit_expr(buf, e, indent, ctx)
             buf.write_char('}')
           }
         }
@@ -282,14 +804,23 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
       buf.write_string(s)
       buf.write_char('"')
     }
-    CharLit(s) => {
-      buf.write_char('\'')
-      buf.write_string(s)
-      buf.write_char('\'')
-    }
+    CharLit(s) =>
+      match char_lit_to_int_str(s) {
+        Some(num) => buf.write_string(num)
+        None => {
+          buf.write_char('\'')
+          buf.write_string(s)
+          buf.write_char('\'')
+        }
+      }
     BoolLit(b) => buf.write_string(if b { "true" } else { "false" })
     UnitLit => buf.write_string("()")
-    Var(name) => buf.write_string(escape_ident(name))
+    Var(name) => {
+      buf.write_string(escape_ident(name))
+      if ctx.ref_params.contains(name) {
+        buf.write_string(".val")
+      }
+    }
     EnumCtor(enum_name, variant_name) => {
       if enum_name.length() > 0 {
         buf.write_string(enum_name)
@@ -299,69 +830,309 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
     }
     Unary(op, inner) => {
       if op == "mut" || op == "&" || op == "&mut" || op == "*" {
-        emit_expr(buf, inner, indent)
+        emit_expr(buf, inner, indent, ctx)
       } else {
         buf.write_string(op)
-        emit_expr(buf, inner, indent)
+        emit_expr(buf, inner, indent, ctx)
       }
     }
     Binary(op, lhs, rhs) => {
       buf.write_char('(')
-      emit_expr(buf, lhs, indent)
+      emit_expr(buf, lhs, indent, ctx)
       buf.write_char(' ')
       buf.write_string(op)
       buf.write_char(' ')
-      emit_expr(buf, rhs, indent)
+      emit_expr(buf, rhs, indent, ctx)
       buf.write_char(')')
     }
     Call(callee, _, args) => {
-      emit_expr(buf, callee, indent)
+      // Check std.* qualified calls
+      match ir_expr_chain_parts(callee) {
+        Some(parts) =>
+          match rewrite_std_callee(join_dot(parts)) {
+            Some(target) => {
+              buf.write_string(target)
+              buf.write_char('(')
+              for i = 0; i < args.length(); i = i + 1 {
+                if i > 0 {
+                  buf.write_string(", ")
+                }
+                emit_expr(buf, args[i].value, indent, ctx)
+              }
+              buf.write_char(')')
+              return
+            }
+            None => ()
+          }
+        None => ()
+      }
+      // Check method-call rewrites
+      match callee {
+        Field(recv, meth) => {
+          if meth == "len" && args.length() == 0 {
+            buf.write_string("@runtime.len(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "to_u8" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int().to_byte()")
+            return
+          }
+          if meth == "to_u16" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int().to_uint16()")
+            return
+          }
+          if meth == "to_u32" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int().reinterpret_as_uint()")
+            return
+          }
+          if meth == "to_u64" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int().to_uint64()")
+            return
+          }
+          if meth == "to_i32" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int()")
+            return
+          }
+          if meth == "to_i64" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_int64()")
+            return
+          }
+          if meth == "to_f64" && args.length() == 0 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_double()")
+            return
+          }
+          if meth == "truncate" && args.length() == 1 {
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(".truncate((")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(").to_int())")
+            return
+          }
+          if meth == "is_err" && args.length() == 0 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" is Err(_))")
+            return
+          }
+          if meth == "is_ok" && args.length() == 0 {
+            buf.write_char('(')
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(" is Ok(_))")
+            return
+          }
+          if meth == "eq" && args.length() == 1 {
+            match args[0].value {
+              BytesLit(_) => {
+                buf.write_string("@runtime.bytes_eq(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_string(", ")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+              _ => ()
+            }
+          }
+        }
+        _ => ()
+      }
+      // Check local function byte-slice and pass-by-ref parameters
+      let bs_flags : Array[Bool]? = match callee {
+        Var(fn_name) => ctx.fn_byte_slice_params.get(fn_name)
+        _ => None
+      }
+      let ref_flags : Array[Bool]? = match callee {
+        Var(fn_name) => ctx.fn_ref_params.get(fn_name)
+        _ => None
+      }
+      // Collect copy-back ref wrappers for local mut vars passed by ref
+      let ref_binds : Array[(Int, String)] = []
+      match ref_flags {
+        Some(flags) =>
+          for i = 0; i < args.length(); i = i + 1 {
+            if i < flags.length() && flags[i] {
+              match unwrap_ref_var(args[i].value) {
+                Some(vname) =>
+                  if !ctx.ref_params.contains(vname) {
+                    ref_binds.push((i, vname))
+                  }
+                None => ()
+              }
+            }
+          }
+        None => ()
+      }
+      if ref_binds.length() > 0 {
+        buf.write_string("{ ")
+        for pair in ref_binds {
+          buf.write_string("let _ref_")
+          buf.write_string(pair.0.to_string())
+          buf.write_string(" = Ref(")
+          buf.write_string(escape_ident(pair.1))
+          buf.write_string("); ")
+        }
+        buf.write_string("let _res = ")
+        emit_expr(buf, callee, indent, ctx)
+        buf.write_char('(')
+        for i = 0; i < args.length(); i = i + 1 {
+          if i > 0 {
+            buf.write_string(", ")
+          }
+          let mut handled = false
+          for pair in ref_binds {
+            if pair.0 == i {
+              buf.write_string("_ref_")
+              buf.write_string(i.to_string())
+              handled = true
+              break
+            }
+          }
+          if !handled {
+            let is_ref_param = match ref_flags {
+              Some(fl) => i < fl.length() && fl[i]
+              None => false
+            }
+            if is_ref_param {
+              match unwrap_ref_var(args[i].value) {
+                Some(vname) =>
+                  if ctx.ref_params.contains(vname) {
+                    buf.write_string(escape_ident(vname))
+                    continue
+                  }
+                None => ()
+              }
+              buf.write_string("Ref(")
+              emit_expr(buf, args[i].value, indent, ctx)
+              buf.write_char(')')
+              continue
+            }
+            let needs_bs = match bs_flags {
+              Some(fl) => i < fl.length() && fl[i]
+              None => false
+            }
+            emit_call_arg(buf, args[i], needs_bs, indent, ctx)
+          }
+        }
+        buf.write_string("); ")
+        for pair in ref_binds {
+          buf.write_string(escape_ident(pair.1))
+          buf.write_string(" = _ref_")
+          buf.write_string(pair.0.to_string())
+          buf.write_string(".val; ")
+        }
+        buf.write_string("_res }")
+        return
+      }
+      emit_expr(buf, callee, indent, ctx)
       buf.write_char('(')
       for i = 0; i < args.length(); i = i + 1 {
         if i > 0 {
           buf.write_string(", ")
         }
-        let a = args[i]
-        match a.label {
-          Some(lbl) => {
-            buf.write_string(escape_ident(lbl))
-            buf.write_char('=')
+        let is_ref_param = match ref_flags {
+          Some(fl) => i < fl.length() && fl[i]
+          None => false
+        }
+        if is_ref_param {
+          match unwrap_ref_var(args[i].value) {
+            Some(vname) =>
+              if ctx.ref_params.contains(vname) {
+                buf.write_string(escape_ident(vname))
+                continue
+              }
+            None => ()
           }
-          None => ()
-        }
-        if a.by_ref {
-          buf.write_string("Ref::new(")
-          emit_expr(buf, a.value, indent)
+          buf.write_string("Ref(")
+          emit_expr(buf, args[i].value, indent, ctx)
           buf.write_char(')')
-        } else {
-          emit_expr(buf, a.value, indent)
+          continue
         }
+        let needs_bs = match bs_flags {
+          Some(fl) => i < fl.length() && fl[i]
+          None => false
+        }
+        emit_call_arg(buf, args[i], needs_bs, indent, ctx)
       }
       buf.write_char(')')
     }
     Field(recv, name) => {
-      emit_expr(buf, recv, indent)
+      emit_expr(buf, recv, indent, ctx)
       buf.write_char('.')
       buf.write_string(escape_ident(name))
     }
-    Index(recv, idx) => {
-      emit_expr(buf, recv, indent)
-      buf.write_char('[')
-      emit_expr(buf, idx, indent)
-      buf.write_char(']')
-    }
+    Index(recv, idx) =>
+      match idx {
+        Range(s_opt, e_opt, inc) => {
+          match e_opt {
+            Some(e) => {
+              buf.write_string("@runtime.slice(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", (")
+              match s_opt {
+                Some(s) => emit_expr(buf, s, indent, ctx)
+                None => buf.write_char('0')
+              }
+              buf.write_string(").to_int(), (")
+              emit_expr(buf, e, indent, ctx)
+              buf.write_string(").to_int()")
+              if inc {
+                buf.write_string(" + 1")
+              }
+              buf.write_char(')')
+            }
+            None => {
+              buf.write_string("@runtime.slice_from(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", (")
+              match s_opt {
+                Some(s) => emit_expr(buf, s, indent, ctx)
+                None => buf.write_char('0')
+              }
+              buf.write_string(").to_int())")
+            }
+          }
+        }
+        IntLit(_) => {
+          emit_expr(buf, recv, indent, ctx)
+          buf.write_char('[')
+          emit_expr(buf, idx, indent, ctx)
+          buf.write_char(']')
+        }
+        _ => {
+          emit_expr(buf, recv, indent, ctx)
+          buf.write_string("[(")
+          emit_expr(buf, idx, indent, ctx)
+          buf.write_string(").to_int()]")
+        }
+      }
     Cast(inner, ty) => {
       buf.write_char('(')
-      emit_expr(buf, inner, indent)
+      emit_expr(buf, inner, indent, ctx)
       buf.write_string(" : ")
       buf.write_string(emit_type(ty))
       buf.write_char(')')
     }
     IsPattern(inner, pat) => {
       buf.write_char('(')
-      emit_expr(buf, inner, indent)
+      emit_expr(buf, inner, indent, ctx)
       buf.write_string(" is ")
-      emit_pattern(buf, pat)
+      match pat {
+        PatOr(_) => {
+          buf.write_char('(')
+          emit_pattern(buf, pat, ctx)
+          buf.write_char(')')
+        }
+        _ => emit_pattern(buf, pat, ctx)
+      }
       buf.write_char(')')
     }
     TupleExpr(es) => {
@@ -370,7 +1141,7 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
         if i > 0 {
           buf.write_string(", ")
         }
-        emit_expr(buf, es[i], indent)
+        emit_expr(buf, es[i], indent, ctx)
       }
       buf.write_char(')')
     }
@@ -380,103 +1151,159 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
         if i > 0 {
           buf.write_string(", ")
         }
-        emit_expr(buf, es[i], indent)
+        emit_expr(buf, es[i], indent, ctx)
       }
       buf.write_char(']')
     }
     ArrayRepeat(val, len) => {
-      buf.write_string("Array::make(")
-      emit_expr(buf, len, indent)
-      buf.write_string(", ")
-      emit_expr(buf, val, indent)
+      buf.write_string("Array::make((")
+      emit_expr(buf, len, indent, ctx)
+      buf.write_string(").to_int(), ")
+      emit_expr(buf, val, indent, ctx)
       buf.write_char(')')
     }
     ListComp(body, pat, iter, guard_opt) => {
       buf.write_string("{ let _out = []; for ")
-      emit_pattern(buf, pat)
+      emit_pattern(buf, pat, ctx)
       buf.write_string(" in ")
-      emit_expr(buf, iter, indent)
+      emit_expr(buf, iter, indent, ctx)
       buf.write_string(" { ")
       match guard_opt {
         Some(g) => {
           buf.write_string("if ")
-          emit_expr(buf, g, indent)
+          emit_expr(buf, g, indent, ctx)
           buf.write_string(" { _out.push(")
-          emit_expr(buf, body, indent)
+          emit_expr(buf, body, indent, ctx)
           buf.write_string(") }")
         }
         None => {
           buf.write_string("_out.push(")
-          emit_expr(buf, body, indent)
+          emit_expr(buf, body, indent, ctx)
           buf.write_char(')')
         }
       }
       buf.write_string(" }; _out }")
     }
     StructLit(name, fields, spread) => {
-      buf.write_string("{ ")
+      if ctx.error_types.contains(name) {
+        buf.write_string(name)
+        if fields.length() > 0 {
+          buf.write_char('(')
+          for i = 0; i < fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            let fname = fields[i].0
+            buf.write_string(escape_ident(fname))
+            buf.write_char('=')
+            match fields[i].1 {
+              Some(v) => emit_expr(buf, v, indent, ctx)
+              None => {
+                buf.write_string(escape_ident(fname))
+                if ctx.ref_params.contains(fname) {
+                  buf.write_string(".val")
+                }
+              }
+            }
+          }
+          buf.write_char(')')
+        }
+        return
+      }
+      buf.write_string(name)
+      buf.write_string("::{ ")
+      let mut emitted_count = 0
       match spread {
         Some(s) => {
           buf.write_string("..")
-          emit_expr(buf, s, indent)
-          if fields.length() > 0 {
-            buf.write_string(", ")
-          }
+          emit_expr(buf, s, indent, ctx)
+          emitted_count = emitted_count + 1
         }
         None => ()
       }
+      let provided : Map[String, Bool] = Map([])
       for i = 0; i < fields.length(); i = i + 1 {
-        if i > 0 {
+        let fname = fields[i].0
+        provided[fname] = true
+        if emitted_count > 0 {
           buf.write_string(", ")
         }
-        buf.write_string(escape_ident(fields[i].0))
+        buf.write_string(escape_ident(fname))
         match fields[i].1 {
           Some(v) => {
             buf.write_string(": ")
-            emit_expr(buf, v, indent)
+            emit_expr(buf, v, indent, ctx)
           }
-          None => ()
+          None =>
+            if ctx.ref_params.contains(fname) {
+              buf.write_string(": ")
+              buf.write_string(escape_ident(fname))
+              buf.write_string(".val")
+            }
         }
+        emitted_count = emitted_count + 1
       }
-      buf.write_string(" : ")
-      buf.write_string(name)
+      match spread {
+        None =>
+          match ctx.struct_defs.get(name) {
+            Some(sd) =>
+              for fd in sd.fields {
+                if !provided.contains(fd.name) {
+                  match fd.default_val {
+                    Some(dv) => {
+                      if emitted_count > 0 {
+                        buf.write_string(", ")
+                      }
+                      buf.write_string(escape_ident(fd.name))
+                      buf.write_string(": ")
+                      emit_expr(buf, dv, indent, ctx)
+                      emitted_count = emitted_count + 1
+                    }
+                    None => ()
+                  }
+                }
+              }
+            None => ()
+          }
+        Some(_) => ()
+      }
       buf.write_string(" }")
     }
     BlockExpr(blk) => {
       buf.write_string("{\n")
-      emit_block_stmts(buf, blk, indent + 1)
+      emit_block_stmts(buf, blk, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     If(cond, tb, eb_opt) => {
       buf.write_string("if ")
-      emit_expr(buf, cond, indent)
+      emit_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, tb, indent + 1)
+      emit_block_stmts(buf, tb, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
       match eb_opt {
         Some(eb) => {
           buf.write_string(" else ")
-          emit_expr(buf, eb, indent)
+          emit_expr(buf, eb, indent, ctx)
         }
         None => ()
       }
     }
     IfLet(pat, scrut, tb, eb_opt) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent)
+      emit_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
-      emit_pattern(buf, pat)
+      emit_pattern(buf, pat, ctx)
       buf.write_string(" => {\n")
-      emit_block_stmts(buf, tb, indent + 2)
+      emit_block_stmts(buf, tb, indent + 2, ctx)
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent + 1)
       buf.write_string("_ => ")
       match eb_opt {
-        Some(eb) => emit_expr(buf, eb, indent + 1)
+        Some(eb) => emit_expr(buf, eb, indent + 1, ctx)
         None => buf.write_string("()")
       }
       buf.write_char('\n')
@@ -485,20 +1312,20 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
     }
     Match(scrut, arms) => {
       buf.write_string("match ")
-      emit_expr(buf, scrut, indent)
+      emit_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       for arm in arms {
         emit_indent(buf, indent + 1)
-        emit_pattern(buf, arm.pat)
+        emit_pattern(buf, arm.pat, ctx)
         match arm.guard_expr {
           Some(g) => {
             buf.write_string(" if ")
-            emit_expr(buf, g, indent + 1)
+            emit_expr(buf, g, indent + 1, ctx)
           }
           None => ()
         }
         buf.write_string(" => ")
-        emit_expr(buf, arm.body, indent + 1)
+        emit_expr(buf, arm.body, indent + 1, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -506,47 +1333,52 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
     }
     TryCatch(body, arms) => {
       buf.write_string("try {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
       for arm in arms {
         emit_indent(buf, indent + 1)
         match arm.pat {
-          Some(p) => emit_pattern(buf, p)
+          Some(p) => emit_pattern(buf, p, ctx)
           None => buf.write_char('_')
         }
         buf.write_string(" => ")
-        emit_expr(buf, arm.body, indent + 1)
+        emit_expr(buf, arm.body, indent + 1, ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     TryResult(inner) => {
-      buf.write_string("(try? ")
-      emit_expr(buf, inner, indent)
-      buf.write_char(')')
+      buf.write_string("(try { Ok(")
+      emit_expr(buf, inner, indent, ctx)
+      buf.write_string(") } catch { _e => Err(_e) })")
     }
     Raise(inner) => {
       buf.write_string("raise ")
-      emit_expr(buf, inner, indent)
+      emit_expr(buf, inner, indent, ctx)
     }
-    Propagate(inner) => emit_expr(buf, inner, indent)
+    Propagate(inner) => emit_expr(buf, inner, indent, ctx)
     Assert(inner) => {
+      let cond_buf = StringBuilder()
+      emit_expr(cond_buf, inner, indent, ctx)
+      let cond_str = cond_buf.to_string()
       buf.write_string("if !(")
-      emit_expr(buf, inner, indent)
-      buf.write_string(") { abort(\"assertion failed\") }")
+      buf.write_string(cond_str)
+      buf.write_string(") { abort(\"assertion failed: ")
+      buf.write_string(escape_diag_str(cond_str))
+      buf.write_string("\") }")
     }
     WithContext(_, body) => {
       buf.write_string("{\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
-    Perform(inner) => emit_expr(buf, inner, indent)
+    Perform(inner) => emit_expr(buf, inner, indent, ctx)
     Resume(inner_opt) =>
       match inner_opt {
-        Some(e) => emit_expr(buf, e, indent)
+        Some(e) => emit_expr(buf, e, indent, ctx)
         None => buf.write_string("()")
       }
     Closure(params, ret, body) => {
@@ -567,12 +1399,22 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
         buf.write_string(emit_type(ret))
       }
       buf.write_string(" { ")
-      emit_expr(buf, body, indent)
+      emit_expr(buf, body, indent, ctx)
       buf.write_string(" }")
     }
     Range(s, e, inc) => {
+      let end_is_len = match e {
+        Some(Call(Field(_, "len"), _, args)) => args.length() == 0
+        _ => false
+      }
       match s {
-        Some(x) => emit_expr(buf, x, indent)
+        Some(IntLit("0")) =>
+          if end_is_len {
+            buf.write_string("0UL")
+          } else {
+            buf.write_char('0')
+          }
+        Some(x) => emit_expr(buf, x, indent, ctx)
         None => buf.write_char('0')
       }
       if inc {
@@ -581,7 +1423,7 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
         buf.write_string("..<")
       }
       match e {
-        Some(x) => emit_expr(buf, x, indent)
+        Some(x) => emit_expr(buf, x, indent, ctx)
         None => ()
       }
     }
@@ -590,7 +1432,7 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent)
+          emit_expr(buf, e, indent, ctx)
         }
         None => ()
       }
@@ -600,7 +1442,7 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
       match e_opt {
         Some(e) => {
           buf.write_char(' ')
-          emit_expr(buf, e, indent)
+          emit_expr(buf, e, indent, ctx)
         }
         None => ()
       }
@@ -608,25 +1450,25 @@ fn emit_expr(buf : StringBuilder, expr : @ir.Expr, indent : Int) -> Unit {
     ContinueExpr(_) => buf.write_string("continue")
     WhileExpr(_, cond, body) => {
       buf.write_string("while ")
-      emit_expr(buf, cond, indent)
+      emit_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     ForExpr(_, pat, iter, body) => {
       buf.write_string("for ")
-      emit_pattern(buf, pat)
+      emit_pattern(buf, pat, ctx)
       buf.write_string(" in ")
-      emit_expr(buf, iter, indent)
+      emit_expr(buf, iter, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     LoopExpr(_, body) => {
       buf.write_string("while true {\n")
-      emit_block_stmts(buf, body, indent + 1)
+      emit_block_stmts(buf, body, indent + 1, ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }

@@ -63,5 +63,5 @@ test "end-to-end Blood to Pure MoonBit transpilation" {
   assert_true(out.contains("pub(all) struct Counter"))
   assert_true(out.contains("pub fn Counter::inc(self : Counter, delta : Ref[Int]) -> Int raise"))
   assert_true(out.contains("let _defer_res = try {"))
-  assert_true(out.contains("raise { msg: \"bad=\\{delta}\" : Throw }"))
+  assert_true(out.contains("raise Throw(msg=\"bad=\\{delta.val}\")"))
 }
