@@ -1282,6 +1282,49 @@ pub fn emit_module_with_imports_and_consts(
       }
       buf.write_string(" }\n}\n")
     }
+    if !ctx.fn_param_types.contains(s.name + "::clone") &&
+      s.fields.length() > 0 {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn")
+      emit_type_params(buf, s.type_params)
+      buf.write_char(' ')
+      buf.write_string(sname)
+      buf.write_string("::clone(self : ")
+      buf.write_string(sname)
+      emit_type_params(buf, s.type_params)
+      buf.write_string(") -> ")
+      buf.write_string(sname)
+      emit_type_params(buf, s.type_params)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fd = s.fields[i]
+        let fn_i = escape_ident(fd.name)
+        buf.write_string(fn_i)
+        buf.write_string(": self.")
+        buf.write_string(fn_i)
+        match fd.ty {
+          @ir.Array(_)
+          | @ir.FixedArray(_, _)
+          | @ir.Named("Map", _)
+          | @ir.Named("Set", _) => buf.write_string(".copy()")
+          _ =>
+            if is_plain_struct_field_ref(
+              fd.ty,
+              ctx.plain_structs,
+              ctx.type_aliases,
+              pkg_imports,
+            ) {
+              buf.write_string("._bmoon_copy()")
+            }
+        }
+      }
+      buf.write_string(" }\n}\n")
+    }
     if defaultable_structs.contains(s.name) {
       let sname = escape_type_name(s.name)
       buf.write_string("\n///|\npub fn ")

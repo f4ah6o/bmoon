@@ -582,6 +582,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
                 @ir.Infer => @ir.Option(@ir.Infer)
                 _ => @ir.Infer
               }
+            "str" if args.length() == 1 => @ir.Array(@ir.U8)
             "to_i64" | "to_i64_wrapping" => @ir.I64
             "to_u32" => @ir.U32
             "to_i32" | "to_i16" | "to_i8" => @ir.I32
@@ -2637,9 +2638,9 @@ fn emit_expr(
             buf.write_string("\"); ")
           }
           InterpExpr(e) => {
-            buf.write_string("_sb.write_string((")
+            buf.write_string("_sb.write_string(Show::to_string(")
             emit_expr(buf, e, indent, ctx)
-            buf.write_string(").to_string()); ")
+            buf.write_string(")); ")
           }
         }
       }
@@ -3012,9 +3013,9 @@ fn emit_expr(
             return
           }
           if dotted == "std.text.show" && args.length() == 1 {
-            buf.write_char('(')
+            buf.write_string("Show::to_string(")
             emit_expr(buf, args[0].value, indent, ctx)
-            buf.write_string(").to_string()")
+            buf.write_char(')')
             return
           }
           if dotted == "base.own" && args.length() == 1 {
@@ -3376,6 +3377,19 @@ fn emit_expr(
             buf.write_string(".keys().collect()")
             return
           }
+          if meth == "items_view" && args.length() == 0 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_array()")
+            return
+          }
+          if meth == "push_scalar" && args.length() == 1 {
+            buf.write_string("@runtime.bytes_push_scalar(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if meth == "rfind" && args.length() == 1 {
             buf.write_string("@runtime.str_rfind(")
             emit_expr(buf, recv, indent, ctx)
@@ -3544,6 +3558,15 @@ fn emit_expr(
                 } else {
                   buf.write_string(".copy()")
                 }
+                return
+              }
+              @ir.Option(_) => {
+                emit_expr(buf, recv, indent, ctx)
+                return
+              }
+              @ir.Named("Map", _) | @ir.Named("Set", _) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".copy()")
                 return
               }
               @ir.Infer => {

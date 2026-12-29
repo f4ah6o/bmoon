@@ -253,6 +253,11 @@ pub impl[K, V] BloodLen for Map[K, V] with blood_len(self) {
 }
 
 ///|
+pub impl[T] BloodLen for Set[T] with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
 pub fn[T : BloodLen] len(x : T) -> UInt64 {
   x.blood_len()
 }
@@ -677,6 +682,28 @@ pub fn str_lines(s : String) -> Array[String] {
 }
 
 ///|
+pub fn[B : ByteSink, C : BloodNum] bytes_push_scalar(dst : B, cp_val : C) -> Unit {
+  let cp = cp_val.blood_to_i32()
+  let bs : Array[Byte] = []
+  if cp <= 0x7f {
+    bs.push(cp.to_byte())
+  } else if cp <= 0x7ff {
+    bs.push((0xc0 | (cp >> 6)).to_byte())
+    bs.push((0x80 | (cp & 0x3f)).to_byte())
+  } else if cp <= 0xffff {
+    bs.push((0xe0 | (cp >> 12)).to_byte())
+    bs.push((0x80 | ((cp >> 6) & 0x3f)).to_byte())
+    bs.push((0x80 | (cp & 0x3f)).to_byte())
+  } else {
+    bs.push((0xf0 | (cp >> 18)).to_byte())
+    bs.push((0x80 | ((cp >> 12) & 0x3f)).to_byte())
+    bs.push((0x80 | ((cp >> 6) & 0x3f)).to_byte())
+    bs.push((0x80 | (cp & 0x3f)).to_byte())
+  }
+  dst.blood_push_bytes(bs)
+}
+
+///|
 pub trait BloodClone {
   blood_clone(Self) -> Self
 }
@@ -704,6 +731,21 @@ pub impl[T] BloodClone for Array[T] with blood_clone(self) {
 ///|
 pub impl[T] BloodClone for FixedArray[T] with blood_clone(self) {
   self.copy()
+}
+
+///|
+pub impl[K, V] BloodClone for Map[K, V] with blood_clone(self) {
+  self.copy()
+}
+
+///|
+pub impl[T] BloodClone for Set[T] with blood_clone(self) {
+  self.copy()
+}
+
+///|
+pub impl[T] BloodClone for T? with blood_clone(self) {
+  self
 }
 
 ///|
