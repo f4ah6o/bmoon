@@ -348,7 +348,7 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
     return if neg { -0.0 } else { 0.0 }
   }
   let s_clean = if bs[0] == b'+' {
-    let rest : Array[Byte] = Array::new(capacity=n - 1)
+    let rest : Array[Byte] = Array(capacity=n - 1)
     for j = 1; j < n; j = j + 1 {
       rest.push(bs[j])
     }
@@ -357,7 +357,7 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
     s
   }
   try {
-    @strconv.parse_double(s_clean)
+    @string.parse_double(s_clean)
   } catch {
     _ => raise Malformed(at=0UL)
   }
