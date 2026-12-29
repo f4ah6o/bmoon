@@ -2082,6 +2082,26 @@ fn emit_stmt(
   match stmt {
     Let(pat, is_mut, ty, init_opt, else_opt) => {
       match (init_opt, else_opt) {
+        (Some(@ir.ForExpr(_, fpat, fiter, fbody)), Some(eb)) => {
+          emit_indent(buf, indent)
+          buf.write_string("let ")
+          if is_mut {
+            buf.write_string("mut ")
+          }
+          emit_pattern(buf, pat, ctx)
+          buf.write_string(" = for ")
+          emit_pattern(buf, fpat, ctx)
+          buf.write_string(" in ")
+          emit_expr(buf, fiter, indent, ctx)
+          buf.write_string(" {\n")
+          emit_unit_block_stmts(buf, fbody, indent + 1, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("} nobreak {\n")
+          emit_block_stmts(buf, eb, indent + 1, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("}\n")
+          return
+        }
         (Some(init), Some(eb)) => {
           let bound : Array[String] = []
           collect_pat_bound_vars(pat, bound)
@@ -2506,6 +2526,11 @@ fn emit_pattern(
         variant_name == "DivByZero"
       if enum_name == "std" || enum_name.has_prefix("std.") {
         buf.write_string("@runtime.")
+      } else if enum_name.length() == 0 &&
+        variant_name == "NotFound" &&
+        !ctx.error_types.contains("NotFound") {
+        buf.write_string("@runtime.NotFound")
+        return
       } else if enum_name == "Ordering" || enum_name == "std.cmp.Ordering" {
         buf.write_string("@runtime.Ordering::")
       } else if enum_name.length() > 0 {
@@ -3235,6 +3260,20 @@ fn emit_expr(
                       emit_expr(buf, args[i].value, indent, ctx)
                       buf.write_char(')')
                     }
+                    _ => emit_expr(buf, args[i].value, indent, ctx)
+                  }
+                } else if (dotted == "std.enc.base64_decode_vec" ||
+                    dotted == "std.enc.base64_str") &&
+                  i == 1 {
+                  match args[i].value {
+                    @ir.Var("Standard") =>
+                      buf.write_string("@runtime.Base64Mode::Standard")
+                    @ir.Var("Url") =>
+                      buf.write_string("@runtime.Base64Mode::Url")
+                    @ir.Var("StandardNoPad") =>
+                      buf.write_string("@runtime.Base64Mode::StandardNoPad")
+                    @ir.Var("UrlNoPad") =>
+                      buf.write_string("@runtime.Base64Mode::UrlNoPad")
                     _ => emit_expr(buf, args[i].value, indent, ctx)
                   }
                 } else if num_hint != @ir.Infer {
@@ -4902,10 +4941,15 @@ fn emit_expr(
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Ok(_v) => _v; Err(_e) => raise _e })")
           }
-          @ir.Option(_) if ctx.cur_fn_returns_option => {
+          @ir.Option(_) if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Some(_v) => _v; None => return None })")
+          }
+          @ir.Option(_) => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Some(_v) => _v; None => raise @runtime.NotFound })")
           }
           @ir.Infer if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
             buf.write_string("(match ")

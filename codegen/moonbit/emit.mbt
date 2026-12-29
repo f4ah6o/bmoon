@@ -225,7 +225,12 @@ fn emit_type_with_imports(
       buf.write_char(')')
       buf.to_string()
     }
-    Option(inner) => emit_type_with_imports(inner, pkg_imports) + "?"
+    Option(inner) =>
+      match inner {
+        Fn(_, _, _, _) =>
+          "(" + emit_type_with_imports(inner, pkg_imports) + ")?"
+        _ => emit_type_with_imports(inner, pkg_imports) + "?"
+      }
     Ref(inner) => "Ref[" + emit_type_with_imports(inner, pkg_imports) + "]"
     Fn(params, ret, _, errs) => {
       let buf = StringBuilder()
