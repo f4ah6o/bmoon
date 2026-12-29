@@ -534,11 +534,22 @@ fn Lowerer::lower_block_from(
     let is_last = i == n - 1
     let hint = if is_last { expected_enum } else { None }
     match block.stmts[i] {
-      Defer(e, _) => {
-        self.stats.defers_desugared = self.stats.defers_desugared + 1
-        let d = self.lower_expr(e, None)
-        let rest = self.lower_block_from(block, i + 1, mutated, expected_enum)
-        stmts.push(@ir.TryFinally({ stmts: rest }, [d]))
+      Defer(_, _) => {
+        let defers : Array[@ir.Expr] = []
+        let mut j = i
+        while j < n {
+          match block.stmts[j] {
+            Defer(de, _) => {
+              self.stats.defers_desugared = self.stats.defers_desugared + 1
+              defers.push(self.lower_expr(de, None))
+              j = j + 1
+            }
+            _ => break
+          }
+        }
+        defers.rev_in_place()
+        let rest = self.lower_block_from(block, j, mutated, expected_enum)
+        stmts.push(@ir.TryFinally({ stmts: rest }, defers))
         break
       }
       other => stmts.push(self.lower_stmt(other, mutated, hint))

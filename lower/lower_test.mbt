@@ -83,6 +83,42 @@ test "lower defer statements into reverse-order TryFinally" {
 }
 
 ///|
+test "lower consecutive defer statements into single LIFO TryFinally" {
+  let src =
+    #|namespace js
+    #|pub fn work2() {
+    #|    defer cleanup_a()
+    #|    defer cleanup_b()
+    #|    run_body()
+    #|}
+  let sf = @blood.parse(src)
+  assert_eq(sf.errors.length(), 0)
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.stats.defers_desugared, 2)
+  match res.modules[0].functions[0].body {
+    Some(blk) => {
+      assert_eq(blk.stmts.length(), 1)
+      match blk.stmts[0] {
+        @ir.TryFinally(body, defers) => {
+          assert_eq(body.stmts.length(), 1)
+          assert_eq(defers.length(), 2)
+          match (defers[0], defers[1]) {
+            (@ir.Call(@ir.Var(d0), _, _), @ir.Call(@ir.Var(d1), _, _)) => {
+              assert_eq(d0, "cleanup_b")
+              assert_eq(d1, "cleanup_a")
+            }
+            _ => fail("expected cleanup_b then cleanup_a in LIFO order")
+          }
+        }
+        _ => fail("expected single coalesced TryFinally")
+      }
+    }
+    None => fail("expected body")
+  }
+}
+
+///|
 test "lower let mutability analysis and primitive mut pass_by_ref" {
   let src =
     #|namespace js
