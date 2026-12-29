@@ -1201,40 +1201,56 @@ pub fn bytes_utf8_step(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
   }
   if b0 >= 0xc2 && b0 <= 0xdf {
     if idx + 1 >= n {
-      raise Malformed(at=i)
+      raise Malformed(at=n.to_uint64())
     }
     let b1 = b[idx + 1].to_int()
     if (b1 & 0xc0) != 0x80 {
-      raise Malformed(at=i)
+      raise Malformed(at=(idx + 1).to_uint64())
     }
     return 2UL
   }
   if b0 >= 0xe0 && b0 <= 0xef {
-    if idx + 2 >= n {
-      raise Malformed(at=i)
+    if idx + 1 >= n {
+      raise Malformed(at=n.to_uint64())
     }
     let b1 = b[idx + 1].to_int()
-    let b2 = b[idx + 2].to_int()
-    if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 {
-      raise Malformed(at=i)
+    if (b1 & 0xc0) != 0x80 ||
+      (b0 == 0xe0 && b1 < 0xa0) ||
+      (b0 == 0xed && b1 >= 0xa0) {
+      raise Malformed(at=(idx + 1).to_uint64())
     }
-    if (b0 == 0xe0 && b1 < 0xa0) || (b0 == 0xed && b1 >= 0xa0) {
-      raise Malformed(at=i)
+    if idx + 2 >= n {
+      raise Malformed(at=n.to_uint64())
+    }
+    let b2 = b[idx + 2].to_int()
+    if (b2 & 0xc0) != 0x80 {
+      raise Malformed(at=(idx + 2).to_uint64())
     }
     return 3UL
   }
   if b0 >= 0xf0 && b0 <= 0xf4 {
-    if idx + 3 >= n {
-      raise Malformed(at=i)
+    if idx + 1 >= n {
+      raise Malformed(at=n.to_uint64())
     }
     let b1 = b[idx + 1].to_int()
-    let b2 = b[idx + 2].to_int()
-    let b3 = b[idx + 3].to_int()
-    if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 || (b3 & 0xc0) != 0x80 {
-      raise Malformed(at=i)
+    if (b1 & 0xc0) != 0x80 ||
+      (b0 == 0xf0 && b1 < 0x90) ||
+      (b0 == 0xf4 && b1 >= 0x90) {
+      raise Malformed(at=(idx + 1).to_uint64())
     }
-    if (b0 == 0xf0 && b1 < 0x90) || (b0 == 0xf4 && b1 >= 0x90) {
-      raise Malformed(at=i)
+    if idx + 2 >= n {
+      raise Malformed(at=n.to_uint64())
+    }
+    let b2 = b[idx + 2].to_int()
+    if (b2 & 0xc0) != 0x80 {
+      raise Malformed(at=(idx + 2).to_uint64())
+    }
+    if idx + 3 >= n {
+      raise Malformed(at=n.to_uint64())
+    }
+    let b3 = b[idx + 3].to_int()
+    if (b3 & 0xc0) != 0x80 {
+      raise Malformed(at=(idx + 3).to_uint64())
     }
     return 4UL
   }

@@ -74,5 +74,49 @@ test "runtime std.mem, std.slice, and std.time shims" {
   assert_eq(epoch, 0L)
   assert_eq(@runtime.time_civil_from_days(epoch), (1970L, 1, 1))
   let d = @runtime.time_days_from_civil(2026L, 12, 29)
+  assert_eq(d, @runtime.time_days_from_civil(2026L, 12, 29))
   assert_eq(@runtime.time_civil_from_days(d), (2026L, 12, 29))
+}
+
+///|
+fn utf8_step_err_at(bs : Array[Byte], i : UInt64) -> UInt64? {
+  try {
+    ignore(@runtime.bytes_utf8_step(bs, i))
+    None
+  } catch {
+    @runtime.Malformed(at~) => Some(at)
+  }
+}
+
+///|
+test "bytes_utf8_step distinguishes truncated prefixes from malformed bytes" {
+  // 2-byte sequence splits & invalid continuation
+  assert_eq(utf8_step_err_at([b'\xc2'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xc2', b'\x41'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xc2', b'\xa9'], 0UL), None)
+  // 3-byte sequence (including UTF-8 BOM) splits, overlong/surrogate, bad cont
+  assert_eq(utf8_step_err_at([b'\xef'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xef', b'\xbb'], 0UL), Some(2UL))
+  assert_eq(utf8_step_err_at([b'\xef', b'\xbb', b'\x41'], 0UL), Some(2UL))
+  assert_eq(utf8_step_err_at([b'\xef', b'\xbb', b'\xbf'], 0UL), None)
+  assert_eq(utf8_step_err_at([b'\xe0', b'\x80'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xed', b'\xa0'], 0UL), Some(1UL))
+  // 4-byte sequence splits, out-of-range/overlong, bad cont
+  assert_eq(utf8_step_err_at([b'\xf0'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xf0', b'\x9f'], 0UL), Some(2UL))
+  assert_eq(utf8_step_err_at([b'\xf0', b'\x9f', b'\x98'], 0UL), Some(3UL))
+  assert_eq(utf8_step_err_at([b'\xf0', b'\x9f', b'\x41'], 0UL), Some(2UL))
+  assert_eq(
+    utf8_step_err_at([b'\xf0', b'\x9f', b'\x98', b'\x41'], 0UL),
+    Some(3UL),
+  )
+  assert_eq(
+    utf8_step_err_at([b'\xf0', b'\x9f', b'\x98', b'\x80'], 0UL),
+    None,
+  )
+  assert_eq(utf8_step_err_at([b'\xf0', b'\x80'], 0UL), Some(1UL))
+  assert_eq(utf8_step_err_at([b'\xf4', b'\x90'], 0UL), Some(1UL))
+  // Invalid lead byte does not wait for more bytes
+  assert_eq(utf8_step_err_at([b'\x80'], 0UL), Some(0UL))
+  assert_eq(utf8_step_err_at([b'\xc0', b'\x80'], 0UL), Some(0UL))
 }

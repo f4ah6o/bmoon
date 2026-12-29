@@ -29,7 +29,7 @@ fn main {
     #|
     #|pub error Boom {}
     #|
-    #|fn inner_opt_defer(x: Option[i32], mut log: Vec[str]) -> Option[i32] {
+    #|fn inner_opt_defer(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
     #|    defer log.push("outer")
     #|    {
     #|        defer log.push("inner")
@@ -38,17 +38,17 @@ fn main {
     #|    }
     #|}
     #|
-    #|fn inner_infer_defer(x: Option[i32], mut log: Vec[str]) -> Option[i32] {
+    #|fn inner_infer_defer(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
     #|    defer log.push("outer")
     #|    {
     #|        defer log.push("inner")
-    #|        let id = fn(a: Option[i32]) { a }
+    #|        let id = fn(a: Option<i32>) { a }
     #|        let v = id(x)?
     #|        Some(v + 1)
     #|    }
     #|}
     #|
-    #|fn maybe_lookup(mode: i32) -> Option[i32] fails { NotFound, Boom } {
+    #|fn maybe_lookup(mode: i32) -> Option<i32> fails { NotFound, Boom } {
     #|    if mode == 0 {
     #|        return Some(10)
     #|    }
@@ -56,7 +56,7 @@ fn main {
     #|        return None
     #|    }
     #|    if mode == 2 {
-    #|        let empty: Option[i32] = None
+    #|        let empty: Option<i32> = None
     #|        let v = empty?
     #|        return Some(v)
     #|    }
@@ -68,21 +68,21 @@ fn main {
     #|}
     #|
     #|test "option propagate runs nested defers inner to outer once on None" {
-    #|    let mut log: Vec[str] = Vec.new()
+    #|    let mut log: Vec<str> = Vec.new()
     #|    let r = inner_opt_defer(None, log)
     #|    assert r == None
     #|    assert log.len() == 2
     #|    assert log[0] == "inner"
     #|    assert log[1] == "outer"
     #|
-    #|    let mut log2: Vec[str] = Vec.new()
+    #|    let mut log2: Vec<str> = Vec.new()
     #|    let r2 = inner_opt_defer(Some(41), log2)
     #|    assert r2 == Some(42)
     #|    assert log2.len() == 2
     #|    assert log2[0] == "inner"
     #|    assert log2[1] == "outer"
     #|
-    #|    let mut log3: Vec[str] = Vec.new()
+    #|    let mut log3: Vec<str> = Vec.new()
     #|    let r3 = inner_infer_defer(None, log3)
     #|    assert r3 == None
     #|    assert log3.len() == 2

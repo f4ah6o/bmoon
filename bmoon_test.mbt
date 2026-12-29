@@ -76,7 +76,7 @@ test "option propagate runs active defers inner to outer on None" {
   let src =
     #|namespace demo.defer_opt
     #|
-    #|pub fn f(x: Option[i32], mut log: Vec[str]) -> Option[i32] {
+    #|pub fn f(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
     #|    defer log.push("outer")
     #|    {
     #|        defer log.push("inner")
@@ -85,11 +85,11 @@ test "option propagate runs active defers inner to outer on None" {
     #|    }
     #|}
     #|
-    #|pub fn g(x: Option[i32], mut log: Vec[str]) -> Option[i32] {
+    #|pub fn g(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
     #|    defer log.push("outer")
     #|    {
     #|        defer log.push("inner")
-    #|        let id = fn(a: Option[i32]) { a }
+    #|        let id = fn(a: Option<i32>) { a }
     #|        let v = id(x)?
     #|        Some(v + 1)
     #|    }
@@ -112,7 +112,7 @@ test "try catch NotFound re-raises non-matching errors" {
     #|
     #|pub error Boom {}
     #|
-    #|pub fn maybe_lookup(mode: i32) -> Option[i32] fails { NotFound, Boom } {
+    #|pub fn maybe_lookup(mode: i32) -> Option<i32> fails { NotFound, Boom } {
     #|    if mode == 0 { return Some(10) }
     #|    if mode == 1 { return None }
     #|    fail Boom
