@@ -1095,7 +1095,7 @@ fn emit_stmt(
       emit_pattern(buf, pat, ctx)
       if ty != @ir.Infer {
         buf.write_string(" : ")
-        buf.write_string(emit_const_type(ty, init_opt))
+        buf.write_string(emit_const_type(ty, init_opt, ctx.pkg_imports))
       }
       match init_opt {
         Some(init) => {
@@ -1926,14 +1926,21 @@ fn emit_expr(
     }
     Field(recv, name) => {
       match ir_expr_chain_parts(expr) {
-        Some(parts) =>
-          match rewrite_std_value(join_dot(parts)) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          match rewrite_std_value(dotted) {
             Some(target) => {
               buf.write_string(target)
               return
             }
             None => ()
           }
+          let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports)
+          if q != dotted {
+            buf.write_string(q)
+            return
+          }
+        }
         None => ()
       }
       match recv {
@@ -2000,7 +2007,7 @@ fn emit_expr(
       buf.write_char('(')
       emit_expr(buf, inner, indent, ctx)
       buf.write_string(" : ")
-      buf.write_string(emit_type(ty))
+      buf.write_string(emit_type_with_imports(ty, ctx.pkg_imports))
       buf.write_char(')')
     }
     IsPattern(inner, pat) => {
@@ -2092,7 +2099,7 @@ fn emit_expr(
         }
         return
       }
-      buf.write_string(name)
+      buf.write_string(rewrite_pkg_qualified(name, ctx.pkg_imports))
       buf.write_string("::{ ")
       let mut emitted_count = 0
       match spread {
@@ -2355,13 +2362,13 @@ fn emit_expr(
         buf.write_string(escape_ident(params[i].name))
         if params[i].ty != @ir.Infer {
           buf.write_string(" : ")
-          buf.write_string(emit_type(params[i].ty))
+          buf.write_string(emit_type_with_imports(params[i].ty, ctx.pkg_imports))
         }
       }
       buf.write_char(')')
       if ret != @ir.Infer {
         buf.write_string(" -> ")
-        buf.write_string(emit_type(ret))
+        buf.write_string(emit_type_with_imports(ret, ctx.pkg_imports))
       }
       buf.write_string(" { ")
       emit_expr(buf, body, indent, ctx)
