@@ -1456,11 +1456,189 @@ pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_from_slice(
 }
 
 ///|
-pub fn url_resolve(_base : String, rel : String) -> ParsedUrl raise Malformed {
-  if rel.length() == 0 {
-    raise Malformed(at=0UL)
+fn url_is_scheme_start(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+///|
+fn url_is_scheme_char(c : Char) -> Bool {
+  url_is_scheme_start(c) || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'
+}
+
+///|
+fn url_scheme_len(s : String) -> Int {
+  let chars = s.to_array()
+  let n = chars.length()
+  if n == 0 || !url_is_scheme_start(chars[0]) {
+    return -1
   }
-  { scheme: "", host: "", path: rel, raw: rel, text: rel }
+  for i = 1; i < n; i = i + 1 {
+    let c = chars[i]
+    if c == ':' {
+      return i
+    }
+    if !url_is_scheme_char(c) {
+      return -1
+    }
+  }
+  -1
+}
+
+///|
+fn url_is_special_scheme(scheme : String) -> Bool {
+  scheme == "http" ||
+  scheme == "https" ||
+  scheme == "ws" ||
+  scheme == "wss" ||
+  scheme == "ftp" ||
+  scheme == "file"
+}
+
+///|
+fn url_split_qf(s : String) -> (String, String, String) {
+  let (before_frag, frag) = match str_find(s, "#") {
+    Some(hi) => (slice(s, 0, hi.to_int()), slice_from(s, hi.to_int()))
+    None => (s, "")
+  }
+  let (main, query) = match str_find(before_frag, "?") {
+    Some(qi) =>
+      (slice(before_frag, 0, qi.to_int()), slice_from(before_frag, qi.to_int()))
+    None => (before_frag, "")
+  }
+  (main, query, frag)
+}
+
+///|
+fn url_remove_dot_segments(path : String) -> String {
+  if path.length() == 0 {
+    return ""
+  }
+  let leading_slash = path.has_prefix("/")
+  let trailing_slash = path.has_suffix("/") ||
+    path.has_suffix("/.") ||
+    path.has_suffix("/..") ||
+    path == "." ||
+    path == ".."
+  let parts = str_split(path, "/")
+  let segs : Array[String] = []
+  let plen = parts.length()
+  for i = 0; i < plen; i = i + 1 {
+    let seg = parts[i]
+    if seg == "" && (i == 0 || i == plen - 1) {
+      continue
+    }
+    if seg == "." {
+      continue
+    }
+    if seg == ".." {
+      if segs.length() > 0 {
+        ignore(segs.pop())
+      }
+    } else {
+      segs.push(seg)
+    }
+  }
+  let sb = StringBuilder()
+  if leading_slash {
+    sb.write_char('/')
+  }
+  for i = 0; i < segs.length(); i = i + 1 {
+    if i > 0 {
+      sb.write_char('/')
+    }
+    sb.write_string(segs[i])
+  }
+  if trailing_slash && (segs.length() > 0 || !leading_slash) {
+    sb.write_char('/')
+  }
+  sb.to_string()
+}
+
+///|
+fn url_extract_host(authority : String) -> String {
+  let hostport = match str_rfind(authority, "@") {
+    Some(at) => slice_from(authority, at.to_int() + 1)
+    None => authority
+  }
+  if hostport.has_prefix("[") {
+    match str_find(hostport, "]") {
+      Some(rb) => text_ascii_lower(slice(hostport, 0, rb.to_int() + 1))
+      None => text_ascii_lower(hostport)
+    }
+  } else {
+    match str_find(hostport, ":") {
+      Some(ci) => text_ascii_lower(slice(hostport, 0, ci.to_int()))
+      None => text_ascii_lower(hostport)
+    }
+  }
+}
+
+///|
+pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
+  let r = str_trim(rel)
+  if r.length() == 0 {
+    return url_parse(base)
+  }
+  if url_scheme_len(r) > 0 {
+    return url_parse(r)
+  }
+  let b = url_parse(base)
+  if r.has_prefix("//") {
+    return url_parse(b.scheme + ":" + r)
+  }
+  let prefix = b.scheme + "://"
+  let has_authority = b.text.has_prefix(prefix)
+  let origin = if has_authority {
+    let after = slice_from(b.text, prefix.length())
+    let mut end_idx = bytes_of_str(after).length()
+    match str_find(after, "/") {
+      Some(i) => if i.to_int() < end_idx { end_idx = i.to_int() }
+      None => ()
+    }
+    match str_find(after, "?") {
+      Some(i) => if i.to_int() < end_idx { end_idx = i.to_int() }
+      None => ()
+    }
+    match str_find(after, "#") {
+      Some(i) => if i.to_int() < end_idx { end_idx = i.to_int() }
+      None => ()
+    }
+    prefix + slice(after, 0, end_idx)
+  } else {
+    b.scheme + ":"
+  }
+  if r.has_prefix("#") {
+    let base_no_frag = match str_find(b.text, "#") {
+      Some(hi) => slice(b.text, 0, hi.to_int())
+      None => b.text
+    }
+    let text = base_no_frag + r
+    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text }
+  }
+  if r.has_prefix("?") {
+    let base_no_frag = match str_find(b.text, "#") {
+      Some(hi) => slice(b.text, 0, hi.to_int())
+      None => b.text
+    }
+    let base_no_qf = match str_find(base_no_frag, "?") {
+      Some(qi) => slice(base_no_frag, 0, qi.to_int())
+      None => base_no_frag
+    }
+    let text = base_no_qf + r
+    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text }
+  }
+  let (r_path, r_query, r_frag) = url_split_qf(r)
+  let norm_path = if r_path.has_prefix("/") {
+    url_remove_dot_segments(r_path)
+  } else {
+    let base_dir = match str_rfind(b.path, "/") {
+      Some(idx) => slice(b.path, 0, idx.to_int() + 1)
+      None => if has_authority { "/" } else { "" }
+    }
+    url_remove_dot_segments(base_dir + r_path)
+  }
+  let text = origin + norm_path + r_query + r_frag
+  { scheme: b.scheme, host: b.host, path: norm_path, raw: text, text }
 }
 
 ///|
@@ -1505,9 +1683,106 @@ pub fn[B : ByteMutBuf, T : BloodNum] bytes_store_u32_le_slice(
 }
 
 ///|
+fn sha256_rotr(x : UInt, n : Int) -> UInt {
+  (x >> n) | (x << (32 - n))
+}
+
+///|
+let sha256_k : FixedArray[UInt] = [
+  0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U,
+  0x923f82a4U, 0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
+  0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U, 0xe49b69c1U, 0xefbe4786U,
+  0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
+  0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U,
+  0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
+  0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U, 0xa2bfe8a1U, 0xa81a664bU,
+  0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
+  0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU,
+  0x5b9cca4fU, 0x682e6ff3U, 0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
+  0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U,
+]
+
+///|
 pub fn[B : ToByteArray] crypto_sha256(b : B) -> Array[Byte] {
-  let _ = b.to_byte_array()
-  Array::make(32, b'\x00')
+  let msg = b.to_byte_array().copy()
+  let bit_len = msg.length().to_uint64() * 8UL
+  msg.push(b'\x80')
+  while msg.length() % 64 != 56 {
+    msg.push(b'\x00')
+  }
+  for i = 7; i >= 0; i = i - 1 {
+    msg.push(((bit_len >> (i * 8)) & 0xffUL).to_byte())
+  }
+  let mut h0 = 0x6a09e667U
+  let mut h1 = 0xbb67ae85U
+  let mut h2 = 0x3c6ef372U
+  let mut h3 = 0xa54ff53aU
+  let mut h4 = 0x510e527fU
+  let mut h5 = 0x9b05688cU
+  let mut h6 = 0x1f83d9abU
+  let mut h7 = 0x5be0cd19U
+  let w : FixedArray[UInt] = FixedArray::make(64, 0U)
+  let mut off = 0
+  while off < msg.length() {
+    for i = 0; i < 16; i = i + 1 {
+      let j = off + i * 4
+      w[i] = (msg[j].to_uint() << 24) |
+        (msg[j + 1].to_uint() << 16) |
+        (msg[j + 2].to_uint() << 8) |
+        msg[j + 3].to_uint()
+    }
+    for i = 16; i < 64; i = i + 1 {
+      let s0 = sha256_rotr(w[i - 15], 7) ^
+        sha256_rotr(w[i - 15], 18) ^
+        (w[i - 15] >> 3)
+      let s1 = sha256_rotr(w[i - 2], 17) ^
+        sha256_rotr(w[i - 2], 19) ^
+        (w[i - 2] >> 10)
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1
+    }
+    let mut a = h0
+    let mut bb = h1
+    let mut c = h2
+    let mut d = h3
+    let mut e = h4
+    let mut f = h5
+    let mut g = h6
+    let mut h = h7
+    for i = 0; i < 64; i = i + 1 {
+      let s1 = sha256_rotr(e, 6) ^ sha256_rotr(e, 11) ^ sha256_rotr(e, 25)
+      let ch = (e & f) ^ (e.lnot() & g)
+      let temp1 = h + s1 + ch + sha256_k[i] + w[i]
+      let s0 = sha256_rotr(a, 2) ^ sha256_rotr(a, 13) ^ sha256_rotr(a, 22)
+      let maj = (a & bb) ^ (a & c) ^ (bb & c)
+      let temp2 = s0 + maj
+      h = g
+      g = f
+      f = e
+      e = d + temp1
+      d = c
+      c = bb
+      bb = a
+      a = temp1 + temp2
+    }
+    h0 = h0 + a
+    h1 = h1 + bb
+    h2 = h2 + c
+    h3 = h3 + d
+    h4 = h4 + e
+    h5 = h5 + f
+    h6 = h6 + g
+    h7 = h7 + h
+    off = off + 64
+  }
+  let hs = [h0, h1, h2, h3, h4, h5, h6, h7]
+  let out : Array[Byte] = Array(capacity=32)
+  for hv in hs {
+    out.push(((hv >> 24) & 0xffU).to_byte())
+    out.push(((hv >> 16) & 0xffU).to_byte())
+    out.push(((hv >> 8) & 0xffU).to_byte())
+    out.push((hv & 0xffU).to_byte())
+  }
+  out
 }
 
 ///|
@@ -1521,10 +1796,41 @@ pub(all) struct ParsedUrl {
 
 ///|
 pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
-  if s.length() == 0 {
+  let trimmed = str_trim(s)
+  if trimmed.length() == 0 {
     raise Malformed(at=0UL)
   }
-  { scheme: "", host: "", path: s, raw: s, text: s }
+  let colon = url_scheme_len(trimmed)
+  if colon < 0 {
+    raise Malformed(at=0UL)
+  }
+  let scheme = text_ascii_lower(slice(trimmed, 0, colon))
+  let rest = slice_from(trimmed, colon + 1)
+  let (main, query, frag) = url_split_qf(rest)
+  if main.has_prefix("//") {
+    let after = slice_from(main, 2)
+    let (authority, raw_path) = match str_find(after, "/") {
+      Some(si) => (slice(after, 0, si.to_int()), slice_from(after, si.to_int()))
+      None =>
+        (after, if url_is_special_scheme(scheme) { "/" } else { "" })
+    }
+    let norm_path = if raw_path.length() > 0 {
+      url_remove_dot_segments(raw_path)
+    } else {
+      ""
+    }
+    let host = url_extract_host(authority)
+    let text = scheme + "://" + authority + norm_path + query + frag
+    { scheme, host, path: norm_path, raw: text, text }
+  } else {
+    let norm_path = if main.has_prefix("/") {
+      url_remove_dot_segments(main)
+    } else {
+      main
+    }
+    let text = scheme + ":" + norm_path + query + frag
+    { scheme, host: "", path: norm_path, raw: text, text }
+  }
 }
 
 ///|

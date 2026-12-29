@@ -32,6 +32,17 @@ test "runtime std.bytes and std.text shims" {
   assert_true(!@runtime.unorm_is_letter_or_number(0x5F))
   assert_true(@runtime.unorm_is_letter_or_number(0x41))
   assert_true(@runtime.unorm_is_letter_or_number(0x30))
+  let u1 = @runtime.url_resolve("https://example.org/b.js", "./a.js")
+  assert_eq(u1.text, "https://example.org/a.js")
+  assert_eq(u1.scheme, "https")
+  assert_eq(u1.host, "example.org")
+  assert_eq(u1.path, "/a.js")
+  let u2 = @runtime.url_resolve("https://example.org/dir/sub/a.js", "../b.js?x=1#h")
+  assert_eq(u2.text, "https://example.org/dir/b.js?x=1#h")
+  assert_eq(
+    @runtime.enc_hex_str(@runtime.crypto_sha256("abc")),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  )
 }
 
 ///|
