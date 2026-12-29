@@ -674,6 +674,104 @@ pub fn bytes_starts_with(buf : Array[Byte], prefix : Array[Byte]) -> Bool {
 }
 
 ///|
+pub fn[A : ToByteArray, B : ToByteArray] bytes_starts_with_any(
+  buf : A,
+  prefix : B,
+) -> Bool {
+  bytes_starts_with(buf.to_byte_array(), prefix.to_byte_array())
+}
+
+///|
+pub fn[T : BloodNum] text_repeat_num(s : String, count : T) -> String {
+  text_repeat(s, count.blood_to_i32())
+}
+
+///|
+pub fn[T : BloodNum] text_decode_char(s : String, i : T) -> Utf8Decoded {
+  let bs = bytes_of_str(s)
+  try {
+    bytes_decode_utf8_at(bs, i.blood_to_u64())
+  } catch {
+    _ => { c: 0xFFFD, len: 1UL }
+  }
+}
+
+///|
+pub fn perf_now_ns() -> UInt64 {
+  0UL
+}
+
+///|
+pub fn perf_rss_bytes() -> UInt64 {
+  0UL
+}
+
+///|
+pub fn perf_heap_bytes() -> UInt64 {
+  0UL
+}
+
+///|
+pub fn slice_sort_u64(arr : Array[UInt64]) -> Unit {
+  arr.sort()
+}
+
+///|
+pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_within(
+  arr : Array[T],
+  dst : A,
+  src : B,
+  count : C,
+) -> Unit {
+  let d = dst.blood_to_i32()
+  let s = src.blood_to_i32()
+  let n = count.blood_to_i32()
+  if n <= 0 {
+    return
+  }
+  if d < s {
+    for i = 0; i < n; i = i + 1 {
+      arr[d + i] = arr[s + i]
+    }
+  } else if d > s {
+    let mut i = n - 1
+    while i >= 0 {
+      arr[d + i] = arr[s + i]
+      i = i - 1
+    }
+  }
+}
+
+///|
+pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_from_slice(
+  dst : Array[T],
+  dst_off : A,
+  src : Array[T],
+  src_off : B,
+  count : C,
+) -> Unit {
+  let d = dst_off.blood_to_i32()
+  let s = src_off.blood_to_i32()
+  let n = count.blood_to_i32()
+  for i = 0; i < n; i = i + 1 {
+    dst[d + i] = src[s + i]
+  }
+}
+
+///|
+pub fn url_resolve(_base : String, rel : String) -> String raise {
+  if rel.length() == 0 {
+    raise Malformed(at=0UL)
+  }
+  rel
+}
+
+///|
+pub fn fs_read_text(_path : String) -> String raise {
+  ""
+}
+
+///|
 pub fn text_repeat(s : String, count : Int) -> String {
   let buf = StringBuilder()
   for i = 0; i < count; i = i + 1 {

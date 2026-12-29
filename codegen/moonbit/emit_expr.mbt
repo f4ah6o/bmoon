@@ -83,9 +83,30 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.bytes.load_u32_le" => Some("@runtime.bytes_load_u32_le")
     "std.bytes.load_u64_le" => Some("@runtime.bytes_load_u64_le")
     "std.text.from_utf8_slice" => Some("@runtime.text_from_utf8_slice")
+    "std.text.from_utf8" => Some("@runtime.text_from_utf8_slice")
     "std.text.from_utf8_lossy" => Some("@runtime.text_from_utf8_lossy")
+    "std.text.repeat" => Some("@runtime.text_repeat_num")
+    "std.text.join" => Some("@runtime.text_join")
+    "std.text.ascii_lower_str" => Some("@runtime.text_ascii_lower")
+    "std.text.decode_char" => Some("@runtime.text_decode_char")
+    "std.bytes.starts_with" => Some("@runtime.bytes_starts_with_any")
+    "std.perf.now_ns" => Some("@runtime.perf_now_ns")
+    "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
+    "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
+    "std.slice.sort_u64" => Some("@runtime.slice_sort_u64")
+    "std.buf.copy_within" => Some("@runtime.buf_copy_within")
+    "std.buf.copy_from_slice" => Some("@runtime.buf_copy_from_slice")
+    "std.url.resolve" => Some("@runtime.url_resolve")
+    "std.sys.Fs.read_text" => Some("@runtime.fs_read_text")
     "unorm.id_start" => Some("@runtime.unorm_id_start")
     "unorm.id_continue" => Some("@runtime.unorm_id_continue")
+    "unorm.lower" => Some("@runtime.unorm_lower")
+    "unorm.upper" => Some("@runtime.unorm_upper")
+    "unorm.nfc" => Some("@runtime.unorm_nfc")
+    "unorm.nfd" => Some("@runtime.unorm_nfd")
+    "unorm.nfkc" => Some("@runtime.unorm_nfkc")
+    "unorm.nfkd" => Some("@runtime.unorm_nfkd")
+    "unorm.is_letter_or_number" => Some("@runtime.unorm_is_letter_or_number")
     "std.text.decimal_len" => Some("@runtime.text_decimal_len")
     "std.utf16.is_high_surrogate" => Some("@runtime.utf16_is_high_surrogate")
     "std.utf16.is_low_surrogate" => Some("@runtime.utf16_is_low_surrogate")
@@ -358,16 +379,35 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       match ir_expr_chain_parts(callee) {
         Some(parts) =>
           match join_dot(parts) {
-            "std.text.decimal_len" | "std.f64.to_bits" => return @ir.U64
+            "std.text.decimal_len"
+            | "std.f64.to_bits"
+            | "std.perf.now_ns"
+            | "std.perf.rss_bytes"
+            | "std.perf.heap_bytes" => return @ir.U64
             "std.u64.mul_wide" => return @ir.Named("U64Wide", [])
             "std.text.from_utf8_slice"
+            | "std.text.from_utf8"
             | "std.text.from_utf8_lossy"
             | "std.text.show"
+            | "std.text.repeat"
+            | "std.text.join"
+            | "std.text.ascii_lower_str"
+            | "std.url.resolve"
+            | "std.sys.Fs.read_text"
+            | "unorm.lower"
+            | "unorm.upper"
+            | "unorm.nfc"
+            | "unorm.nfd"
+            | "unorm.nfkc"
+            | "unorm.nfkd"
             | "std.time.month_short" => return @ir.Str
             "std.bytes.load_u16_le" => return @ir.U16
             "std.bytes.load_u32_le" => return @ir.U32
             "std.bytes.load_u64_le" => return @ir.U64
-            "unorm.id_start" | "unorm.id_continue" => return @ir.Bool
+            "unorm.id_start"
+            | "unorm.id_continue"
+            | "unorm.is_letter_or_number"
+            | "std.bytes.starts_with" => return @ir.Bool
             "std.time.days_from_civil" => return @ir.I64
             "std.time.civil_from_days" => return @ir.Named("std.time.Date", [])
             "std.time.is_leap" => return @ir.Bool
@@ -2182,7 +2222,10 @@ fn emit_pattern(
         }
       }
       buf.write_string(
-        if ctx.error_types.contains(variant_name) {
+        if enum_name.length() == 0 && ctx.error_types.contains(variant_name) {
+          let en = escape_type_name(variant_name)
+          en + "::" + en
+        } else if ctx.error_types.contains(variant_name) {
           escape_type_name(variant_name)
         } else {
           variant_name
@@ -2440,7 +2483,10 @@ fn emit_expr(
         buf.write_string("::")
       }
       buf.write_string(
-        if ctx.error_types.contains(variant_name) {
+        if enum_name.length() == 0 && ctx.error_types.contains(variant_name) {
+          let en = escape_type_name(variant_name)
+          en + "::" + en
+        } else if ctx.error_types.contains(variant_name) {
           escape_type_name(variant_name)
         } else {
           variant_name
@@ -3071,6 +3117,18 @@ fn emit_expr(
             buf.write_string(").to_int())")
             return
           }
+          if meth == "remove" && args.length() == 1 {
+            match infer_expr_type(recv, ctx) {
+              @ir.Array(_) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".remove((")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string(").to_int())")
+                return
+              }
+              _ => ()
+            }
+          }
           if meth == "is_err" && args.length() == 0 {
             buf.write_char('(')
             emit_expr(buf, recv, indent, ctx)
@@ -3622,7 +3680,14 @@ fn emit_expr(
       )
       if ctx.error_types.contains(name) ||
         ctx.error_types.contains(local_struct_name) {
-        buf.write_string(escape_type_name(local_struct_name))
+        let ename = escape_type_name(local_struct_name)
+        if !ename.contains(".") && !ename.contains("::") {
+          buf.write_string(ename)
+          buf.write_string("::")
+          buf.write_string(ename)
+        } else {
+          buf.write_string(ename)
+        }
         if fields.length() > 0 {
           buf.write_char('(')
           for i = 0; i < fields.length(); i = i + 1 {
@@ -3908,24 +3973,34 @@ fn emit_expr(
     }
     Raise(inner) => {
       buf.write_string("raise ")
-      emit_expr(buf, inner, indent, ctx)
+      match inner {
+        Var(vname) if ctx.error_types.contains(vname) &&
+          !ctx.var_types.contains(vname) => {
+          let en = escape_type_name(vname)
+          buf.write_string(en)
+          buf.write_string("::")
+          buf.write_string(en)
+        }
+        _ => emit_expr(buf, inner, indent, ctx)
+      }
     }
     Propagate(inner) =>
-      match infer_expr_type(inner, ctx) {
-        @ir.Option(_) => {
-          buf.write_string("(match ")
-          emit_expr(buf, inner, indent, ctx)
-          buf.write_string(" { Some(_v) => _v; None => return None })")
-        }
-        @ir.Infer =>
-          if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors {
+      if ctx.cur_fn_returns_option {
+        match infer_expr_type(inner, ctx) {
+          @ir.Option(_) => {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Some(_v) => _v; None => return None })")
-          } else {
-            emit_expr(buf, inner, indent, ctx)
           }
-        _ => emit_expr(buf, inner, indent, ctx)
+          @ir.Infer if !ctx.cur_fn_has_errors => {
+            buf.write_string("(match ")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_string(" { Some(_v) => _v; None => return None })")
+          }
+          _ => emit_expr(buf, inner, indent, ctx)
+        }
+      } else {
+        emit_expr(buf, inner, indent, ctx)
       }
     Assert(inner) => {
       let cond_buf = StringBuilder()

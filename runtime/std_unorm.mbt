@@ -89,3 +89,47 @@ pub fn[T : BloodNum] unorm_id_continue(cp : T) -> Bool {
   (c >= 0xFF10 && c <= 0xFF19) ||
   c == 0xFF3F
 }
+
+///|
+pub fn unorm_lower(s : String) -> String {
+  text_ascii_lower(s)
+}
+
+///|
+pub fn unorm_upper(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch >= 'a' && ch <= 'z' {
+      buf.write_char(Int::unsafe_to_char(ch.to_int() - 32))
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+pub fn unorm_nfc(s : String) -> String {
+  s
+}
+
+///|
+pub fn unorm_nfd(s : String) -> String {
+  s
+}
+
+///|
+pub fn unorm_nfkc(s : String) -> String {
+  s
+}
+
+///|
+pub fn unorm_nfkd(s : String) -> String {
+  s
+}
+
+///|
+pub fn[T : BloodNum] unorm_is_letter_or_number(cp : T) -> Bool {
+  let c = cp.blood_to_i32()
+  (c >= 0x30 && c <= 0x39) || unorm_id_start(c)
+}

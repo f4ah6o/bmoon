@@ -55,17 +55,24 @@ test "lower defer statements into reverse-order TryFinally" {
     Some(blk) => {
       assert_eq(blk.stmts.length(), 1)
       match blk.stmts[0] {
-        @ir.TryFinally(inner, defers) => {
-          assert_eq(inner.stmts.length(), 2)
-          assert_eq(defers.length(), 2)
-          // LIFO order: cleanup_b first, then cleanup_a
-          match defers[0] {
-            @ir.Call(@ir.Var(name), _, _) => assert_eq(name, "cleanup_b")
-            _ => fail("expected cleanup_b first")
-          }
-          match defers[1] {
+        @ir.TryFinally(outer_body, outer_defers) => {
+          // Outer TryFinally wraps statements after `defer cleanup_a()`
+          assert_eq(outer_defers.length(), 1)
+          match outer_defers[0] {
             @ir.Call(@ir.Var(name), _, _) => assert_eq(name, "cleanup_a")
-            _ => fail("expected cleanup_a second")
+            _ => fail("expected cleanup_a on outer TryFinally")
+          }
+          assert_eq(outer_body.stmts.length(), 2)
+          match outer_body.stmts[1] {
+            @ir.TryFinally(inner_body, inner_defers) => {
+              assert_eq(inner_body.stmts.length(), 1)
+              assert_eq(inner_defers.length(), 1)
+              match inner_defers[0] {
+                @ir.Call(@ir.Var(name), _, _) => assert_eq(name, "cleanup_b")
+                _ => fail("expected cleanup_b on inner TryFinally")
+              }
+            }
+            _ => fail("expected nested TryFinally for cleanup_b")
           }
         }
         _ => fail("expected TryFinally")

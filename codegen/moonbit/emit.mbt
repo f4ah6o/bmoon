@@ -128,7 +128,8 @@ fn escape_ident(name : String) -> String {
     | "traitalias"
     | "fnalias"
     | "local"
-    | "lazy" => name + "_"
+    | "lazy"
+    | "declare" => name + "_"
     _ => name
   }
 }
@@ -241,6 +242,9 @@ fn emit_type_with_imports(
       }
       if name == "web.Cause" && args.length() == 0 {
         return "@runtime.WebCause"
+      }
+      if name == "web.SyncHook" && args.length() == 0 {
+        return "@runtime.WebSyncHook"
       }
       if name == "std.time.Month" && args.length() == 0 {
         return "Byte"

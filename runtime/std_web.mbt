@@ -8,3 +8,8 @@ pub(all) struct WebHost {
 pub(all) struct WebCause {
   mut message : String
 }
+
+///|
+pub(all) struct WebSyncHook {
+  mut id : Int
+}
