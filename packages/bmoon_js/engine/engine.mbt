@@ -127,10 +127,10 @@ pub fn Engine::create_context(self : Engine) -> Context {
 }
 
 ///|
-let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map([])
+let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map::new()
 
 ///|
-let next_context_id : Ref[Int] = Ref(1)
+let next_context_id : Ref[Int] = { val: 1 }
 
 ///|
 pub struct Context {
@@ -436,9 +436,9 @@ fn Context::from_raw(self : Context, v : @js.Value) -> JsValue {
     Symbol(self.root_handle(v, JsHandleKind::Symbol))
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.CLASS_ERROR {
+    if cls == @js.c_CLASS_ERROR {
       Exception(self.root_handle(v, JsHandleKind::Exception))
-    } else if cls == @js.CLASS_ARRAY {
+    } else if cls == @js.c_CLASS_ARRAY {
       Array(self.root_handle(v, JsHandleKind::Array))
     } else if self.rt.is_callable(v) {
       Function(self.root_handle(v, JsHandleKind::Function))
@@ -528,15 +528,39 @@ fn Context::to_raw(self : Context, v : JsValue) -> @js.Value raise EngineError {
 
 ///|
 fn split_error_summary(summary : String) -> (String, String) {
-  match summary.find(": ") {
-    Some(idx) => {
-      let name = summary.clamped_view(start=0, end=idx).to_owned()
-      let msg = summary
-        .clamped_view(start=idx + 2, end=summary.length())
-        .to_owned()
-      (name, msg)
+  let chars = summary.to_array()
+  let n = chars.length()
+  let mut split_at = -1
+  for i = 0; i + 1 < n; i = i + 1 {
+    if chars[i] == ':' && chars[i + 1] == ' ' {
+      split_at = i
+      break
     }
-    None => (summary, "")
+  }
+  if split_at < 0 {
+    return (summary, "")
+  }
+  let name_sb = StringBuilder()
+  for i = 0; i < split_at; i = i + 1 {
+    name_sb.write_char(chars[i])
+  }
+  let msg_sb = StringBuilder()
+  for i = split_at + 2; i < n; i = i + 1 {
+    msg_sb.write_char(chars[i])
+  }
+  (name_sb.to_string(), msg_sb.to_string())
+}
+
+///|
+fn unexpected_error(err : Error, filename : String) -> JsError {
+  {
+    kind: RuntimeError,
+    name: "Error",
+    message: err.to_string(),
+    filename,
+    line: 0,
+    column: 0,
+    stack: "",
   }
 }
 
@@ -595,6 +619,7 @@ pub fn Context::eval(
     self.from_raw(raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, filename))
+    err => raise EngineError(unexpected_error(err, filename))
   }
 }
 
@@ -606,6 +631,7 @@ pub fn Context::drain_microtasks(self : Context) -> Unit raise EngineError {
     self.rt.run_jobs()
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<microtask>"))
+    err => raise EngineError(unexpected_error(err, "<microtask>"))
   }
 }
 
@@ -632,6 +658,7 @@ pub fn Context::get_global(
     self.from_raw(raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<global>"))
+    err => raise EngineError(unexpected_error(err, "<global>"))
   }
 }
 
@@ -648,6 +675,7 @@ pub fn Context::set_global(
     self.rt.set_str(g, name, raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<global>"))
+    err => raise EngineError(unexpected_error(err, "<global>"))
   }
 }
 
@@ -671,6 +699,7 @@ pub fn Context::call_function(
     self.from_raw(res)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<call>"))
+    err => raise EngineError(unexpected_error(err, "<call>"))
   }
 }
 
@@ -729,6 +758,7 @@ pub fn Context::get_property(
     self.from_raw(raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<property>"))
+    err => raise EngineError(unexpected_error(err, "<property>"))
   }
 }
 
@@ -745,6 +775,7 @@ pub fn Context::set_property(
     self.rt.set_str(obj, key, raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<property>"))
+    err => raise EngineError(unexpected_error(err, "<property>"))
   }
 }
 
@@ -754,7 +785,7 @@ pub fn Context::array_length(
   handle : JsHandle,
 ) -> Int raise EngineError {
   let arr = self.resolve_handle(handle)
-  if self.rt.class_of(arr) == @js.CLASS_ARRAY {
+  if self.rt.class_of(arr) == @js.c_CLASS_ARRAY {
     self.rt.array_len(arr.ix()).reinterpret_as_int()
   } else {
     match self.get_property(handle, "length") {
@@ -776,6 +807,7 @@ pub fn Context::array_get(
     self.from_raw(raw)
   } catch {
     @js.Throw(v~) => raise EngineError(self.extract_error(v, "<array>"))
+    err => raise EngineError(unexpected_error(err, "<array>"))
   }
 }
 
@@ -880,7 +912,7 @@ fn Context::format_raw_depth(
     }
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.CLASS_ERROR {
+    if cls == @js.c_CLASS_ERROR {
       return self.rt.error_summary(v)
     }
     if self.rt.is_callable(v) {
@@ -890,10 +922,10 @@ fn Context::format_raw_depth(
       return "[Circular]"
     }
     if depth <= 0 {
-      return if cls == @js.CLASS_ARRAY { "[Array]" } else { "[Object]" }
+      return if cls == @js.c_CLASS_ARRAY { "[Array]" } else { "[Object]" }
     }
     ancestors.push(v.bits)
-    let out = if cls == @js.CLASS_ARRAY {
+    let out = if cls == @js.c_CLASS_ARRAY {
       let n = self.rt.array_len(v.ix()).reinterpret_as_int()
       let sb = StringBuilder()
       sb.write_char('[')
@@ -999,7 +1031,7 @@ fn Context::raw_to_json_value(
     "{\"type\":\"symbol\",\"value\":" + json_escape_str(desc) + "}"
   } else if v.is_object() {
     let cls = self.rt.class_of(v)
-    if cls == @js.CLASS_ERROR {
+    if cls == @js.c_CLASS_ERROR {
       return "{\"type\":\"exception\",\"value\":" +
         json_escape_str(self.rt.error_summary(v)) +
         "}"
@@ -1014,7 +1046,7 @@ fn Context::raw_to_json_value(
       return "{\"type\":\"truncated\"}"
     }
     ancestors.push(v.bits)
-    let out = if cls == @js.CLASS_ARRAY {
+    let out = if cls == @js.c_CLASS_ARRAY {
       let n = self.rt.array_len(v.ix()).reinterpret_as_int()
       let sb = StringBuilder()
       sb.write_string("{\"type\":\"array\",\"value\":[")

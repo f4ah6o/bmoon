@@ -315,22 +315,49 @@ jobs:
         working-directory: packages/bmoon_js
         run: |
           set -euo pipefail
-          moon test -v engine --target native --release
-          moon test -v engine --target js --release
-          moon test -v engine --target wasm-gc --release
+          run_moon() {
+            local log="/tmp/embed_step.log"
+            if ! "$@" > "${log}" 2>&1; then
+              echo "=== Filtered Error blocks for: $* ==="
+              awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' "${log}" | head -n 300
+              echo "=== Tail of log ==="
+              tail -n 60 "${log}"
+              exit 1
+            fi
+            grep -v 'Warning:' "${log}" | tail -n 60 || true
+          }
+          run_moon moon test -v engine --target native --release
+          run_moon moon test -v engine --target js --release
+          run_moon moon test -v engine --target wasm-gc --release
 
       - name: Build and test external consumer package (examples/external_embed)
         working-directory: examples/external_embed
         run: |
           set -euo pipefail
-          moon test -v --target native --release
-          moon test -v --target wasm-gc --release
+          run_moon() {
+            local log="/tmp/ext_step.log"
+            if ! "$@" > "${log}" 2>&1; then
+              echo "=== Filtered Error blocks for: $* ==="
+              awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' "${log}" | head -n 300
+              echo "=== Tail of log ==="
+              tail -n 60 "${log}"
+              exit 1
+            fi
+            grep -v 'Warning:' "${log}" | tail -n 60 || true
+          }
+          run_moon moon test -v --target native --release
+          run_moon moon test -v --target wasm-gc --release
 
       - name: Build native standalone bmoon-js CLI and verify zero external JS runtime dependency
         working-directory: packages/bmoon_js
         run: |
           set -euo pipefail
-          moon build cmd/bmoon_js --target native --release
+          if ! moon build cmd/bmoon_js --target native --release > /tmp/cli_build.log 2>&1; then
+            echo "=== Filtered Error blocks for CLI build ==="
+            awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/cli_build.log | head -n 300
+            tail -n 60 /tmp/cli_build.log
+            exit 1
+          fi
           BIN="_build/native/release/build/cmd/bmoon_js/bmoon_js.exe"
           test -x "${BIN}"
           ls -lh "${BIN}"
