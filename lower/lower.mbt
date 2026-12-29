@@ -214,7 +214,11 @@ fn Lowerer::lower_param(self : Lowerer, p : @blood.Param) -> @ir.Param {
   if pass_by_ref {
     self.stats.mut_ref_params = self.stats.mut_ref_params + 1
   }
-  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref }
+  let default_val = match p.default_val {
+    Some(e) => Some(self.lower_expr(e, None))
+    None => None
+  }
+  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref, default_val }
 }
 
 ///|
@@ -515,6 +519,35 @@ fn pattern_is_mutated(pat : @blood.Pattern, mutated : Map[String, Bool]) -> Bool
 }
 
 ///|
+/// Lower a block from `start`, nesting each `defer` around only the following statements
+/// so bindings declared before `defer` remain in scope for the deferred expression.
+fn Lowerer::lower_block_from(
+  self : Lowerer,
+  block : @blood.Block,
+  start : Int,
+  mutated : Map[String, Bool],
+  expected_enum : String?,
+) -> Array[@ir.Stmt] {
+  let stmts : Array[@ir.Stmt] = []
+  let n = block.stmts.length()
+  for i = start; i < n; i = i + 1 {
+    let is_last = i == n - 1
+    let hint = if is_last { expected_enum } else { None }
+    match block.stmts[i] {
+      Defer(e, _) => {
+        self.stats.defers_desugared = self.stats.defers_desugared + 1
+        let d = self.lower_expr(e, None)
+        let rest = self.lower_block_from(block, i + 1, mutated, expected_enum)
+        stmts.push(@ir.TryFinally({ stmts: rest }, [d]))
+        break
+      }
+      other => stmts.push(self.lower_stmt(other, mutated, hint))
+    }
+  }
+  stmts
+}
+
+///|
 /// Lower a block: performs `let` mutability analysis and desugars `defer` into `TryFinally`.
 fn Lowerer::lower_block(
   self : Lowerer,
@@ -523,32 +556,7 @@ fn Lowerer::lower_block(
 ) -> @ir.Block {
   let mutated : Map[String, Bool] = Map([])
   collect_mutated_vars_block(block, mutated)
-  let stmts : Array[@ir.Stmt] = []
-  let defers : Array[@ir.Expr] = []
-  let n = block.stmts.length()
-  for i = 0; i < n; i = i + 1 {
-    let is_last = i == n - 1
-    let hint = if is_last { expected_enum } else { None }
-    match block.stmts[i] {
-      Defer(e, _) => {
-        self.stats.defers_desugared = self.stats.defers_desugared + 1
-        defers.push(self.lower_expr(e, None))
-      }
-      other => stmts.push(self.lower_stmt(other, mutated, hint))
-    }
-  }
-  if defers.length() == 0 {
-    { stmts, }
-  } else {
-    // Reverse defer list so defers execute in LIFO order
-    let rev_defers : Array[@ir.Expr] = []
-    let mut k = defers.length() - 1
-    while k >= 0 {
-      rev_defers.push(defers[k])
-      k = k - 1
-    }
-    { stmts: [@ir.TryFinally({ stmts, }, rev_defers)] }
-  }
+  { stmts: self.lower_block_from(block, 0, mutated, expected_enum) }
 }
 
 ///|

@@ -83,6 +83,11 @@ pub fn bigint_to_u64_wrapping(x : BigInt) -> UInt64 {
 }
 
 ///|
+pub fn bigint_to_i64_wrapping(x : BigInt) -> Int64 {
+  bigint_to_u64_wrapping(x).reinterpret_as_int64()
+}
+
+///|
 pub fn bigint_div(a : BigInt, b : BigInt) -> BigInt raise DivByZero {
   if b == BigInt::from_int(0) {
     raise DivByZero

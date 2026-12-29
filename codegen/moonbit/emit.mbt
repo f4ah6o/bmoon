@@ -5,6 +5,7 @@ priv struct EmitCtx {
   struct_defs : Map[String, @ir.StructDef]
   plain_structs : Map[String, Bool]
   enum_defs : Map[String, Bool]
+  enum_variant_types : Map[String, Array[@ir.TypeRef]]
   type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
@@ -12,12 +13,23 @@ priv struct EmitCtx {
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
   fn_param_types : Map[String, Array[@ir.TypeRef]]
+  fn_param_defaults : Map[String, Array[@ir.Expr?]]
   fn_ret_types : Map[String, @ir.TypeRef]
+  fn_has_errors : Map[String, Bool]
   var_types : Map[String, @ir.TypeRef]
   type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
   cur_fn_has_errors : Bool
+  active_defers : Array[@ir.Expr]
+  uses_runtime : Ref[Bool]
+}
+
+///|
+/// Output of MoonBit code generation along with discovered package dependencies.
+pub(all) struct EmittedModule {
+  code : String
+  uses_runtime : Bool
 }
 
 ///|
@@ -73,7 +85,17 @@ fn rewrite_pkg_qualified(
       Some(renamed) => renamed
       None => str_slice(name, best_mod.length() + 1, name.length())
     }
-    let rest = rewrite_type_dot_to_colon(raw_rest)
+    let rest = match raw_rest.find(".") {
+      Some(dot) => {
+        let head = str_slice(raw_rest, 0, dot)
+        let tail = str_slice(raw_rest, dot + 1, raw_rest.length())
+        match pkg_renamed_consts.get(best_mod + "." + head) {
+          Some(renamed_head) => renamed_head + "." + escape_ident(tail)
+          None => rewrite_type_dot_to_colon(raw_rest)
+        }
+      }
+      None => rewrite_type_dot_to_colon(raw_rest)
+    }
     if best_alias.length() == 0 {
       rest
     } else {
@@ -128,7 +150,9 @@ fn escape_ident(name : String) -> String {
     | "traitalias"
     | "fnalias"
     | "local"
-    | "lazy" => name + "_"
+    | "lazy"
+    | "declare"
+    | "extend" => name + "_"
     _ => name
   }
 }
@@ -211,7 +235,12 @@ fn emit_type_with_imports(
       buf.write_char(')')
       buf.to_string()
     }
-    Option(inner) => emit_type_with_imports(inner, pkg_imports) + "?"
+    Option(inner) =>
+      match inner {
+        Fn(_, _, _, _) =>
+          "(" + emit_type_with_imports(inner, pkg_imports) + ")?"
+        _ => emit_type_with_imports(inner, pkg_imports) + "?"
+      }
     Ref(inner) => "Ref[" + emit_type_with_imports(inner, pkg_imports) + "]"
     Fn(params, ret, _, errs) => {
       let buf = StringBuilder()
@@ -233,8 +262,29 @@ fn emit_type_with_imports(
       if name == "std.bytes.Bytes" && args.length() == 0 {
         return "@runtime.BytesBuf"
       }
+      if name == "std.text.Decoded" && args.length() == 0 {
+        return "@runtime.Utf8Decoded"
+      }
+      if name == "std.enc.Base64" && args.length() == 0 {
+        return "@runtime.Base64Mode"
+      }
       if name == "std.time.Date" && args.length() == 0 {
         return "@runtime.TimeDate"
+      }
+      if name == "web.Host" && args.length() == 0 {
+        if pkg_imports.contains("js.parse") {
+          return "@runtime.WebHost[@js_parse.Program, ScriptCache]"
+        }
+        return "@runtime.WebHost[Unit, Unit]"
+      }
+      if name == "web.Cause" && args.length() == 0 {
+        return "@runtime.WebCause"
+      }
+      if name == "web.SyncHook" && args.length() == 0 {
+        return "@runtime.WebSyncHook"
+      }
+      if name == "web.Handle" && args.length() == 0 {
+        return "@runtime.WebHandle"
       }
       if name == "std.time.Month" && args.length() == 0 {
         return "Byte"
@@ -310,7 +360,12 @@ fn emit_fn_type_params(
       if bpair.0 == tp && bpair.1.length() > 0 {
         let kept : Array[String] = []
         for b in bpair.1 {
-          if b != "Copy" && b != "Send" && b != "Sync" && b != "Sized" {
+          if b != "Copy" &&
+            b != "Send" &&
+            b != "Sync" &&
+            b != "Sized" &&
+            b != "Discard" &&
+            b != "base.Discard" {
             kept.push(escape_type_name(b))
           }
         }
@@ -470,6 +525,180 @@ fn is_eq_derivable_type(
 }
 
 ///|
+fn is_general_eq_type(
+  ty : @ir.TypeRef,
+  unit_enums : Map[String, Bool],
+  eq_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str => true
+    Array(elem) | FixedArray(elem, _) | Option(elem) =>
+      is_general_eq_type(
+        elem,
+        unit_enums,
+        eq_structs,
+        type_aliases,
+        pkg_imports,
+      )
+    Tuple(elems) => {
+      for el in elems {
+        if !is_general_eq_type(
+          el,
+          unit_enums,
+          eq_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
+          return false
+        }
+      }
+      true
+    }
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if unit_enums.contains(q) || eq_structs.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_general_eq_type(
+            target,
+            unit_enums,
+            eq_structs,
+            type_aliases,
+            pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
+}
+
+///|
+fn is_general_eq_struct(
+  s : @ir.StructDef,
+  unit_enums : Map[String, Bool],
+  eq_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if s.type_params.length() > 0 {
+    return false
+  }
+  for f in s.fields {
+    if !is_general_eq_type(
+      f.ty,
+      unit_enums,
+      eq_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  for t in s.tuple_fields {
+    if !is_general_eq_type(
+      t,
+      unit_enums,
+      eq_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn is_show_derivable_enum(
+  e : @ir.EnumDef,
+  unit_enums : Map[String, Bool],
+  plain_structs : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  if e.type_params.length() > 0 {
+    return false
+  }
+  for v in e.variants {
+    for t in v.tuple_fields {
+      if !is_eq_derivable_type(
+        t,
+        unit_enums,
+        plain_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
+        return false
+      }
+    }
+    for f in v.record_fields {
+      if !is_eq_derivable_type(
+        f.ty,
+        unit_enums,
+        plain_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+fn synth_zero_default(
+  ty : @ir.TypeRef,
+  defaultable_structs : Map[String, Bool],
+  pkg_imports : Map[String, String],
+) -> String? {
+  match ty {
+    Unit => Some("()")
+    Bool => Some("false")
+    U8 => Some("b'\\x00'")
+    U16 => Some("(0 : UInt16)")
+    U32 => Some("0U")
+    U64 => Some("0UL")
+    I8 | I16 | I32 => Some("0")
+    I64 => Some("0L")
+    F32 => Some("Float::from_double(0.0)")
+    F64 => Some("0.0")
+    Str => Some("\"\"")
+    Array(_) => Some("[]")
+    Option(_) => Some("None")
+    Named("Map", _) => Some("Map::new()")
+    Named("Set", _) => Some("Set::new()")
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if defaultable_structs.contains(q) {
+        Some(escape_type_name(q) + "::_bmoon_default()")
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
 fn is_plain_struct_field_ref(
   ty : @ir.TypeRef,
   plain_structs : Map[String, Bool],
@@ -534,10 +763,161 @@ fn is_plain_eq_struct(
 }
 
 ///|
+fn make_mod_path_expr(mod_name : String, sym : String) -> @ir.Expr {
+  let parts : Array[String] = []
+  let mut start = 0
+  let n = mod_name.length()
+  for i = 0; i < n; i = i + 1 {
+    if mod_name.code_unit_at(i).to_int() == '.'.to_int() {
+      parts.push(str_slice(mod_name, start, i))
+      start = i + 1
+    }
+  }
+  parts.push(str_slice(mod_name, start, n))
+  let mut acc : @ir.Expr = @ir.Var(parts[0])
+  for i = 1; i < parts.length(); i = i + 1 {
+    acc = @ir.Field(acc, parts[i])
+  }
+  @ir.Field(acc, sym)
+}
+
+///|
+fn qualify_ext_type_for_mod(
+  ty : @ir.TypeRef,
+  em_name : String,
+  em_types : Map[String, Bool],
+) -> @ir.TypeRef {
+  match ty {
+    @ir.Named(n, args) => {
+      let qargs = args.map(fn(a) {
+        qualify_ext_type_for_mod(a, em_name, em_types)
+      })
+      if !n.contains(".") && em_types.contains(n) {
+        @ir.Named(em_name + "." + n, qargs)
+      } else {
+        @ir.Named(n, qargs)
+      }
+    }
+    @ir.Array(elem) =>
+      @ir.Array(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.FixedArray(elem, len) =>
+      @ir.FixedArray(qualify_ext_type_for_mod(elem, em_name, em_types), len)
+    @ir.Tuple(elems) =>
+      @ir.Tuple(
+        elems.map(fn(e) { qualify_ext_type_for_mod(e, em_name, em_types) }),
+      )
+    @ir.Option(elem) =>
+      @ir.Option(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.Ref(elem) =>
+      @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
+    _ => ty
+  }
+}
+
+///|
+fn qualify_ext_expr(
+  e : @ir.Expr,
+  em_name : String,
+  em_syms : Map[String, Bool],
+  em_types : Map[String, Bool],
+) -> @ir.Expr {
+  match e {
+    @ir.Var(name) =>
+      if em_syms.contains(name) {
+        make_mod_path_expr(em_name, name)
+      } else {
+        e
+      }
+    @ir.EnumCtor(enum_name, variant_name) =>
+      if enum_name.length() > 0 &&
+        !enum_name.contains(".") &&
+        em_types.contains(enum_name) {
+        @ir.EnumCtor(em_name + "." + enum_name, variant_name)
+      } else if enum_name.length() == 0 && em_types.contains(variant_name) {
+        @ir.EnumCtor(em_name, variant_name)
+      } else {
+        e
+      }
+    @ir.StructLit(name, fields, spread) => {
+      let qname = if !name.contains(".") && em_types.contains(name) {
+        em_name + "." + name
+      } else {
+        name
+      }
+      let qfields = fields.map(fn(f) {
+        match f.1 {
+          Some(v) =>
+            (f.0, Some(qualify_ext_expr(v, em_name, em_syms, em_types)))
+          None =>
+            if em_syms.contains(f.0) {
+              (f.0, Some(make_mod_path_expr(em_name, f.0)))
+            } else {
+              (f.0, None)
+            }
+        }
+      })
+      let qspread = spread.map(fn(s) {
+        qualify_ext_expr(s, em_name, em_syms, em_types)
+      })
+      @ir.StructLit(qname, qfields, qspread)
+    }
+    @ir.Field(recv, fname) =>
+      @ir.Field(qualify_ext_expr(recv, em_name, em_syms, em_types), fname)
+    @ir.Unary(op, inner) =>
+      @ir.Unary(op, qualify_ext_expr(inner, em_name, em_syms, em_types))
+    @ir.Binary(op, a, b) =>
+      @ir.Binary(
+        op,
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Call(callee, targs, args) =>
+      @ir.Call(
+        qualify_ext_expr(callee, em_name, em_syms, em_types),
+        targs.map(fn(t) { qualify_ext_type_for_mod(t, em_name, em_types) }),
+        args.map(fn(a) {
+          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types) }
+        }),
+      )
+    @ir.Index(a, b) =>
+      @ir.Index(
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Cast(inner, ty) =>
+      @ir.Cast(
+        qualify_ext_expr(inner, em_name, em_syms, em_types),
+        qualify_ext_type_for_mod(ty, em_name, em_types),
+      )
+    @ir.TupleExpr(es) =>
+      @ir.TupleExpr(
+        es.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+      )
+    @ir.ArrayLit(es) =>
+      @ir.ArrayLit(
+        es.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+      )
+    @ir.ArrayRepeat(a, b) =>
+      @ir.ArrayRepeat(
+        qualify_ext_expr(a, em_name, em_syms, em_types),
+        qualify_ext_expr(b, em_name, em_syms, em_types),
+      )
+    @ir.Range(s, e2, inc) =>
+      @ir.Range(
+        s.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+        e2.map(fn(x) { qualify_ext_expr(x, em_name, em_syms, em_types) }),
+        inc,
+      )
+    _ => e
+  }
+}
+
+///|
 fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
   let error_field_types : Map[String, @ir.TypeRef] = Map([])
@@ -547,13 +927,6 @@ fn build_emit_ctx(
       error_field_types[e.name + "." + fd.name] = fd.ty
     }
   }
-  for s in m.structs {
-    if error_types.contains(s.name) {
-      for fd in s.fields {
-        error_field_types[s.name + "." + fd.name] = fd.ty
-      }
-    }
-  }
   for f in m.functions {
     for err in f.errors {
       error_types[err] = true
@@ -561,16 +934,29 @@ fn build_emit_ctx(
       error_types[q] = true
     }
   }
+  for s in m.structs {
+    if error_types.contains(s.name) {
+      for fd in s.fields {
+        error_field_types[s.name + "." + fd.name] = fd.ty
+      }
+    }
+  }
   let struct_defs : Map[String, @ir.StructDef] = Map([])
   for s in m.structs {
     struct_defs[s.name] = s
   }
   let enum_defs : Map[String, Bool] = Map([])
+  let enum_variant_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
     if is_unit_only_enum(e) {
       unit_enums[e.name] = true
+    }
+    for v in e.variants {
+      if v.tuple_fields.length() > 0 {
+        enum_variant_types[e.name + "::" + v.name] = v.tuple_fields
+      }
     }
   }
   let type_aliases : Map[String, @ir.TypeRef] = Map([])
@@ -614,7 +1000,9 @@ fn build_emit_ctx(
   let fn_byte_slice_params : Map[String, Array[Bool]] = Map([])
   let fn_ref_params : Map[String, Array[Bool]] = Map([])
   let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
+  let fn_param_defaults : Map[String, Array[@ir.Expr?]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
+  let fn_has_errors : Map[String, Bool] = Map([])
   for f in m.functions {
     let key = match f.receiver {
       None => f.name
@@ -623,17 +1011,21 @@ fn build_emit_ctx(
     let bs : Array[Bool] = []
     let rp : Array[Bool] = []
     let pt : Array[@ir.TypeRef] = []
+    let pd : Array[@ir.Expr?] = []
     for p in f.params {
       bs.push(p.ty == @ir.Array(@ir.U8))
       rp.push(p.pass_by_ref)
       pt.push(p.ty)
+      pd.push(p.default_val)
     }
     fn_byte_slice_params[key] = bs
     fn_ref_params[key] = rp
     fn_param_types[key] = pt
+    fn_param_defaults[key] = pd
     if f.ret_type != @ir.Infer {
       fn_ret_types[key] = f.ret_type
     }
+    fn_has_errors[key] = f.errors.length() > 0
   }
   let var_types : Map[String, @ir.TypeRef] = Map([])
   for c in m.consts {
@@ -661,12 +1053,103 @@ fn build_emit_ctx(
       }
     }
   }
+  // Populate cross-package metadata from imported sibling modules
+  for em in ext_mods {
+    if em.name == m.name {
+      continue
+    }
+    let prefix = match pkg_imports.get(em.name) {
+      Some(a) if a.length() > 0 => a + "."
+      _ => continue
+    }
+    let em_types : Map[String, Bool] = Map([])
+    let em_syms : Map[String, Bool] = Map([])
+    for s in em.structs {
+      em_types[s.name] = true
+      em_syms[s.name] = true
+      let sk = prefix + s.name
+      if !struct_defs.contains(sk) {
+        struct_defs[sk] = s
+      }
+    }
+    for e in em.enums {
+      em_types[e.name] = true
+      em_syms[e.name] = true
+      let ek = prefix + e.name
+      if !enum_defs.contains(ek) {
+        enum_defs[ek] = true
+      }
+      for v in e.variants {
+        if v.tuple_fields.length() > 0 {
+          let vk = ek + "::" + v.name
+          if !enum_variant_types.contains(vk) {
+            enum_variant_types[vk] = v.tuple_fields
+          }
+        }
+      }
+    }
+    for er in em.errors {
+      em_types[er.name] = true
+      em_syms[er.name] = true
+    }
+    for ta in em.type_aliases {
+      em_types[ta.name] = true
+    }
+    for c in em.consts {
+      em_syms[c.name] = true
+    }
+    for f in em.functions {
+      if f.receiver is None {
+        em_syms[f.name] = true
+      }
+    }
+    for f in em.functions {
+      let key = match f.receiver {
+        None => prefix + f.name
+        Some(recv) => prefix + recv + "::" + f.name
+      }
+      if !fn_param_types.contains(key) {
+        let bs : Array[Bool] = []
+        let pt : Array[@ir.TypeRef] = []
+        let pd : Array[@ir.Expr?] = []
+        for p in f.params {
+          bs.push(p.ty == @ir.Array(@ir.U8))
+          pt.push(qualify_ext_type_for_mod(p.ty, em.name, em_types))
+          pd.push(
+            match p.default_val {
+              Some(dv) =>
+                Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
+              None => None
+            },
+          )
+        }
+        fn_byte_slice_params[key] = bs
+        fn_param_types[key] = pt
+        fn_param_defaults[key] = pd
+        if f.ret_type != @ir.Infer {
+          fn_ret_types[key] = qualify_ext_type_for_mod(
+            f.ret_type,
+            em.name,
+            em_types,
+          )
+        }
+        fn_has_errors[key] = f.errors.length() > 0
+      }
+    }
+    for c in em.consts {
+      let ck = prefix + c.name
+      if !var_types.contains(ck) && c.ty != @ir.Infer {
+        var_types[ck] = c.ty
+      }
+    }
+  }
   let ctx : EmitCtx = {
     error_types,
     error_field_types,
     struct_defs,
     plain_structs,
     enum_defs,
+    enum_variant_types,
     type_aliases,
     renamed_consts,
     pkg_renamed_consts,
@@ -674,12 +1157,16 @@ fn build_emit_ctx(
     fn_byte_slice_params,
     fn_ref_params,
     fn_param_types,
+    fn_param_defaults,
     fn_ret_types,
+    fn_has_errors,
     var_types,
     type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
+    active_defers: [],
+    uses_runtime: Ref(false),
   }
   // Fixed-point: promote any `mut` non-self param whose binding is directly
   // reassigned (or forwarded to a Ref param) to pass-by-Ref so mutations
@@ -706,7 +1193,8 @@ fn build_emit_ctx(
               let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
               for idx = 0; idx < f.params.length(); idx = idx + 1 {
                 let p = f.params[idx]
-                if !flags[idx] &&
+                if idx < flags.length() &&
+                  !flags[idx] &&
                   p.is_mut &&
                   p.name != "self" &&
                   block_directly_mutates_var(blk, p.name, tmp_ctx) {
@@ -898,7 +1386,29 @@ pub fn emit_module_with_imports_and_consts(
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
 ) -> String {
-  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts)
+  emit_module_with_ext(m, pkg_imports, pkg_renamed_consts, [])
+}
+
+///|
+/// Emit Pure MoonBit source code with cross-package import aliases, renamed consts, and sibling IR modules.
+pub fn emit_module_with_ext(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
+) -> String {
+  emit_module_with_ext_info(m, pkg_imports, pkg_renamed_consts, ext_mods).code
+}
+
+///|
+/// Emit Pure MoonBit source code and discovered dependency metadata (such as `@runtime` usage).
+pub fn emit_module_with_ext_info(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+  ext_mods : Array[@ir.Module],
+) -> EmittedModule {
+  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts, ext_mods)
   let mutated_fields : Map[String, Bool] = Map([])
   for f in m.functions {
     match f.body {
@@ -943,6 +1453,56 @@ pub fn emit_module_with_imports_and_consts(
       unit_enums[e.name] = true
     }
   }
+  let eq_structs : Map[String, Bool] = Map([])
+  ctx.plain_structs.each(fn(k, v) { eq_structs[k] = v })
+  let mut eq_changed = true
+  while eq_changed {
+    eq_changed = false
+    for s in m.structs {
+      if !eq_structs.contains(s.name) &&
+        !ctx.error_types.contains(s.name) &&
+        is_general_eq_struct(
+          s,
+          unit_enums,
+          eq_structs,
+          ctx.type_aliases,
+          pkg_imports,
+        ) {
+        eq_structs[s.name] = true
+        eq_changed = true
+      }
+    }
+  }
+  let defaultable_structs : Map[String, Bool] = Map([])
+  let mut def_changed = true
+  while def_changed {
+    def_changed = false
+    for s in m.structs {
+      if !defaultable_structs.contains(s.name) &&
+        !ctx.error_types.contains(s.name) &&
+        s.type_params.length() == 0 &&
+        s.fields.length() > 0 {
+        let mut ok = true
+        for fd in s.fields {
+          match fd.default_val {
+            Some(_) => ()
+            None =>
+              match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+                Some(_) => ()
+                None => {
+                  ok = false
+                  break
+                }
+              }
+          }
+        }
+        if ok {
+          defaultable_structs[s.name] = true
+          def_changed = true
+        }
+      }
+    }
+  }
   // Structs (or suberror if used in `fails` clauses)
   for s in m.structs {
     if ctx.error_types.contains(s.name) && s.type_params.length() == 0 {
@@ -957,13 +1517,9 @@ pub fn emit_module_with_imports_and_consts(
       continue
     }
     buf.write_string("\n///|\n")
-    if is_plain_eq_struct(
-      s,
-      unit_enums,
-      ctx.plain_structs,
-      ctx.type_aliases,
-      pkg_imports,
-    ) {
+    if ctx.plain_structs.contains(s.name) {
+      buf.write_string("#derive(Eq, Hash)\n")
+    } else if eq_structs.contains(s.name) {
       buf.write_string("#derive(Eq)\n")
     }
     buf.write_string("pub(all) ")
@@ -1019,12 +1575,95 @@ pub fn emit_module_with_imports_and_consts(
       }
       buf.write_string(" }\n}\n")
     }
+    if !ctx.fn_param_types.contains(s.name + "::clone") &&
+      s.fields.length() > 0 {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn")
+      emit_type_params(buf, s.type_params)
+      buf.write_char(' ')
+      buf.write_string(sname)
+      buf.write_string("::clone(self : ")
+      buf.write_string(sname)
+      emit_type_params(buf, s.type_params)
+      buf.write_string(") -> ")
+      buf.write_string(sname)
+      emit_type_params(buf, s.type_params)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fd = s.fields[i]
+        let fn_i = escape_ident(fd.name)
+        buf.write_string(fn_i)
+        buf.write_string(": self.")
+        buf.write_string(fn_i)
+        match fd.ty {
+          @ir.Array(_)
+          | @ir.FixedArray(_, _)
+          | @ir.Named("Map", _)
+          | @ir.Named("Set", _) => buf.write_string(".copy()")
+          _ =>
+            if is_plain_struct_field_ref(
+              fd.ty,
+              ctx.plain_structs,
+              ctx.type_aliases,
+              pkg_imports,
+            ) {
+              buf.write_string("._bmoon_copy()")
+            }
+        }
+      }
+      buf.write_string(" }\n}\n")
+    }
+    if defaultable_structs.contains(s.name) {
+      let sname = escape_type_name(s.name)
+      buf.write_string("\n///|\npub fn ")
+      buf.write_string(sname)
+      buf.write_string("::_bmoon_default() -> ")
+      buf.write_string(sname)
+      buf.write_string(" {\n  ")
+      buf.write_string(sname)
+      buf.write_string("::{ ")
+      for i = 0; i < s.fields.length(); i = i + 1 {
+        if i > 0 {
+          buf.write_string(", ")
+        }
+        let fd = s.fields[i]
+        buf.write_string(escape_ident(fd.name))
+        buf.write_string(": ")
+        match fd.default_val {
+          Some(dv) => emit_expr_with_hint(buf, dv, fd.ty, 1, ctx, false)
+          None =>
+            match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+              Some(zs) => buf.write_string(zs)
+              None => buf.write_string("abort(\"default\")")
+            }
+        }
+      }
+      buf.write_string(" }\n}\n")
+      if s.name == "ScriptCache" {
+        buf.write_string(
+          "\n///|\npub impl @runtime.WebDefault for ScriptCache with web_default() {\n  ScriptCache::_bmoon_default()\n}\n",
+        )
+      }
+    }
   }
   // Enums
   for e in m.enums {
     buf.write_string("\n///|\n")
     if is_unit_only_enum(e) {
-      buf.write_string("#derive(Eq)\n")
+      buf.write_string("#derive(Eq, Show, Hash)\n")
+    } else if is_show_derivable_enum(
+      e,
+      unit_enums,
+      ctx.plain_structs,
+      ctx.type_aliases,
+      pkg_imports,
+    ) {
+      buf.write_string("#derive(Eq, Show, Hash)\n")
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")
@@ -1101,7 +1740,7 @@ pub fn emit_module_with_imports_and_consts(
     let tr_name = escape_type_name(imp.trait_name)
     for meth in imp.methods {
       buf.write_string("\n///|\n")
-      buf.write_string("impl ")
+      buf.write_string("pub impl ")
       buf.write_string(tr_name)
       buf.write_string(" for ")
       buf.write_string(target_s)
@@ -1280,7 +1919,9 @@ pub fn emit_module_with_imports_and_consts(
       buf.write_char('\n')
     }
   }
-  buf.to_string()
+  let code = buf.to_string()
+  let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
+  { code, uses_runtime }
 }
 
 ///|
@@ -1296,7 +1937,18 @@ pub fn emit_moon_pkg_with_deps(
   runtime_pkg : String,
   dep_pkgs : Array[String],
 ) -> String {
-  let mut needs_runtime = false
+  emit_moon_pkg_with_deps_and_runtime(m, runtime_pkg, dep_pkgs, false)
+}
+
+///|
+/// Emit a `moon.pkg` file with explicit sibling dependencies and codegen-discovered runtime requirement.
+pub fn emit_moon_pkg_with_deps_and_runtime(
+  m : @ir.Module,
+  runtime_pkg : String,
+  dep_pkgs : Array[String],
+  force_runtime : Bool,
+) -> String {
+  let mut needs_runtime = force_runtime
   for imp in m.imports {
     if imp == "std" ||
       imp == "base" ||
@@ -1324,4 +1976,77 @@ pub fn emit_moon_pkg_with_deps(
     buf.write_string("// Generated by bmoon (no external imports)\n")
   }
   buf.to_string()
+}
+
+///|
+fn vfs_hex_digit(n : Int) -> Char {
+  if n < 10 {
+    Int::unsafe_to_char(48 + n)
+  } else {
+    Int::unsafe_to_char(87 + n)
+  }
+}
+
+///|
+fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int) -> Unit {
+  sb.write_string("\\u{")
+  if cp <= 0xff {
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  } else if cp <= 0xffff {
+    sb.write_char(vfs_hex_digit((cp >> 12) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 8) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  } else {
+    sb.write_char(vfs_hex_digit((cp >> 20) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 16) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 12) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 8) & 0xf))
+    sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
+    sb.write_char(vfs_hex_digit(cp & 0xf))
+  }
+  sb.write_char('}')
+}
+
+///|
+fn write_mbt_string_lit(sb : StringBuilder, s : String) -> Unit {
+  sb.write_char('"')
+  for ch in s {
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else {
+      let cp = ch.to_int()
+      if cp < 0x20 || cp == 0x7f || cp == 0x2028 || cp == 0x2029 {
+        write_vfs_unicode_escape(sb, cp)
+      } else {
+        sb.write_char(ch)
+      }
+    }
+  }
+  sb.write_char('"')
+}
+
+///|
+/// Emit a `vfs_init.mbt` file registering read-only virtual FS entries in `fn init`.
+pub fn emit_vfs_init(entries : Array[(String, String)]) -> String {
+  let sb = StringBuilder()
+  sb.write_string("///|\nfn init {\n")
+  for entry in entries {
+    sb.write_string("  @runtime.fs_register_text(")
+    write_mbt_string_lit(sb, entry.0)
+    sb.write_string(", ")
+    write_mbt_string_lit(sb, entry.1)
+    sb.write_string(")\n")
+  }
+  sb.write_string("}\n")
+  sb.to_string()
 }

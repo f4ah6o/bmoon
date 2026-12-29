@@ -65,14 +65,23 @@ jobs:
       - name: Run bmoon Stage 1+2+3A lex, parse, lower & codegen on pkg/engine/js
         env:
           BMOON_CORPUS_DIR: /tmp/blood-browser/pkg/engine/js
+          BMOON_VFS_ROOT: /tmp/blood-browser
           BMOON_CORPUS_STRICT: "1"
           BMOON_OUT_DIR: generated
-          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse
+          BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
         run: |
           set -euo pipefail
           moon run tools/corpus_check --target js
 
-      - name: Stage 3F compile-check & test generated modules
+      - name: Run codegen regression packages (defer/?, NotFound catch, cross-pkg defaults)
+        run: |
+          set -euo pipefail
+          moon run tools/codegen_regression --target js
+          moon check generated/regress_dep
+          moon check generated/regress_app
+          moon test -v generated/regress_app --target native
+
+      - name: Stage 4A compile-check & test generated modules
         run: |
           set -euo pipefail
           moon check generated/js_regexp_data
@@ -88,3 +97,39 @@ jobs:
           moon test generated/js_regexp --target native
           moon check generated/js_parse
           moon test generated/js_parse --target native
+          moon check generated/js 2>&1 | tee /tmp/js_check.log || {
+            set +e +o pipefail
+            echo "=== Error code histogram ==="
+            grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
+            echo "=== Top error messages ==="
+            grep '╰' /tmp/js_check.log | grep -v 'Warning' | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
+            echo "=== Top Expr Type Mismatch pairs ==="
+            awk '/Expr Type Mismatch/{getline; h=$0; getline; w=$0; gsub(/^[ \t]+/, "", h); gsub(/^[ \t]+/, "", w); print h "  ==>  " w}' /tmp/js_check.log | sort | uniq -c | sort -rn | head -n 25
+            echo "=== All Error blocks ==="
+            awk '/^Error:/{p=1} /^Warning:/{p=0} p{print}' /tmp/js_check.log | head -n 600
+            exit 1
+          }
+          timeout 300 moon test -v generated/js --target native --release 2>&1 | tee /tmp/js_test.log || {
+            set +e +o pipefail
+            echo "=== Last 40 lines of js_test.log ==="
+            tail -n 40 /tmp/js_test.log
+            PANIC_LINE=$(grep -A 2 'PanicError' /tmp/js_test.log | grep -oE 'generated/js/module\.mbt:[0-9]+' | head -n 1 | cut -d: -f2)
+            if [ -n "$PANIC_LINE" ]; then
+              echo "=== Panic frame context around line $PANIC_LINE ==="
+              nl -ba generated/js/module.mbt | sed -n "$((PANIC_LINE > 30 ? PANIC_LINE - 30 : 1)),$((PANIC_LINE + 30))p"
+            fi
+            FAIL_LINE=$(grep -E -A 2 'Active test|__test_.*module\.mbt:[0-9]+' /tmp/js_test.log | grep -oE 'generated/js/module\.mbt:[0-9]+' | tail -n 1 | cut -d: -f2)
+            if [ -n "$FAIL_LINE" ]; then
+              echo "=== Failing test context around line $FAIL_LINE ==="
+              nl -ba generated/js/module.mbt | sed -n "$((FAIL_LINE > 5 ? FAIL_LINE - 5 : 1)),$((FAIL_LINE + 55))p"
+            fi
+            FAIL_FN=$(tail -n 30 /tmp/js_test.log | grep -oE 'assertion failed: !?[A-Za-z0-9_.:]+\(' | head -n 1 | sed -E 's/assertion failed: !?//; s/\($//; s/.*\.//')
+            if [ -n "$FAIL_FN" ]; then
+              DEF_LINE=$(grep -nE "^(pub )?fn(\[[^]]*\])? ([A-Za-z0-9_]+::)?${FAIL_FN}\(" generated/js/module.mbt | head -n 1 | cut -d: -f1)
+              if [ -n "$DEF_LINE" ]; then
+                echo "=== Definition of $FAIL_FN around line $DEF_LINE ==="
+                nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 45 ? DEF_LINE - 45 : 1)),$((DEF_LINE + 45))p"
+              fi
+            fi
+            exit 1
+          }

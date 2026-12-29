@@ -147,6 +147,131 @@ fn scan_quoted_string(
 }
 
 ///|
+/// Dedent and encode a triple-quoted multiline string literal (`"""..."""`).
+/// Strips a single leading newline after the opening `"""`, dedents lines using
+/// the indentation of the closing `"""` line (removing that trailing newline
+/// and indentation), and preserves valid backslash escapes while escaping bare
+/// quotes, newlines, tabs, and `$`.
+fn format_triple_quoted_string(raw : Array[Char]) -> String {
+  let mut start = 0
+  let mut end = raw.length()
+  // Strip single leading newline (\r\n or \n) immediately after opening `"""`
+  if start < end && raw[start] == '\r' && start + 1 < end && raw[start + 1] == '\n' {
+    start = start + 2
+  } else if start < end && raw[start] == '\n' {
+    start = start + 1
+  }
+  // Check closing-line indentation (spaces/tabs after the last `\n`)
+  let mut last_nl = -1
+  for k = start; k < end; k = k + 1 {
+    if raw[k] == '\n' {
+      last_nl = k
+    }
+  }
+  let indent : Array[Char] = []
+  if last_nl >= start {
+    let mut only_ws = true
+    for k = last_nl + 1; k < end; k = k + 1 {
+      if raw[k] != ' ' && raw[k] != '\t' {
+        only_ws = false
+        break
+      }
+    }
+    if only_ws {
+      for k = last_nl + 1; k < end; k = k + 1 {
+        indent.push(raw[k])
+      }
+      end = last_nl
+      if end > start && raw[end - 1] == '\r' {
+        end = end - 1
+      }
+    }
+  }
+  // Dedent each line by stripping up to `indent` prefix
+  let dedented : Array[Char] = []
+  let indent_len = indent.length()
+  let mut pos = start
+  while pos < end {
+    if indent_len > 0 {
+      let mut m = 0
+      while m < indent_len && pos + m < end && raw[pos + m] == indent[m] {
+        m = m + 1
+      }
+      pos = pos + m
+    }
+    while pos < end && raw[pos] != '\n' {
+      if raw[pos] == '\r' && pos + 1 < end && raw[pos + 1] == '\n' {
+        pos = pos + 1
+        break
+      }
+      dedented.push(raw[pos])
+      pos = pos + 1
+    }
+    if pos < end && raw[pos] == '\n' {
+      dedented.push('\n')
+      pos = pos + 1
+    }
+  }
+  // Encode into StringLit representation
+  let buf = StringBuilder()
+  let dlen = dedented.length()
+  let mut k = 0
+  while k < dlen {
+    let tch = dedented[k]
+    if tch == '\n' {
+      buf.write_string("\\n")
+      k = k + 1
+    } else if tch == '\r' {
+      buf.write_string("\\r")
+      k = k + 1
+    } else if tch == '\t' {
+      buf.write_string("\\t")
+      k = k + 1
+    } else if tch == '"' {
+      buf.write_string("\\\"")
+      k = k + 1
+    } else if tch == '\\' {
+      if k + 1 < dlen {
+        let next = dedented[k + 1]
+        if next == '\\' ||
+          next == 'n' ||
+          next == 'r' ||
+          next == 't' ||
+          next == 'b' ||
+          next == '"' ||
+          next == '\'' ||
+          next == '0' ||
+          next == 'x' ||
+          next == 'u' ||
+          next == '$' {
+          buf.write_char('\\')
+          buf.write_char(next)
+          k = k + 2
+        } else {
+          buf.write_string("\\\\")
+          k = k + 1
+        }
+      } else {
+        buf.write_string("\\\\")
+        k = k + 1
+      }
+    } else if tch == '$' {
+      if k + 1 < dlen && dedented[k + 1] == '$' {
+        buf.write_string("\\$")
+        k = k + 2
+      } else {
+        buf.write_string("\\$")
+        k = k + 1
+      }
+    } else {
+      buf.write_char(tch)
+      k = k + 1
+    }
+  }
+  buf.to_string()
+}
+
+///|
 /// Tokenize Blood source text under the given dialect.
 pub fn tokenize(
   source : String,
@@ -295,7 +420,7 @@ pub fn tokenize(
     if c == '"' && i + 2 < n && chars[i + 1] == '"' && chars[i + 2] == '"' {
       i = i + 3
       col = col + 3
-      let buf = StringBuilder()
+      let raw : Array[Char] = []
       while i < n {
         if chars[i] == '"' &&
           i + 2 < n &&
@@ -306,33 +431,30 @@ pub fn tokenize(
           break
         }
         let tch = chars[i]
-        if tch == '\n' {
+        if tch == '\\' && i + 1 < n {
+          raw.push(tch)
+          let next = chars[i + 1]
+          raw.push(next)
+          if next == '\n' {
+            line = line + 1
+            col = 1
+          } else {
+            col = col + 2
+          }
+          i = i + 2
+        } else if tch == '\n' {
+          raw.push(tch)
           line = line + 1
           col = 1
-          buf.write_string("\\n")
-        } else if tch == '\r' {
-          col = col + 1
-          buf.write_string("\\r")
-        } else if tch == '\t' {
-          col = col + 1
-          buf.write_string("\\t")
-        } else if tch == '"' {
-          col = col + 1
-          buf.write_string("\\\"")
-        } else if tch == '\\' {
-          col = col + 1
-          buf.write_string("\\\\")
-        } else if tch == '$' {
-          col = col + 1
-          buf.write_string("\\$")
+          i = i + 1
         } else {
+          raw.push(tch)
           col = col + 1
-          buf.write_char(tch)
+          i = i + 1
         }
-        i = i + 1
       }
       tokens.push({
-        kind: StringLit(buf.to_string()),
+        kind: StringLit(format_triple_quoted_string(raw)),
         span: { start, end: i, line: start_line, col: start_col },
       })
       continue

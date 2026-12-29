@@ -29,6 +29,11 @@ fn desugar_string_interp(
       i = i + 2
       continue
     }
+    if ch == '$' && i + 1 < n && chars[i + 1] == '$' {
+      lit_buf.write_char('$')
+      i = i + 2
+      continue
+    }
     if ch == '$' && i + 1 < n && chars[i + 1] == '{' {
       let expr_start = i + 2
       let mut j = expr_start
@@ -99,12 +104,18 @@ fn desugar_string_interp(
       for k = i + 1; k < j; k = k + 1 {
         ident_buf.write_char(chars[k])
       }
+      let ident_str = ident_buf.to_string()
+      if ident_str == "_" {
+        lit_buf.write_string("$_")
+        i = j
+        continue
+      }
       let lit_str = lit_buf.to_string()
       if lit_str.length() > 0 {
         parts.push(@ir.InterpLit(lit_str))
         lit_buf.reset()
       }
-      parts.push(@ir.InterpExpr(@ir.Var(ident_buf.to_string())))
+      parts.push(@ir.InterpExpr(@ir.Var(ident_str)))
       has_interp = true
       i = j
       continue
@@ -113,7 +124,7 @@ fn desugar_string_interp(
     i = i + 1
   }
   if !has_interp {
-    (@ir.StringLit(raw), false)
+    (@ir.StringLit(lit_buf.to_string()), false)
   } else {
     let tail = lit_buf.to_string()
     if tail.length() > 0 {

@@ -44,6 +44,7 @@ pub(all) struct Param {
   is_move : Bool
   is_self : Bool
   ty : TypeExpr?
+  default_val : Expr?
   span : Span
 }
 

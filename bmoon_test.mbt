@@ -66,7 +66,69 @@ test "end-to-end Blood to Pure MoonBit transpilation" {
   assert_true(out.contains("pub(all) struct Counter"))
   assert_true(out.contains("pub fn Counter::inc(self : Counter, delta : Ref[Int]) -> Int raise"))
   assert_true(out.contains("let _defer_res = try {"))
-  assert_true(out.contains("raise Throw(msg={ let _sb = StringBuilder();"))
+  assert_true(out.contains("raise Throw::Throw(msg={ let _sb = StringBuilder();"))
   assert_true(out.contains("_sb.write_string(\"bad=\")"))
-  assert_true(out.contains("_sb.write_string((delta.val).to_string())"))
+  assert_true(out.contains("_sb.write_string(Show::to_string(delta.val))"))
+}
+
+///|
+test "option propagate runs active defers inner to outer on None" {
+  let src =
+    #|namespace demo.defer_opt
+    #|
+    #|pub fn f(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
+    #|    defer log.push("outer")
+    #|    {
+    #|        defer log.push("inner")
+    #|        let v = x?
+    #|        Some(v + 1)
+    #|    }
+    #|}
+    #|
+    #|pub fn g(x: Option<i32>, mut log: Vec<str>) -> Option<i32> {
+    #|    defer log.push("outer")
+    #|    {
+    #|        defer log.push("inner")
+    #|        let id = fn(a: Option<i32>) { a }
+    #|        let v = id(x)?
+    #|        Some(v + 1)
+    #|    }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(
+    out.contains(
+      "None => { let _ret_val = None; log.push(\"inner\"); log.push(\"outer\"); return _ret_val }",
+    ),
+  )
+  assert_false(out.contains("None => return None"))
+  assert_false(out.contains("{ {"))
+}
+
+///|
+test "try catch NotFound re-raises non-matching errors" {
+  let src =
+    #|namespace demo.catch_nf
+    #|
+    #|pub error Boom {}
+    #|
+    #|pub fn maybe_lookup(mode: i32) -> Option<i32> fails { NotFound, Boom } {
+    #|    if mode == 0 { return Some(10) }
+    #|    if mode == 1 { return None }
+    #|    fail Boom
+    #|}
+    #|
+    #|pub fn unwrap_nf(mode: i32) -> i32 fails { Boom } {
+    #|    try { maybe_lookup(mode) } catch { NotFound => 99 }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(
+    out.contains(
+      "catch { @runtime.NotFound => None; _err => raise _err }",
+    ),
+  )
+  assert_false(out.contains("catch { _ => None }"))
 }

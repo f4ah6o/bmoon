@@ -14,10 +14,10 @@ pub fn[T] mem_replace(dest : Ref[T], src : T) -> T {
 }
 
 ///|
-pub fn[T : Compare] slice_cmp(a : Array[T], b : Array[T]) -> Ordering {
+pub fn[T : BloodCmp] slice_cmp(a : Array[T], b : Array[T]) -> Ordering {
   let n = if a.length() < b.length() { a.length() } else { b.length() }
   for i = 0; i < n; i = i + 1 {
-    let c = a[i].compare(b[i])
+    let c = a[i].blood_cmp_int(b[i])
     if c < 0 {
       return Ordering::Less
     } else if c > 0 {

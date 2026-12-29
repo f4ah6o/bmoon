@@ -227,16 +227,7 @@ pub fn SymbolTable::resolve_shorthand(
   match self.variant_owners.get(variant) {
     None => None
     Some(owners) => {
-      let local_matches : Array[String] = []
-      for pair in owners {
-        if pair.0 == current_ns {
-          local_matches.push(pair.1)
-        }
-      }
-      if local_matches.length() == 1 {
-        return Some(local_matches[0])
-      }
-      if local_matches.length() == 0 && owners.length() == 1 {
+      if owners.length() == 1 {
         let pair = owners[0]
         if pair.0.length() > 0 && pair.0 != current_ns {
           return Some(pair.0 + "." + pair.1)
