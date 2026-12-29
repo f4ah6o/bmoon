@@ -124,7 +124,7 @@ fn desugar_string_interp(
     i = i + 1
   }
   if !has_interp {
-    (@ir.StringLit(raw), false)
+    (@ir.StringLit(lit_buf.to_string()), false)
   } else {
     let tail = lit_buf.to_string()
     if tail.length() > 0 {
