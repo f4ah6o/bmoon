@@ -119,8 +119,9 @@ jobs:
               DEF_LINE=$(grep -nE "^(pub )?fn(\[[^]]*\])? ([A-Za-z0-9_]+::)?${FAIL_FN}\(" generated/js/module.mbt | head -n 1 | cut -d: -f1)
               if [ -n "$DEF_LINE" ]; then
                 echo "=== Definition of $FAIL_FN around line $DEF_LINE ==="
-                nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 5 ? DEF_LINE - 5 : 1)),$((DEF_LINE + 65))p"
+                nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 45 ? DEF_LINE - 45 : 1)),$((DEF_LINE + 45))p"
               fi
             fi
+            grep -nE '^(pub )?(const|let) (c_)?PAGE_LIMIT|^(pub )?fn page_limit' generated/js/module.mbt | head -n 5 || true
             exit 1
           }
