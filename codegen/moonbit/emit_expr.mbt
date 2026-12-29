@@ -282,8 +282,9 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       }
     Field(recv, fname) => {
       match ir_expr_chain_parts(e) {
-        Some(parts) =>
-          match join_dot(parts) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          match dotted {
             "std.u64.MAX" => return @ir.U64
             "std.u32.MAX" => return @ir.U32
             "std.i64.MAX" | "std.i64.MIN" => return @ir.I64
@@ -294,6 +295,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.f64.E" => return @ir.F64
             _ => ()
           }
+          let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
+          if q != dotted {
+            match ctx.var_types.get(q) {
+              Some(ty) => return ty
+              None => ()
+            }
+          }
+        }
         None => ()
       }
       match infer_expr_type(recv, ctx) {
@@ -1264,6 +1273,46 @@ fn emit_block_stmts_with_hint(
 }
 
 ///|
+fn bind_pat_var_types(
+  pat : @ir.Pattern,
+  ctx : EmitCtx,
+  out : Map[String, @ir.TypeRef],
+) -> Unit {
+  match pat {
+    PatVariant(_, vname, args, fields, _) => {
+      for a in args {
+        bind_pat_var_types(a, ctx, out)
+      }
+      for fpair in fields {
+        match fpair.1 {
+          PatIdent(bname, _) =>
+            match ctx.error_field_types.get(vname + "." + fpair.0) {
+              Some(ft) => out[bname] = ft
+              None =>
+                match ctx.struct_defs.get(vname) {
+                  Some(sd) =>
+                    for fd in sd.fields {
+                      if fd.name == fpair.0 {
+                        out[bname] = fd.ty
+                        break
+                      }
+                    }
+                  None => ()
+                }
+            }
+          other => bind_pat_var_types(other, ctx, out)
+        }
+      }
+    }
+    PatTuple(ps) | PatArray(ps) | PatOr(ps) =>
+      for p in ps {
+        bind_pat_var_types(p, ctx, out)
+      }
+    _ => ()
+  }
+}
+
+///|
 fn emit_unit_expr(
   buf : StringBuilder,
   e : @ir.Expr,
@@ -1318,8 +1367,12 @@ fn emit_unit_expr(
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
+      let arm_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
+      bind_pat_var_types(pat, ctx, arm_vars)
+      let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
       buf.write_string(" => {\n")
-      emit_unit_block_stmts(buf, tb, indent + 2, ctx)
+      emit_unit_block_stmts(buf, tb, indent + 2, arm_ctx)
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent + 1)
@@ -1339,15 +1392,19 @@ fn emit_unit_expr(
       for arm in arms {
         emit_indent(buf, indent + 1)
         emit_pattern(buf, arm.pat, ctx)
+        let arm_vars : Map[String, @ir.TypeRef] = Map([])
+        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
+        bind_pat_var_types(arm.pat, ctx, arm_vars)
+        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
         match arm.guard_expr {
           Some(g) => {
             buf.write_string(" if ")
-            emit_expr(buf, g, indent + 1, ctx)
+            emit_expr(buf, g, indent + 1, arm_ctx)
           }
           None => ()
         }
         buf.write_string(" => ")
-        emit_unit_expr(buf, arm.body, indent + 1, ctx)
+        emit_unit_expr(buf, arm.body, indent + 1, arm_ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -2974,10 +3031,21 @@ fn emit_expr(
                 return
               }
               _ => {
+                let rty = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+                let aty = resolve_alias_type(
+                  infer_expr_type(args[0].value, ctx),
+                  ctx,
+                )
                 buf.write_char('(')
                 emit_operand_expr(buf, recv, indent, ctx)
                 buf.write_string(" == ")
-                emit_operand_expr(buf, args[0].value, indent, ctx)
+                if rty == @ir.Array(@ir.U8) && aty == @ir.Str {
+                  buf.write_string("@runtime.to_byte_array(")
+                  emit_expr(buf, args[0].value, indent, ctx)
+                  buf.write_char(')')
+                } else {
+                  emit_operand_expr(buf, args[0].value, indent, ctx)
+                }
                 buf.write_char(')')
                 return
               }
@@ -3444,8 +3512,12 @@ fn emit_expr(
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
+      let arm_vars : Map[String, @ir.TypeRef] = Map([])
+      ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
+      bind_pat_var_types(pat, ctx, arm_vars)
+      let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
       buf.write_string(" => {\n")
-      emit_block_stmts(buf, tb, indent + 2, ctx)
+      emit_block_stmts(buf, tb, indent + 2, arm_ctx)
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent + 1)
@@ -3465,15 +3537,19 @@ fn emit_expr(
       for arm in arms {
         emit_indent(buf, indent + 1)
         emit_pattern(buf, arm.pat, ctx)
+        let arm_vars : Map[String, @ir.TypeRef] = Map([])
+        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
+        bind_pat_var_types(arm.pat, ctx, arm_vars)
+        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
         match arm.guard_expr {
           Some(g) => {
             buf.write_string(" if ")
-            emit_expr(buf, g, indent + 1, ctx)
+            emit_expr(buf, g, indent + 1, arm_ctx)
           }
           None => ()
         }
         buf.write_string(" => ")
-        emit_expr(buf, arm.body, indent + 1, ctx)
+        emit_expr(buf, arm.body, indent + 1, arm_ctx)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -3537,20 +3613,10 @@ fn emit_expr(
             has_catch_all = true
             emit_pattern(buf, arm.pat.unwrap(), ctx)
           }
-          Some(PatVariant(_, vname, _, fields, _) as p) => {
-            for fpair in fields {
-              match fpair.1 {
-                PatIdent(bname, _) =>
-                  match ctx.error_field_types.get(vname + "." + fpair.0) {
-                    Some(ft) => arm_vars[bname] = ft
-                    None => ()
-                  }
-                _ => ()
-              }
-            }
+          Some(p) => {
+            bind_pat_var_types(p, ctx, arm_vars)
             emit_pattern(buf, p, ctx)
           }
-          Some(p) => emit_pattern(buf, p, ctx)
           None => {
             has_catch_all = true
             buf.write_char('_')

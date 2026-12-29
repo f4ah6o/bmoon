@@ -86,8 +86,5 @@ jobs:
           moon test generated/js_date --target js
           moon check generated/js_regexp
           moon test generated/js_regexp --target native
-          echo "=== DIAGNOSTIC: moon check generated/js_parse ==="
-          moon check generated/js_parse > /tmp/jp.log 2>&1 || true
-          echo "ERROR_COUNT=$(grep -c '^Error:' /tmp/jp.log || true)"
-          awk '/^Error:/{c=8} c&&c--' /tmp/jp.log | head -n 220
-          grep -n 'PADDING\|fn name_bytes\|fn Program::str\|fn script(' generated/js_parse/module.mbt | head -n 20 || true
+          moon check generated/js_parse
+          moon test generated/js_parse --target native
