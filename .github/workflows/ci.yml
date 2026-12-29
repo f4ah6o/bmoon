@@ -88,8 +88,9 @@ jobs:
           moon test generated/js_regexp --target native
           moon check generated/js_parse
           moon test generated/js_parse --target native || {
-            echo "=== HARD & arrow (3215..3336) ==="
-            grep -n 'const HARD' -A 5 generated/js_parse/module.mbt
-            nl -ba generated/js_parse/module.mbt | sed -n '3215,3336p'
+            echo "=== function_rest head (3011..3050) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '3011,3050p'
+            echo "=== push_func & counts ==="
+            grep -n 'fn push_func\|fn counts(' -A 22 generated/js_parse/module.mbt
             exit 1
           }
