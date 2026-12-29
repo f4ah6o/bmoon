@@ -1,13 +1,12 @@
 ///|
 test "lower multi-file namespaces and resolve shorthand .Variant" {
-  let f1 = @blood.parse(
+  let src1 =
     #|namespace js
     #|pub enum Value {
     #|    Null,
     #|    Num(f64),
     #|}
-  )
-  let f2 = @blood.parse(
+  let src2 =
     #|namespace js
     #|pub fn make_null() -> Value {
     #|    .Null
@@ -18,7 +17,8 @@ test "lower multi-file namespaces and resolve shorthand .Variant" {
     #|        .Num(_) => false,
     #|    }
     #|}
-  )
+  let f1 = @blood.parse(src1)
+  let f2 = @blood.parse(src2)
   assert_eq(f1.errors.length(), 0)
   assert_eq(f2.errors.length(), 0)
   let res = @lower.lower_files([("value.blood", f1), ("ops.blood", f2)])
@@ -38,7 +38,7 @@ test "lower multi-file namespaces and resolve shorthand .Variant" {
 
 ///|
 test "lower defer statements into reverse-order TryFinally" {
-  let sf = @blood.parse(
+  let src =
     #|namespace js
     #|pub fn work() {
     #|    defer cleanup_a()
@@ -46,7 +46,7 @@ test "lower defer statements into reverse-order TryFinally" {
     #|    defer cleanup_b()
     #|    use_x(x)
     #|}
-  )
+  let sf = @blood.parse(src)
   assert_eq(sf.errors.length(), 0)
   let res = @lower.lower_single(sf)
   assert_eq(res.errors.length(), 0)
@@ -77,7 +77,7 @@ test "lower defer statements into reverse-order TryFinally" {
 
 ///|
 test "lower let mutability analysis and primitive mut pass_by_ref" {
-  let sf = @blood.parse(
+  let src =
     #|namespace js
     #|pub fn bump(mut n: i32, mut xs: Vec<u8>) -> i32 {
     #|    let a = 1
@@ -86,7 +86,7 @@ test "lower let mutability analysis and primitive mut pass_by_ref" {
     #|    n += a + b
     #|    n
     #|}
-  )
+  let sf = @blood.parse(src)
   assert_eq(sf.errors.length(), 0)
   let res = @lower.lower_single(sf)
   assert_eq(res.errors.length(), 0)
@@ -101,7 +101,7 @@ test "lower let mutability analysis and primitive mut pass_by_ref" {
 
 ///|
 test "lower error handling (fail, ?, ??, catch, try expr) and string interp" {
-  let sf = @blood.parse(
+  let src =
     #|namespace js
     #|pub error Throw { msg: str }
     #|pub fn check(x: i32) -> str fails { Throw } {
@@ -112,11 +112,29 @@ test "lower error handling (fail, ?, ??, catch, try expr) and string interp" {
     #|    let r = try other()
     #|    "ok=${v}"
     #|}
-  )
+  let sf = @blood.parse(src)
   assert_eq(sf.errors.length(), 0)
   let res = @lower.lower_single(sf)
   assert_eq(res.errors.length(), 0)
   assert_eq(res.stats.interps_desugared, 2)
   assert_eq(res.modules[0].errors.length(), 1)
   assert_eq(res.modules[0].functions[0].errors, ["Throw"])
+}
+
+///|
+test "resolve prelude Option, Result, and Ordering shorthands" {
+  let src =
+    #|namespace js
+    #|pub fn pick(x: Option<i32>) -> Ordering {
+    #|    match x {
+    #|        .Some(_) => .Greater,
+    #|        .None => .Equal,
+    #|    }
+    #|}
+  let sf = @blood.parse(src)
+  assert_eq(sf.errors.length(), 0)
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.stats.shorthand_total, 4)
+  assert_eq(res.stats.shorthand_resolved, 4)
 }
