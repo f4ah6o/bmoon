@@ -757,6 +757,92 @@ fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
 }
 
 ///|
+fn hex_digit(n : Int) -> Char {
+  if n < 10 {
+    Int::unsafe_to_char(48 + n)
+  } else {
+    Int::unsafe_to_char(87 + n)
+  }
+}
+
+///|
+fn write_mbt_string_lit(sb : StringBuilder, s : String) -> Unit {
+  sb.write_char('"')
+  for ch in s {
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else {
+      let cp = ch.to_int()
+      if cp < 0x20 {
+        sb.write_string("\\u{")
+        sb.write_char(hex_digit((cp >> 4) & 0xf))
+        sb.write_char(hex_digit(cp & 0xf))
+        sb.write_char('}')
+      } else {
+        sb.write_char(ch)
+      }
+    }
+  }
+  sb.write_char('"')
+}
+
+///|
+fn rel_vfs_path(
+  path : String,
+  vfs_root : String,
+  corpus_dir : String,
+) -> String {
+  if vfs_root.length() > 0 {
+    let prefix = if vfs_root.has_suffix("/") {
+      vfs_root
+    } else {
+      vfs_root + "/"
+    }
+    match path.strip_prefix(prefix) {
+      Some(rest) => return rest.to_owned()
+      None => ()
+    }
+  }
+  match path.find("/pkg/") {
+    Some(idx) =>
+      return path.clamped_view(start=idx + 1, end=path.length()).to_owned()
+    None => ()
+  }
+  let dir_prefix = if corpus_dir.has_suffix("/") {
+    corpus_dir
+  } else {
+    corpus_dir + "/"
+  }
+  match path.strip_prefix(dir_prefix) {
+    Some(rest) => rest.to_owned()
+    None => path
+  }
+}
+
+///|
+fn emit_vfs_init_mbt(vfs_entries : Array[(String, String)]) -> String {
+  let sb = StringBuilder()
+  sb.write_string("///|\nfn init {\n")
+  for entry in vfs_entries {
+    sb.write_string("  @runtime.fs_register_text(")
+    write_mbt_string_lit(sb, entry.0)
+    sb.write_string(", ")
+    write_mbt_string_lit(sb, entry.1)
+    sb.write_string(")\n")
+  }
+  sb.write_string("}\n")
+  sb.to_string()
+}
+
+///|
 fn main {
   let dir = js_env("BMOON_CORPUS_DIR")
   if dir.length() == 0 {
@@ -775,8 +861,11 @@ fn main {
   let mut printed_errors = 0
   let ext_counts : Map[String, Int] = Map([])
   let parsed_files : Array[(String, @blood.SourceFile)] = []
+  let vfs_entries : Array[(String, String)] = []
+  let vfs_root = js_env("BMOON_VFS_ROOT")
   for path in files {
     let src = js_read_file(path)
+    vfs_entries.push((rel_vfs_path(path, vfs_root, dir), src))
     let toks = @blood.tokenize(src)
     let mut has_unknown = false
     for t in toks {
@@ -1004,6 +1093,13 @@ fn main {
           ),
         )
         js_write_file(pkg_dir + "/module.mbt", mbt_code)
+        if mbt_code.contains("@runtime.fs_read_text") &&
+          vfs_entries.length() > 0 {
+          js_write_file(
+            pkg_dir + "/vfs_init.mbt",
+            emit_vfs_init_mbt(vfs_entries),
+          )
+        }
         written_modules = written_modules + 1
       }
     }

@@ -151,3 +151,40 @@ test "text_from_utf8_slice validates strict UTF-8 and preserves lossy recovery" 
   // Lossy decoding still succeeds without raising
   assert_true(@runtime.text_from_utf8_lossy([b'a', b'\xff', b'b']).length() > 0)
 }
+
+///|
+test "fs_read_text reads registered virtual files and rejects unknown paths" {
+  @runtime.fs_clear_registered()
+  @runtime.fs_register_text(
+    "pkg/engine/js/runtime.blood",
+    "pub linear struct Runtime {}",
+  )
+  @runtime.fs_register_text("pkg/engine/js/empty.blood", "")
+  assert_eq(
+    @runtime.fs_read_text("pkg/engine/js/runtime.blood"),
+    "pub linear struct Runtime {}",
+  )
+  assert_eq(
+    @runtime.fs_read_text("./pkg/engine/js/runtime.blood"),
+    "pub linear struct Runtime {}",
+  )
+  // Registered empty file succeeds and is distinct from missing path
+  assert_eq(@runtime.fs_read_text("pkg/engine/js/empty.blood"), "")
+  let missing_err = try {
+    ignore(@runtime.fs_read_text("pkg/engine/js/missing.blood"))
+    false
+  } catch {
+    @runtime.NotFound => true
+    _ => false
+  }
+  assert_true(missing_err)
+  let empty_path_err = try {
+    ignore(@runtime.fs_read_text(""))
+    false
+  } catch {
+    @runtime.Malformed(_) => true
+    _ => false
+  }
+  assert_true(empty_path_err)
+  @runtime.fs_clear_registered()
+}

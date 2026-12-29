@@ -1660,11 +1660,36 @@ pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
 }
 
 ///|
+let vfs_files : Map[String, String] = {}
+
+///|
+fn fs_normalize_path(path : String) -> String {
+  let mut p = path
+  while p.has_prefix("./") {
+    p = slice_from(p, 2)
+  }
+  p
+}
+
+///|
+pub fn fs_register_text(path : String, content : String) -> Unit {
+  vfs_files[fs_normalize_path(path)] = content
+}
+
+///|
+pub fn fs_clear_registered() -> Unit {
+  vfs_files.clear()
+}
+
+///|
 pub fn fs_read_text(path : String) -> String raise {
   if path.length() == 0 {
     raise Malformed(at=0UL)
   }
-  ""
+  match vfs_files.get(fs_normalize_path(path)) {
+    Some(content) => content
+    None => raise NotFound
+  }
 }
 
 ///|
