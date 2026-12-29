@@ -679,10 +679,12 @@ fn qualify_expr_for_mod(
   tmap : Map[String, String],
   vals : Map[String, Bool],
   locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
 ) -> @ir.Expr {
   match e {
     Var(n) =>
       if !locals.contains(n) && vals.contains(n) {
+        used_vals[n] = true
         make_qualified_var_expr(mod_name, n)
       } else {
         rename_expr(e, tmap, Map([]), locals)
@@ -693,77 +695,110 @@ fn qualify_expr_for_mod(
           match p {
             InterpLit(_) => p
             InterpExpr(x) =>
-              InterpExpr(qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
+              InterpExpr(
+                qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
+              )
           }
         }),
       )
     Unary(op, x) =>
-      Unary(op, qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
+      Unary(op, qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Binary(op, a, b) =>
       Binary(
         op,
-        qualify_expr_for_mod(a, mod_name, tmap, vals, locals),
-        qualify_expr_for_mod(b, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(a, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(b, mod_name, tmap, vals, locals, used_vals),
       )
     Call(callee, targs, args) =>
       Call(
-        qualify_expr_for_mod(callee, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(callee, mod_name, tmap, vals, locals, used_vals),
         targs.map(fn(t) { rename_ty(t, tmap) }),
         args.map(fn(a) {
           {
             ..a,
-            value: qualify_expr_for_mod(a.value, mod_name, tmap, vals, locals),
+            value: qualify_expr_for_mod(
+              a.value,
+              mod_name,
+              tmap,
+              vals,
+              locals,
+              used_vals,
+            ),
           }
         }),
       )
     Field(recv, fname) =>
-      Field(qualify_expr_for_mod(recv, mod_name, tmap, vals, locals), fname)
+      Field(
+        qualify_expr_for_mod(recv, mod_name, tmap, vals, locals, used_vals),
+        fname,
+      )
     Index(a, b) =>
       Index(
-        qualify_expr_for_mod(a, mod_name, tmap, vals, locals),
-        qualify_expr_for_mod(b, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(a, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(b, mod_name, tmap, vals, locals, used_vals),
       )
     Cast(x, ty) =>
       Cast(
-        qualify_expr_for_mod(x, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
         rename_ty(ty, tmap),
       )
     TupleExpr(es) =>
       TupleExpr(
-        es.map(fn(x) { qualify_expr_for_mod(x, mod_name, tmap, vals, locals) }),
+        es.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
       )
     ArrayLit(es) =>
       ArrayLit(
-        es.map(fn(x) { qualify_expr_for_mod(x, mod_name, tmap, vals, locals) }),
+        es.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
       )
     BlockExpr(blk) =>
-      BlockExpr(qualify_block_for_mod(blk, mod_name, tmap, vals, locals))
+      BlockExpr(
+        qualify_block_for_mod(blk, mod_name, tmap, vals, locals, used_vals),
+      )
     If(c, tb, eb) =>
       If(
-        qualify_expr_for_mod(c, mod_name, tmap, vals, locals),
-        qualify_block_for_mod(tb, mod_name, tmap, vals, locals),
-        eb.map(fn(x) { qualify_expr_for_mod(x, mod_name, tmap, vals, locals) }),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(tb, mod_name, tmap, vals, locals, used_vals),
+        eb.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
       )
     TryCatch(blk, arms) =>
       TryCatch(
-        qualify_block_for_mod(blk, mod_name, tmap, vals, locals),
+        qualify_block_for_mod(blk, mod_name, tmap, vals, locals, used_vals),
         arms.map(fn(a) {
           {
             ..a,
-            body: qualify_expr_for_mod(a.body, mod_name, tmap, vals, locals),
+            body: qualify_expr_for_mod(
+              a.body,
+              mod_name,
+              tmap,
+              vals,
+              locals,
+              used_vals,
+            ),
           }
         }),
       )
     TryResult(x) =>
-      TryResult(qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
-    Raise(x) => Raise(qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
+      TryResult(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Raise(x) =>
+      Raise(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Propagate(x) =>
-      Propagate(qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
-    Assert(x) => Assert(qualify_expr_for_mod(x, mod_name, tmap, vals, locals))
+      Propagate(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Assert(x) =>
+      Assert(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Range(s, e2, inc) =>
       Range(
-        s.map(fn(x) { qualify_expr_for_mod(x, mod_name, tmap, vals, locals) }),
-        e2.map(fn(x) { qualify_expr_for_mod(x, mod_name, tmap, vals, locals) }),
+        s.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+        e2.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
         inc,
       )
     _ => rename_expr(e, tmap, Map([]), locals)
@@ -777,6 +812,7 @@ fn qualify_stmt_for_mod(
   tmap : Map[String, String],
   vals : Map[String, Bool],
   locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
 ) -> @ir.Stmt {
   match s {
     Let(p, is_mut, ty, init_opt, else_opt) =>
@@ -785,63 +821,63 @@ fn qualify_stmt_for_mod(
         is_mut,
         rename_ty(ty, tmap),
         init_opt.map(fn(x) {
-          qualify_expr_for_mod(x, mod_name, tmap, vals, locals)
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
         }),
         else_opt.map(fn(b) {
-          qualify_block_for_mod(b, mod_name, tmap, vals, locals)
+          qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals)
         }),
       )
     TryFinally(body, defers) =>
       TryFinally(
-        qualify_block_for_mod(body, mod_name, tmap, vals, locals),
+        qualify_block_for_mod(body, mod_name, tmap, vals, locals, used_vals),
         defers.map(fn(d) {
-          qualify_expr_for_mod(d, mod_name, tmap, vals, locals)
+          qualify_expr_for_mod(d, mod_name, tmap, vals, locals, used_vals)
         }),
       )
     Assign(op, lhs, rhs) =>
       Assign(
         op,
-        qualify_expr_for_mod(lhs, mod_name, tmap, vals, locals),
-        qualify_expr_for_mod(rhs, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(lhs, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(rhs, mod_name, tmap, vals, locals, used_vals),
       )
     Return(e_opt) =>
       Return(
         e_opt.map(fn(x) {
-          qualify_expr_for_mod(x, mod_name, tmap, vals, locals)
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
         }),
       )
     Break(l, e_opt) =>
       Break(
         l,
         e_opt.map(fn(x) {
-          qualify_expr_for_mod(x, mod_name, tmap, vals, locals)
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
         }),
       )
     Continue(_) => s
     While(l, c, b) =>
       While(
         l,
-        qualify_expr_for_mod(c, mod_name, tmap, vals, locals),
-        qualify_block_for_mod(b, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
       )
     WhileLet(l, p, c, b) =>
       WhileLet(
         l,
         rename_pat(p, tmap, Map([]), locals),
-        qualify_expr_for_mod(c, mod_name, tmap, vals, locals),
-        qualify_block_for_mod(b, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
       )
     For(l, p, c, b) =>
       For(
         l,
         rename_pat(p, tmap, Map([]), locals),
-        qualify_expr_for_mod(c, mod_name, tmap, vals, locals),
-        qualify_block_for_mod(b, mod_name, tmap, vals, locals),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
       )
     Loop(l, b) =>
-      Loop(l, qualify_block_for_mod(b, mod_name, tmap, vals, locals))
+      Loop(l, qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals))
     ExprStmt(e) =>
-      ExprStmt(qualify_expr_for_mod(e, mod_name, tmap, vals, locals))
+      ExprStmt(qualify_expr_for_mod(e, mod_name, tmap, vals, locals, used_vals))
   }
 }
 
@@ -852,10 +888,11 @@ fn qualify_block_for_mod(
   tmap : Map[String, String],
   vals : Map[String, Bool],
   locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
 ) -> @ir.Block {
   {
     stmts: b.stmts.map(fn(s) {
-      qualify_stmt_for_mod(s, mod_name, tmap, vals, locals)
+      qualify_stmt_for_mod(s, mod_name, tmap, vals, locals, used_vals)
     }),
   }
 }
@@ -866,6 +903,7 @@ fn qualify_test_for_mod(
   mod_name : String,
   types : Map[String, Bool],
   vals : Map[String, Bool],
+  used_vals : Map[String, Bool],
 ) -> @ir.TestDef {
   let tmap : Map[String, String] = Map([])
   types.each(fn(k, _) { tmap[k] = mod_name + "." + k })
@@ -877,7 +915,7 @@ fn qualify_test_for_mod(
   {
     ..t,
     params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
-    body: qualify_block_for_mod(t.body, mod_name, tmap, vals, locals),
+    body: qualify_block_for_mod(t.body, mod_name, tmap, vals, locals, used_vals),
   }
 }
 
@@ -1141,6 +1179,7 @@ fn main {
   // Hoist integration tests in non-root modules (such as `js.parse`) that
   // reference root `js` into `js`, qualifying references to their origin module.
   let hoisted_js_tests : Array[@ir.TestDef] = []
+  let hoisted_exports : Map[String, Map[String, Bool]] = Map([])
   if mod_by_name.contains("js") {
     for m in lowered.modules {
       if m.name == "js" || m.name == "js.sym" || m.name == "js.wasm" {
@@ -1155,12 +1194,16 @@ fn main {
           None => ()
         }
       }
+      let used_vals : Map[String, Bool] = Map([])
       for t in m.tests {
         if t.params.length() == 0 && @moonbit.test_uses_root_js(t) {
           hoisted_js_tests.push(
-            qualify_test_for_mod(t, m.name, mod_types, mod_vals),
+            qualify_test_for_mod(t, m.name, mod_types, mod_vals, used_vals),
           )
         }
+      }
+      if used_vals.length() > 0 {
+        hoisted_exports[m.name] = used_vals
       }
     }
   }
@@ -1177,7 +1220,34 @@ fn main {
             kept_tests.push(t)
           }
         }
-        { ..merged_parse, tests: kept_tests }
+        let exported_fns = match hoisted_exports.get("js.parse") {
+          Some(used_vals) =>
+            merged_parse.functions.map(fn(f) {
+              if f.receiver == None && used_vals.contains(f.name) {
+                { ..f, is_pub: true }
+              } else {
+                f
+              }
+            })
+          None => merged_parse.functions
+        }
+        let exported_consts = match hoisted_exports.get("js.parse") {
+          Some(used_vals) =>
+            merged_parse.consts.map(fn(c) {
+              if used_vals.contains(c.name) {
+                { ..c, is_pub: true }
+              } else {
+                c
+              }
+            })
+          None => merged_parse.consts
+        }
+        {
+          ..merged_parse,
+          functions: exported_fns,
+          consts: exported_consts,
+          tests: kept_tests,
+        }
       } else {
         merged_parse
       }
