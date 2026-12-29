@@ -88,7 +88,9 @@ jobs:
           moon test generated/js_regexp --target native
           moon check generated/js_parse
           moon test generated/js_parse --target native || {
-            echo "=== reparse (5000..5102) ==="
-            nl -ba generated/js_parse/module.mbt | sed -n '5000,5102p'
+            echo "=== .params = ==="
+            grep -n -C 3 '\.params =' generated/js_parse/module.mbt | head -n 60
+            echo "=== p.replay ==="
+            grep -n -C 3 'p\.replay' generated/js_parse/module.mbt | head -n 80
             exit 1
           }
