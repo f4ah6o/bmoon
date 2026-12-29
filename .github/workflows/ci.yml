@@ -114,5 +114,13 @@ jobs:
               echo "=== Failing test context around line $FAIL_LINE ==="
               nl -ba generated/js/module.mbt | sed -n "$((FAIL_LINE > 5 ? FAIL_LINE - 5 : 1)),$((FAIL_LINE + 55))p"
             fi
+            FAIL_FN=$(grep -oE 'assertion failed: !?[A-Za-z0-9_.:]+\(' /tmp/js_test.log | head -n 1 | sed -E 's/assertion failed: !?//; s/\($//; s/.*\.//')
+            if [ -n "$FAIL_FN" ]; then
+              DEF_LINE=$(grep -nE "^(pub )?fn(\[[^]]*\])? ([A-Za-z0-9_]+::)?${FAIL_FN}\(" generated/js/module.mbt | head -n 1 | cut -d: -f1)
+              if [ -n "$DEF_LINE" ]; then
+                echo "=== Definition of $FAIL_FN around line $DEF_LINE ==="
+                nl -ba generated/js/module.mbt | sed -n "$((DEF_LINE > 5 ? DEF_LINE - 5 : 1)),$((DEF_LINE + 65))p"
+              fi
+            fi
             exit 1
           }
