@@ -104,7 +104,12 @@ jobs:
             set +e +o pipefail
             echo "=== Last 40 lines of js_test.log ==="
             tail -n 40 /tmp/js_test.log
-            FAIL_LINE=$(grep -E 'Active test|__test_.*module\.mbt:[0-9]+' /tmp/js_test.log | grep -oE 'generated/js/module\.mbt:[0-9]+' | tail -n 1 | cut -d: -f2)
+            PANIC_LINE=$(grep -A 2 'PanicError' /tmp/js_test.log | grep -oE 'generated/js/module\.mbt:[0-9]+' | head -n 1 | cut -d: -f2)
+            if [ -n "$PANIC_LINE" ]; then
+              echo "=== Panic frame context around line $PANIC_LINE ==="
+              nl -ba generated/js/module.mbt | sed -n "$((PANIC_LINE > 30 ? PANIC_LINE - 30 : 1)),$((PANIC_LINE + 30))p"
+            fi
+            FAIL_LINE=$(grep -E -A 2 'Active test|__test_.*module\.mbt:[0-9]+' /tmp/js_test.log | grep -oE 'generated/js/module\.mbt:[0-9]+' | tail -n 1 | cut -d: -f2)
             if [ -n "$FAIL_LINE" ]; then
               echo "=== Failing test context around line $FAIL_LINE ==="
               nl -ba generated/js/module.mbt | sed -n "$((FAIL_LINE > 5 ? FAIL_LINE - 5 : 1)),$((FAIL_LINE + 55))p"
