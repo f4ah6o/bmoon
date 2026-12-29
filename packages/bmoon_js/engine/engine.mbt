@@ -138,7 +138,7 @@ pub fn Engine::create_context(self : Engine) -> Context {
 }
 
 ///|
-let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = {}
+let console_sinks : Map[Int, (ConsoleLevel, String) -> Unit] = Map([])
 
 ///|
 let next_context_id : Ref[Int] = { val: 1 }
