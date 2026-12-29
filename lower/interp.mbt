@@ -1,5 +1,15 @@
 ///|
-/// Desugar Blood interpolated string literals (`"val=${expr}!"`) into `@ir.StringInterp`.
+fn is_interp_ident_start(ch : Char) -> Bool {
+  (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_'
+}
+
+///|
+fn is_interp_ident_cont(ch : Char) -> Bool {
+  is_interp_ident_start(ch) || (ch >= '0' && ch <= '9')
+}
+
+///|
+/// Desugar Blood interpolated string literals (`"val=${expr}!"` and `"$ident"`) into `@ir.StringInterp`.
 /// Returns `(expr, did_desugar)`.
 fn desugar_string_interp(
   raw : String,
@@ -79,6 +89,25 @@ fn desugar_string_interp(
           continue
         }
       }
+    }
+    if ch == '$' && i + 1 < n && is_interp_ident_start(chars[i + 1]) {
+      let mut j = i + 2
+      while j < n && is_interp_ident_cont(chars[j]) {
+        j = j + 1
+      }
+      let ident_buf = StringBuilder()
+      for k = i + 1; k < j; k = k + 1 {
+        ident_buf.write_char(chars[k])
+      }
+      let lit_str = lit_buf.to_string()
+      if lit_str.length() > 0 {
+        parts.push(@ir.InterpLit(lit_str))
+        lit_buf.reset()
+      }
+      parts.push(@ir.InterpExpr(@ir.Var(ident_buf.to_string())))
+      has_interp = true
+      i = j
+      continue
     }
     lit_buf.write_char(ch)
     i = i + 1

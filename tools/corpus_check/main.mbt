@@ -199,6 +199,11 @@ fn main {
     ("js.json", true),
     ("js.num", true),
   ])
+  let all_renamed_consts : Map[String, String] = Map([])
+  for m in lowered.modules {
+    let rc = @moonbit.collect_renamed_consts(m)
+    rc.each(fn(k, v) { all_renamed_consts[k] = v })
+  }
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
   let mut written_modules = 0
@@ -220,7 +225,9 @@ fn main {
         }
       }
     }
-    let mbt_code = @moonbit.emit_module_with_imports(m, pkg_imports)
+    let mbt_code = @moonbit.emit_module_with_imports_and_consts(
+      m, pkg_imports, all_renamed_consts,
+    )
     let mut lines = 1
     for ch in mbt_code {
       if ch == '\n' {

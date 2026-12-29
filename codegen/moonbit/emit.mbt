@@ -4,6 +4,7 @@ priv struct EmitCtx {
   struct_defs : Map[String, @ir.StructDef]
   enum_defs : Map[String, Bool]
   renamed_consts : Map[String, String]
+  pkg_renamed_consts : Map[String, String]
   ref_params : Map[String, Bool]
   fn_byte_slice_params : Map[String, Array[Bool]]
   fn_ref_params : Map[String, Array[Bool]]
@@ -11,12 +12,33 @@ priv struct EmitCtx {
   fn_ret_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
   pkg_imports : Map[String, String]
+  cur_fn_returns_option : Bool
+  cur_fn_has_errors : Bool
+}
+
+///|
+/// Collect exported non-literal uppercase constants renamed to `c_NAME`.
+pub fn collect_renamed_consts(m : @ir.Module) -> Map[String, String] {
+  let out : Map[String, String] = Map([])
+  for c in m.consts {
+    let use_const = !c.is_mut &&
+      starts_with_upper(c.name) &&
+      (match c.value {
+        Some(v) => is_const_literal(v)
+        None => false
+      })
+    if !use_const && starts_with_upper(c.name) {
+      out[m.name + "." + c.name] = "c_" + c.name
+    }
+  }
+  out
 }
 
 ///|
 fn rewrite_pkg_qualified(
   name : String,
   pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
 ) -> String {
   let mut best_mod = ""
   let mut best_alias = ""
@@ -28,7 +50,10 @@ fn rewrite_pkg_qualified(
     }
   })
   if best_mod.length() > 0 {
-    let rest = str_slice(name, best_mod.length() + 1, name.length())
+    let rest = match pkg_renamed_consts.get(name) {
+      Some(renamed) => renamed
+      None => str_slice(name, best_mod.length() + 1, name.length())
+    }
     best_alias + "." + rest
   } else {
     name
@@ -77,7 +102,8 @@ fn escape_ident(name : String) -> String {
     | "using"
     | "typealias"
     | "traitalias"
-    | "fnalias" => name + "_"
+    | "fnalias"
+    | "local" => name + "_"
     _ => name
   }
 }
@@ -179,7 +205,19 @@ fn emit_type_with_imports(
       if name == "std.bytes.Bytes" && args.length() == 0 {
         return "@runtime.BytesBuf"
       }
-      let qname = rewrite_pkg_qualified(name, pkg_imports)
+      if name == "std.time.Date" && args.length() == 0 {
+        return "@runtime.TimeDate"
+      }
+      if name == "std.time.Month" && args.length() == 0 {
+        return "Byte"
+      }
+      if name == "std.bigint.BigInt" && args.length() == 0 {
+        return "BigInt"
+      }
+      if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
+        return "@runtime.Ordering"
+      }
+      let qname = rewrite_pkg_qualified(name, pkg_imports, Map([]))
       if args.length() == 0 {
         qname
       } else {
@@ -279,6 +317,7 @@ fn is_unit_only_enum(e : @ir.EnumDef) -> Bool {
 fn build_emit_ctx(
   m : @ir.Module,
   pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
   for e in m.errors {
@@ -314,24 +353,23 @@ fn build_emit_ctx(
   let fn_param_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   for f in m.functions {
-    match f.receiver {
-      None => {
-        let bs : Array[Bool] = []
-        let rp : Array[Bool] = []
-        let pt : Array[@ir.TypeRef] = []
-        for p in f.params {
-          bs.push(p.ty == @ir.Array(@ir.U8))
-          rp.push(p.pass_by_ref)
-          pt.push(p.ty)
-        }
-        fn_byte_slice_params[f.name] = bs
-        fn_ref_params[f.name] = rp
-        fn_param_types[f.name] = pt
-        if f.ret_type != @ir.Infer {
-          fn_ret_types[f.name] = f.ret_type
-        }
-      }
-      Some(_) => ()
+    let key = match f.receiver {
+      None => f.name
+      Some(recv) => recv + "::" + f.name
+    }
+    let bs : Array[Bool] = []
+    let rp : Array[Bool] = []
+    let pt : Array[@ir.TypeRef] = []
+    for p in f.params {
+      bs.push(p.ty == @ir.Array(@ir.U8))
+      rp.push(p.pass_by_ref)
+      pt.push(p.ty)
+    }
+    fn_byte_slice_params[key] = bs
+    fn_ref_params[key] = rp
+    fn_param_types[key] = pt
+    if f.ret_type != @ir.Infer {
+      fn_ret_types[key] = f.ret_type
     }
   }
   let var_types : Map[String, @ir.TypeRef] = Map([])
@@ -345,6 +383,7 @@ fn build_emit_ctx(
     struct_defs,
     enum_defs,
     renamed_consts,
+    pkg_renamed_consts,
     ref_params: Map([]),
     fn_byte_slice_params,
     fn_ref_params,
@@ -352,6 +391,8 @@ fn build_emit_ctx(
     fn_ret_types,
     var_types,
     pkg_imports,
+    cur_fn_returns_option: false,
+    cur_fn_has_errors: false,
   }
 }
 
@@ -517,7 +558,17 @@ pub fn emit_module_with_imports(
   m : @ir.Module,
   pkg_imports : Map[String, String],
 ) -> String {
-  let ctx = build_emit_ctx(m, pkg_imports)
+  emit_module_with_imports_and_consts(m, pkg_imports, Map([]))
+}
+
+///|
+/// Emit Pure MoonBit source code with cross-package import aliases and renamed const mappings.
+pub fn emit_module_with_imports_and_consts(
+  m : @ir.Module,
+  pkg_imports : Map[String, String],
+  pkg_renamed_consts : Map[String, String],
+) -> String {
+  let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts)
   let mutated_fields : Map[String, Bool] = Map([])
   for f in m.functions {
     match f.body {
@@ -570,21 +621,14 @@ pub fn emit_module_with_imports(
       continue
     }
     buf.write_string("\n///|\n")
-    if s.is_pub {
-      buf.write_string("pub(all) ")
-    } else {
-      buf.write_string("priv ")
-    }
+    buf.write_string("pub(all) ")
     buf.write_string("struct ")
     buf.write_string(s.name)
     emit_type_params(buf, s.type_params)
     buf.write_string(" {\n")
     if s.fields.length() > 0 {
       for f in s.fields {
-        buf.write_string("  ")
-        if s.is_pub || mutated_fields.contains(f.name) {
-          buf.write_string("mut ")
-        }
+        buf.write_string("  mut ")
         buf.write_string(escape_ident(f.name))
         buf.write_string(" : ")
         buf.write_string(emit_type_with_imports(f.ty, pkg_imports))
@@ -607,11 +651,7 @@ pub fn emit_module_with_imports(
     if is_unit_only_enum(e) {
       buf.write_string("#derive(Eq)\n")
     }
-    if e.is_pub {
-      buf.write_string("pub(all) ")
-    } else {
-      buf.write_string("priv ")
-    }
+    buf.write_string("pub(all) ")
     buf.write_string("enum ")
     buf.write_string(e.name)
     emit_type_params(buf, e.type_params)
@@ -719,7 +759,18 @@ pub fn emit_module_with_imports(
         fn_vars[p.name] = p.ty
       }
     }
-    let fn_ctx : EmitCtx = { ..ctx, ref_params: fn_refs, var_types: fn_vars }
+    let cur_fn_returns_option = match f.ret_type {
+      @ir.Option(_) => true
+      _ => false
+    }
+    let cur_fn_has_errors = f.errors.length() > 0
+    let fn_ctx : EmitCtx = {
+      ..ctx,
+      ref_params: fn_refs,
+      var_types: fn_vars,
+      cur_fn_returns_option,
+      cur_fn_has_errors,
+    }
     match f.body {
       Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
       None => buf.write_string("  abort(\"unimplemented\")\n")

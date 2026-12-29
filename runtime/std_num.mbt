@@ -757,6 +757,14 @@ pub fn[T : BloodNum] to_f64(x : T) -> Double {
 }
 
 ///|
+#derive(Eq)
+pub(all) enum Ordering {
+  Less
+  Equal
+  Greater
+}
+
+///|
 pub fn base_to_u32(x : Int) -> UInt {
   x.reinterpret_as_uint()
 }
