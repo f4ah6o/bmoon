@@ -130,6 +130,7 @@ fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
   let traits : Array[@ir.TraitDef] = []
   let impls : Array[@ir.ImplDef] = []
   let consts : Array[@ir.ConstDef] = []
+  let consts_seen : Map[String, Bool] = Map([])
   let type_aliases : Array[@ir.TypeAliasDef] = []
   let functions : Array[@ir.Func] = []
   let tests : Array[@ir.TestDef] = []
@@ -155,7 +156,10 @@ fn merge_ir_modules(name : String, mods : Array[@ir.Module]) -> @ir.Module {
       impls.push(x)
     }
     for x in m.consts {
-      consts.push(x)
+      if !consts_seen.contains(x.name) {
+        consts_seen[x.name] = true
+        consts.push(x)
+      }
     }
     for x in m.type_aliases {
       type_aliases.push(x)
