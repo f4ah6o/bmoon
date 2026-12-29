@@ -263,9 +263,9 @@ fn emit_type_with_imports(
       }
       if name == "web.Host" && args.length() == 0 {
         if pkg_imports.contains("js.parse") {
-          return "@runtime.WebHost[@js_parse.Program]"
+          return "@runtime.WebHost[@js_parse.Program, ScriptCache]"
         }
-        return "@runtime.WebHost[Unit]"
+        return "@runtime.WebHost[Unit, Unit]"
       }
       if name == "web.Cause" && args.length() == 0 {
         return "@runtime.WebCause"
@@ -1362,6 +1362,11 @@ pub fn emit_module_with_imports_and_consts(
         }
       }
       buf.write_string(" }\n}\n")
+      if s.name == "ScriptCache" {
+        buf.write_string(
+          "\n///|\npub impl @runtime.WebDefault for ScriptCache with web_default() {\n  ScriptCache::_bmoon_default()\n}\n",
+        )
+      }
     }
   }
   // Enums

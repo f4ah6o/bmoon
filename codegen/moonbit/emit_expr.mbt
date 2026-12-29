@@ -748,24 +748,25 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       } else {
         @ir.Infer
       }
-    If(_, tb, eb_opt) => {
-      let tt = if tb.stmts.length() > 0 {
-        match tb.stmts[tb.stmts.length() - 1] {
-          ExprStmt(last) => infer_expr_type(last, ctx)
-          _ => @ir.Infer
+    If(_, tb, eb_opt) =>
+      match eb_opt {
+        None => @ir.Unit
+        Some(eb) => {
+          let tt = if tb.stmts.length() > 0 {
+            match tb.stmts[tb.stmts.length() - 1] {
+              ExprStmt(last) => infer_expr_type(last, ctx)
+              _ => @ir.Infer
+            }
+          } else {
+            @ir.Infer
+          }
+          if tt != @ir.Infer {
+            tt
+          } else {
+            infer_expr_type(eb, ctx)
+          }
         }
-      } else {
-        @ir.Infer
       }
-      if tt != @ir.Infer {
-        tt
-      } else {
-        match eb_opt {
-          Some(eb) => infer_expr_type(eb, ctx)
-          None => @ir.Infer
-        }
-      }
-    }
     _ => @ir.Infer
   }
 }
@@ -1287,6 +1288,7 @@ fn expr_directly_mutates_var(
               dotted == "std.text.push_i64" ||
               dotted == "std.text.push_scalar" ||
               dotted == "std.text.push_f64_shortest_compact" ||
+              dotted == "std.mem.take" ||
               dotted == "std.mem.replace" ||
               dotted == "std.mem.swap") &&
             args.length() >= 1 {
@@ -1304,9 +1306,9 @@ fn expr_directly_mutates_var(
         }
         None => ()
       }
-      // Check String.push(x)
+      // Check String.push(x) and String.push_scalar(x)
       match callee {
-        Field(Var(v), "push") =>
+        Field(Var(v), "push") | Field(Var(v), "push_scalar") =>
           if v == name && ctx.var_types.get(v) == Some(@ir.Str) {
             return true
           }
@@ -3266,13 +3268,14 @@ fn emit_expr(
                     dotted == "std.enc.base64_str") &&
                   i == 1 {
                   match args[i].value {
-                    @ir.Var("Standard") =>
+                    @ir.Var("Standard") | @ir.EnumCtor("", "Standard") =>
                       buf.write_string("@runtime.Base64Mode::Standard")
-                    @ir.Var("Url") =>
+                    @ir.Var("Url") | @ir.EnumCtor("", "Url") =>
                       buf.write_string("@runtime.Base64Mode::Url")
-                    @ir.Var("StandardNoPad") =>
+                    @ir.Var("StandardNoPad")
+                    | @ir.EnumCtor("", "StandardNoPad") =>
                       buf.write_string("@runtime.Base64Mode::StandardNoPad")
-                    @ir.Var("UrlNoPad") =>
+                    @ir.Var("UrlNoPad") | @ir.EnumCtor("", "UrlNoPad") =>
                       buf.write_string("@runtime.Base64Mode::UrlNoPad")
                     _ => emit_expr(buf, args[i].value, indent, ctx)
                   }
@@ -3654,6 +3657,15 @@ fn emit_expr(
             return
           }
           if meth == "push_scalar" && args.length() == 1 {
+            if infer_expr_type(recv, ctx) == @ir.Str {
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(" = ")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(" + @runtime.text_from_scalar(")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
             buf.write_string("@runtime.bytes_push_scalar(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", ")
@@ -4949,7 +4961,7 @@ fn emit_expr(
           @ir.Option(_) => {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
-            buf.write_string(" { Some(_v) => _v; None => raise @runtime.NotFound })")
+            buf.write_string(" { Some(_v) => _v; None => raise @runtime.not_found_err() })")
           }
           @ir.Infer if ctx.cur_fn_returns_option && !ctx.cur_fn_has_errors => {
             buf.write_string("(match ")

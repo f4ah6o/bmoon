@@ -5,7 +5,7 @@ pub suberror Malformed {
 }
 
 ///|
-pub suberror NotFound {
+pub(all) suberror NotFound {
   NotFound
 }
 

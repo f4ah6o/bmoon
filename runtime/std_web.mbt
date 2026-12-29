@@ -103,10 +103,20 @@ pub fn[T : BloodNum] WebClock::add(
 }
 
 ///|
-pub(all) struct WebHost[P] {
+pub(open) trait WebDefault {
+  web_default() -> Self
+}
+
+///|
+pub impl WebDefault for Unit with web_default() {
+  ()
+}
+
+///|
+pub(all) struct WebHost[P, S] {
   mut id : Int
   mut html_api : WebHtmlApi[P]
-  mut script_cache : WebScriptCache
+  mut script_cache : S
   mut o : WebOptions
   mut cause : WebCause
   mut tools : WebTools
@@ -123,13 +133,13 @@ pub(all) struct WebHost[P] {
 }
 
 ///|
-pub fn[P] WebHost::offline() -> WebHost[P] {
+pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
   {
     id: 0,
     html_api: {
       bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
-    script_cache: { enabled: false, trees: [] },
+    script_cache: WebDefault::web_default(),
     o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: 0UL },
     cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: {
@@ -152,18 +162,22 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
 }
 
 ///|
-pub fn[P] WebHost::page_time_ms(self : WebHost[P]) -> Double {
+pub fn[P, S] WebHost::page_time_ms(self : WebHost[P, S]) -> Double {
   let _ = self
   0.0
 }
 
 ///|
-pub fn[P] WebHost::live_cause(self : WebHost[P]) -> WebCause {
-  self.cause
+pub fn[P, S] WebHost::live_cause(
+  self : WebHost[P, S],
+  cause : WebCause,
+) -> WebCause {
+  let _ = self
+  cause
 }
 
 ///|
-pub fn[P] WebHost::close(self : WebHost[P]) -> Unit {
+pub fn[P, S] WebHost::close(self : WebHost[P, S]) -> Unit {
   let _ = self
 }
 
