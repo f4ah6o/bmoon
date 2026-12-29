@@ -653,6 +653,273 @@ fn rename_ir_module(
 }
 
 ///|
+fn make_qualified_var_expr(mod_name : String, sym : String) -> @ir.Expr {
+  let parts : Array[String] = []
+  let buf = StringBuilder()
+  for ch in mod_name {
+    if ch == '.' {
+      parts.push(buf.to_string())
+      buf.reset()
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  parts.push(buf.to_string())
+  let mut acc : @ir.Expr = @ir.Var(parts[0])
+  for i = 1; i < parts.length(); i = i + 1 {
+    acc = @ir.Field(acc, parts[i])
+  }
+  @ir.Field(acc, sym)
+}
+
+///|
+fn qualify_expr_for_mod(
+  e : @ir.Expr,
+  mod_name : String,
+  tmap : Map[String, String],
+  vals : Map[String, Bool],
+  locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
+) -> @ir.Expr {
+  match e {
+    Var(n) =>
+      if !locals.contains(n) && vals.contains(n) {
+        used_vals[n] = true
+        make_qualified_var_expr(mod_name, n)
+      } else {
+        rename_expr(e, tmap, Map([]), locals)
+      }
+    StringInterp(parts) =>
+      StringInterp(
+        parts.map(fn(p) {
+          match p {
+            InterpLit(_) => p
+            InterpExpr(x) =>
+              InterpExpr(
+                qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
+              )
+          }
+        }),
+      )
+    Unary(op, x) =>
+      Unary(op, qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Binary(op, a, b) =>
+      Binary(
+        op,
+        qualify_expr_for_mod(a, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(b, mod_name, tmap, vals, locals, used_vals),
+      )
+    Call(callee, targs, args) =>
+      Call(
+        qualify_expr_for_mod(callee, mod_name, tmap, vals, locals, used_vals),
+        targs.map(fn(t) { rename_ty(t, tmap) }),
+        args.map(fn(a) {
+          {
+            ..a,
+            value: qualify_expr_for_mod(
+              a.value,
+              mod_name,
+              tmap,
+              vals,
+              locals,
+              used_vals,
+            ),
+          }
+        }),
+      )
+    Field(recv, fname) =>
+      Field(
+        qualify_expr_for_mod(recv, mod_name, tmap, vals, locals, used_vals),
+        fname,
+      )
+    Index(a, b) =>
+      Index(
+        qualify_expr_for_mod(a, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(b, mod_name, tmap, vals, locals, used_vals),
+      )
+    Cast(x, ty) =>
+      Cast(
+        qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
+        rename_ty(ty, tmap),
+      )
+    TupleExpr(es) =>
+      TupleExpr(
+        es.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    ArrayLit(es) =>
+      ArrayLit(
+        es.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    BlockExpr(blk) =>
+      BlockExpr(
+        qualify_block_for_mod(blk, mod_name, tmap, vals, locals, used_vals),
+      )
+    If(c, tb, eb) =>
+      If(
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(tb, mod_name, tmap, vals, locals, used_vals),
+        eb.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    TryCatch(blk, arms) =>
+      TryCatch(
+        qualify_block_for_mod(blk, mod_name, tmap, vals, locals, used_vals),
+        arms.map(fn(a) {
+          {
+            ..a,
+            body: qualify_expr_for_mod(
+              a.body,
+              mod_name,
+              tmap,
+              vals,
+              locals,
+              used_vals,
+            ),
+          }
+        }),
+      )
+    TryResult(x) =>
+      TryResult(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Raise(x) =>
+      Raise(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Propagate(x) =>
+      Propagate(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Assert(x) =>
+      Assert(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
+    Range(s, e2, inc) =>
+      Range(
+        s.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+        e2.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+        inc,
+      )
+    _ => rename_expr(e, tmap, Map([]), locals)
+  }
+}
+
+///|
+fn qualify_stmt_for_mod(
+  s : @ir.Stmt,
+  mod_name : String,
+  tmap : Map[String, String],
+  vals : Map[String, Bool],
+  locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
+) -> @ir.Stmt {
+  match s {
+    Let(p, is_mut, ty, init_opt, else_opt) =>
+      Let(
+        rename_pat(p, tmap, Map([]), locals),
+        is_mut,
+        rename_ty(ty, tmap),
+        init_opt.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+        else_opt.map(fn(b) {
+          qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    TryFinally(body, defers) =>
+      TryFinally(
+        qualify_block_for_mod(body, mod_name, tmap, vals, locals, used_vals),
+        defers.map(fn(d) {
+          qualify_expr_for_mod(d, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    Assign(op, lhs, rhs) =>
+      Assign(
+        op,
+        qualify_expr_for_mod(lhs, mod_name, tmap, vals, locals, used_vals),
+        qualify_expr_for_mod(rhs, mod_name, tmap, vals, locals, used_vals),
+      )
+    Return(e_opt) =>
+      Return(
+        e_opt.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    Break(l, e_opt) =>
+      Break(
+        l,
+        e_opt.map(fn(x) {
+          qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals)
+        }),
+      )
+    Continue(_) => s
+    While(l, c, b) =>
+      While(
+        l,
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
+      )
+    WhileLet(l, p, c, b) =>
+      WhileLet(
+        l,
+        rename_pat(p, tmap, Map([]), locals),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
+      )
+    For(l, p, c, b) =>
+      For(
+        l,
+        rename_pat(p, tmap, Map([]), locals),
+        qualify_expr_for_mod(c, mod_name, tmap, vals, locals, used_vals),
+        qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals),
+      )
+    Loop(l, b) =>
+      Loop(l, qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals))
+    ExprStmt(e) =>
+      ExprStmt(qualify_expr_for_mod(e, mod_name, tmap, vals, locals, used_vals))
+  }
+}
+
+///|
+fn qualify_block_for_mod(
+  b : @ir.Block,
+  mod_name : String,
+  tmap : Map[String, String],
+  vals : Map[String, Bool],
+  locals : Map[String, Bool],
+  used_vals : Map[String, Bool],
+) -> @ir.Block {
+  {
+    stmts: b.stmts.map(fn(s) {
+      qualify_stmt_for_mod(s, mod_name, tmap, vals, locals, used_vals)
+    }),
+  }
+}
+
+///|
+fn qualify_test_for_mod(
+  t : @ir.TestDef,
+  mod_name : String,
+  types : Map[String, Bool],
+  vals : Map[String, Bool],
+  used_vals : Map[String, Bool],
+) -> @ir.TestDef {
+  let tmap : Map[String, String] = Map([])
+  types.each(fn(k, _) { tmap[k] = mod_name + "." + k })
+  let locals : Map[String, Bool] = Map([])
+  for p in t.params {
+    locals[p.name] = true
+  }
+  collect_block_locals(t.body, locals)
+  {
+    ..t,
+    params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
+    body: qualify_block_for_mod(t.body, mod_name, tmap, vals, locals, used_vals),
+  }
+}
+
+///|
 fn collect_module_names(
   m : @ir.Module,
   types : Map[String, Bool],
@@ -790,6 +1057,22 @@ fn rel_vfs_path(
 }
 
 ///|
+fn parse_nonneg_int(s : String) -> Int? {
+  if s.length() == 0 {
+    return None
+  }
+  let mut acc = 0
+  for ch in s {
+    let cp = ch.to_int()
+    if cp < '0'.to_int() || cp > '9'.to_int() {
+      return None
+    }
+    acc = acc * 10 + (cp - '0'.to_int())
+  }
+  Some(acc)
+}
+
+///|
 fn main {
   let dir = js_env("BMOON_CORPUS_DIR")
   if dir.length() == 0 {
@@ -887,15 +1170,86 @@ fn main {
   let mut total_gen_lines = 0
   let mut total_gen_bytes = 0
   let mut written_modules = 0
+  let mut total_emitted_tests = 0
+  let all_skipped_tests : Array[@moonbit.SkippedTest] = []
   let mod_by_name : Map[String, @ir.Module] = Map([])
   for m in lowered.modules {
     mod_by_name[m.name] = m
   }
+  // Hoist integration tests in non-root modules (such as `js.parse`) that
+  // reference root `js` into `js`, qualifying references to their origin module.
+  let hoisted_js_tests : Array[@ir.TestDef] = []
+  let hoisted_exports : Map[String, Map[String, Bool]] = Map([])
+  if mod_by_name.contains("js") {
+    for m in lowered.modules {
+      if m.name == "js" || m.name == "js.sym" || m.name == "js.wasm" {
+        continue
+      }
+      let mod_types : Map[String, Bool] = Map([])
+      let mod_vals : Map[String, Bool] = Map([])
+      collect_module_names(m, mod_types, mod_vals)
+      if m.name == "js.parse" {
+        match mod_by_name.get("js.ast") {
+          Some(ast_m) => collect_module_names(ast_m, mod_types, mod_vals)
+          None => ()
+        }
+      }
+      let used_vals : Map[String, Bool] = Map([])
+      for t in m.tests {
+        if t.params.length() == 0 && @moonbit.test_uses_root_js(t) {
+          hoisted_js_tests.push(
+            qualify_test_for_mod(t, m.name, mod_types, mod_vals, used_vals),
+          )
+        }
+      }
+      if used_vals.length() > 0 {
+        hoisted_exports[m.name] = used_vals
+      }
+    }
+  }
   for m in lowered.modules {
     let emit_mod = if m.name == "js.parse" {
-      match mod_by_name.get("js.ast") {
+      let merged_parse = match mod_by_name.get("js.ast") {
         Some(ast_m) => merge_ir_modules("js.parse", [ast_m, m])
         None => m
+      }
+      if mod_by_name.contains("js") {
+        let kept_tests : Array[@ir.TestDef] = []
+        for t in merged_parse.tests {
+          if !(t.params.length() == 0 && @moonbit.test_uses_root_js(t)) {
+            kept_tests.push(t)
+          }
+        }
+        let exported_fns = match hoisted_exports.get("js.parse") {
+          Some(used_vals) =>
+            merged_parse.functions.map(fn(f) {
+              if f.receiver == None && used_vals.contains(f.name) {
+                { ..f, is_pub: true }
+              } else {
+                f
+              }
+            })
+          None => merged_parse.functions
+        }
+        let exported_consts = match hoisted_exports.get("js.parse") {
+          Some(used_vals) =>
+            merged_parse.consts.map(fn(c) {
+              if used_vals.contains(c.name) {
+                { ..c, is_pub: true }
+              } else {
+                c
+              }
+            })
+          None => merged_parse.consts
+        }
+        {
+          ..merged_parse,
+          functions: exported_fns,
+          consts: exported_consts,
+          tests: kept_tests,
+        }
+      } else {
+        merged_parse
       }
     } else if m.name == "js" {
       let js_types : Map[String, Bool] = Map([])
@@ -978,7 +1332,19 @@ fn main {
         }
         None => ()
       }
-      merge_ir_modules("js", scc)
+      let merged_js = merge_ir_modules("js", scc)
+      if hoisted_js_tests.length() > 0 {
+        let all_js_tests : Array[@ir.TestDef] = []
+        for t in merged_js.tests {
+          all_js_tests.push(t)
+        }
+        for t in hoisted_js_tests {
+          all_js_tests.push(t)
+        }
+        { ..merged_js, tests: all_js_tests }
+      } else {
+        merged_js
+      }
     } else {
       m
     }
@@ -1048,21 +1414,62 @@ fn main {
           )
         }
         written_modules = written_modules + 1
+        total_emitted_tests = total_emitted_tests + emitted.emitted_tests
+        for sk in emitted.skipped_tests {
+          all_skipped_tests.push(sk)
+        }
       }
     }
     println(
-      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
+      "MODULE \{m.name} structs=\{m.structs.length()} enums=\{m.enums.length()} fns=\{m.functions.length()} tests=\{m.tests.length()} emitted_tests=\{emitted.emitted_tests} skipped_tests=\{emitted.skipped_tests.length()} gen_lines=\{lines} imports=[\{imp_buf.to_string()}]",
     )
   }
+  for sk in all_skipped_tests {
+    println(
+      "SKIPPED_TEST module=\{sk.module_name} reason=\{sk.reason} name=\{sk.name}",
+    )
+  }
+  println(
+    "TEST_AUDIT lowered=\{ls.tests_count} emitted=\{total_emitted_tests} skipped=\{all_skipped_tests.length()}",
+  )
   println(
     "CODEGEN_SUMMARY modules=\{lowered.modules.length()} lines=\{total_gen_lines} chars=\{total_gen_bytes} written=\{written_modules}",
   )
   let strict = js_env("BMOON_CORPUS_STRICT")
+  let mut audit_failed = false
+  if out_dir.length() > 0 &&
+    total_emitted_tests + all_skipped_tests.length() != ls.tests_count {
+    println(
+      "TEST_AUDIT_FAIL accounted=\{total_emitted_tests + all_skipped_tests.length()} != lowered=\{ls.tests_count}",
+    )
+    audit_failed = true
+  }
+  match parse_nonneg_int(js_env("BMOON_MAX_SKIPPED_TESTS")) {
+    Some(max_skip) =>
+      if all_skipped_tests.length() > max_skip {
+        println(
+          "TEST_AUDIT_FAIL skipped=\{all_skipped_tests.length()} > max_skipped=\{max_skip}",
+        )
+        audit_failed = true
+      }
+    None => ()
+  }
+  match parse_nonneg_int(js_env("BMOON_MIN_EMITTED_TESTS")) {
+    Some(min_emit) =>
+      if total_emitted_tests < min_emit {
+        println(
+          "TEST_AUDIT_FAIL emitted=\{total_emitted_tests} < min_emitted=\{min_emit}",
+        )
+        audit_failed = true
+      }
+    None => ()
+  }
   if strict == "1" &&
     (
       ok_lex != files.length() ||
       ok_parse != files.length() ||
-      lowered.errors.length() != 0
+      lowered.errors.length() != 0 ||
+      audit_failed
     ) {
     js_exit(1)
   }

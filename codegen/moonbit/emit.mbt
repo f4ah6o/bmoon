@@ -26,10 +26,20 @@ priv struct EmitCtx {
 }
 
 ///|
-/// Output of MoonBit code generation along with discovered package dependencies.
+/// A Blood test that was not emitted as a runnable MoonBit `test` block.
+pub(all) struct SkippedTest {
+  module_name : String
+  name : String
+  reason : String
+}
+
+///|
+/// Output of MoonBit code generation along with discovered package dependencies and test audit metadata.
 pub(all) struct EmittedModule {
   code : String
   uses_runtime : Bool
+  emitted_tests : Int
+  skipped_tests : Array[SkippedTest]
 }
 
 ///|
@@ -1401,6 +1411,31 @@ pub fn emit_module_with_ext(
 }
 
 ///|
+/// Return true if a Blood test body references root module `js`.
+pub fn test_uses_root_js(t : @ir.TestDef) -> Bool {
+  block_uses_root_js(t.body)
+}
+
+///|
+fn deterministic_test_seeds(ty : @ir.TypeRef) -> Array[String]? {
+  match ty {
+    @ir.U64 =>
+      Some([
+        "0UL", "1UL", "2UL", "42UL", "0x9e3779b97f4a7c15UL", "0xbf58476d1ce4e5b9UL",
+        "0x94d049bb133111ebUL", "0xffffffffffffffffUL",
+      ])
+    @ir.I64 =>
+      Some([
+        "0L", "1L", "-1L", "42L", "0x7fffffffffffffffL", "-0x7fffffffffffffffL",
+      ])
+    @ir.U32 => Some(["0U", "1U", "2U", "42U", "0x9e3779b9U", "0xffffffffU"])
+    @ir.I32 => Some(["0", "1", "-1", "42", "2147483647", "-2147483648"])
+    @ir.Bool => Some(["false", "true"])
+    _ => None
+  }
+}
+
+///|
 /// Emit Pure MoonBit source code and discovered dependency metadata (such as `@runtime` usage).
 pub fn emit_module_with_ext_info(
   m : @ir.Module,
@@ -1899,6 +1934,8 @@ pub fn emit_module_with_ext_info(
     buf.write_string("}\n")
   }
   // Tests
+  let mut emitted_tests = 0
+  let skipped_tests : Array[SkippedTest] = []
   for t in m.tests {
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
@@ -1906,22 +1943,95 @@ pub fn emit_module_with_ext_info(
         buf.write_string("// skipped integration test requiring root module 'js': ")
         buf.write_string(t.name)
         buf.write_char('\n')
+        skipped_tests.push({
+          module_name: m.name,
+          name: t.name,
+          reason: "requires_root_js",
+        })
       } else {
         buf.write_string("test \"")
         buf.write_string(t.name)
         buf.write_string("\" {\n")
         emit_unit_block_stmts(buf, t.body, 1, ctx)
         buf.write_string("}\n")
+        emitted_tests = emitted_tests + 1
       }
     } else {
-      buf.write_string("// parameterized test: ")
-      buf.write_string(t.name)
-      buf.write_char('\n')
+      let maybe_seeds = if t.params.length() == 1 {
+        deterministic_test_seeds(t.params[0].ty)
+      } else {
+        None
+      }
+      match maybe_seeds {
+        Some(seeds) => {
+          let p = t.params[0]
+          let pname = escape_ident(p.name)
+          let pty_str = emit_type_with_imports(p.ty, pkg_imports)
+          let test_vars : Map[String, @ir.TypeRef] = Map([])
+          ctx.var_types.each(fn(k, v) { test_vars[k] = v })
+          if p.ty != @ir.Infer {
+            test_vars[p.name] = p.ty
+          }
+          let test_ctx : EmitCtx = { ..ctx, var_types: test_vars }
+          buf.write_string("test \"")
+          buf.write_string(t.name)
+          buf.write_string("\" {\n  let _bmoon_run = fn(")
+          buf.write_string(pname)
+          buf.write_string(" : ")
+          buf.write_string(pty_str)
+          buf.write_string(") -> Unit raise {\n")
+          if p.is_mut || block_directly_mutates_var(t.body, p.name, test_ctx) {
+            buf.write_string("    let mut ")
+            buf.write_string(pname)
+            buf.write_string(" = ")
+            buf.write_string(pname)
+            buf.write_char('\n')
+          }
+          emit_unit_block_stmts(buf, t.body, 2, test_ctx)
+          buf.write_string("  }\n  let _bmoon_seeds : Array[")
+          buf.write_string(pty_str)
+          buf.write_string("] = [")
+          for i = 0; i < seeds.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            buf.write_string(seeds[i])
+          }
+          buf.write_string(
+            "]\n  for _bmoon_seed in _bmoon_seeds {\n    _bmoon_run(_bmoon_seed)\n  }\n}\n",
+          )
+          emitted_tests = emitted_tests + 1
+        }
+        None => {
+          let pbuf = StringBuilder()
+          for i = 0; i < t.params.length(); i = i + 1 {
+            if i > 0 {
+              pbuf.write_string(", ")
+            }
+            pbuf.write_string(t.params[i].name)
+            pbuf.write_string(": ")
+            pbuf.write_string(
+              emit_type_with_imports(t.params[i].ty, pkg_imports),
+            )
+          }
+          let reason = "parameterized(" + pbuf.to_string() + ")"
+          buf.write_string("// parameterized test: ")
+          buf.write_string(t.name)
+          buf.write_string(" [")
+          buf.write_string(reason)
+          buf.write_string("]\n")
+          skipped_tests.push({
+            module_name: m.name,
+            name: t.name,
+            reason,
+          })
+        }
+      }
     }
   }
   let code = buf.to_string()
   let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
-  { code, uses_runtime }
+  { code, uses_runtime, emitted_tests, skipped_tests }
 }
 
 ///|
