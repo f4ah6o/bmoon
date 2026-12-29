@@ -69,6 +69,185 @@ fn rewrite_std_callee(path : String) -> String? {
 }
 
 ///|
+fn unwrap_ref_var(e : @ir.Expr) -> String? {
+  match e {
+    Var(name) => Some(name)
+    Unary(op, inner) =>
+      if op == "mut" || op == "&mut" || op == "&" {
+        unwrap_ref_var(inner)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+fn expr_uses_var(e : @ir.Expr, name : String) -> Bool {
+  match e {
+    Var(v) => v == name
+    Call(callee, _, args) => {
+      if expr_uses_var(callee, name) {
+        return true
+      }
+      for a in args {
+        if expr_uses_var(a.value, name) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => expr_uses_var(inner, name)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_uses_var(a, name) || expr_uses_var(b, name)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if expr_uses_var(x, name) {
+          return true
+        }
+      }
+      false
+    }
+    StringInterp(parts) => {
+      for p in parts {
+        match p {
+          InterpExpr(x) => if expr_uses_var(x, name) { return true }
+          InterpLit(_) => ()
+        }
+      }
+      false
+    }
+    ListComp(body, _, iter, g) =>
+      expr_uses_var(body, name) ||
+      expr_uses_var(iter, name) ||
+      (match g {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(v) => if expr_uses_var(v, name) { return true }
+          None => if f.0 == name { return true }
+        }
+      }
+      match spread {
+        Some(s) => expr_uses_var(s, name)
+        None => false
+      }
+    }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      block_uses_var(blk, name)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
+      expr_uses_var(c, name) ||
+      block_uses_var(tb, name) ||
+      (match eb {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    Match(scrut, arms) => {
+      if expr_uses_var(scrut, name) {
+        return true
+      }
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => if expr_uses_var(g, name) { return true }
+          None => ()
+        }
+        if expr_uses_var(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    TryCatch(blk, arms) => {
+      if block_uses_var(blk, name) {
+        return true
+      }
+      for arm in arms {
+        if expr_uses_var(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    Closure(_, _, body) => expr_uses_var(body, name)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
+      expr_uses_var(c, name) || block_uses_var(blk, name)
+    Range(s, e, _) =>
+      (match s {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      }) ||
+      (match e {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      })
+    Resume(e_opt) | ReturnExpr(e_opt) | BreakExpr(_, e_opt) =>
+      match e_opt {
+        Some(x) => expr_uses_var(x, name)
+        None => false
+      }
+    _ => false
+  }
+}
+
+///|
+fn stmt_uses_var(stmt : @ir.Stmt, name : String) -> Bool {
+  match stmt {
+    Assign(_, lhs, rhs) => expr_uses_var(lhs, name) || expr_uses_var(rhs, name)
+    Let(_, _, _, init_opt, else_opt) =>
+      (match init_opt {
+        Some(e) => expr_uses_var(e, name)
+        None => false
+      }) ||
+      (match else_opt {
+        Some(b) => block_uses_var(b, name)
+        None => false
+      })
+    TryFinally(body, defers) => {
+      if block_uses_var(body, name) {
+        return true
+      }
+      for d in defers {
+        if expr_uses_var(d, name) {
+          return true
+        }
+      }
+      false
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) => expr_uses_var(e, name)
+        None => false
+      }
+    Continue(_) => false
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+      expr_uses_var(c, name) || block_uses_var(b, name)
+    Loop(_, b) => block_uses_var(b, name)
+    ExprStmt(e) => expr_uses_var(e, name)
+  }
+}
+
+///|
+fn block_uses_var(blk : @ir.Block, name : String) -> Bool {
+  for stmt in blk.stmts {
+    if stmt_uses_var(stmt, name) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn expr_directly_mutates_var(
   e : @ir.Expr,
   name : String,
@@ -87,9 +266,9 @@ fn expr_directly_mutates_var(
         match ref_flags {
           Some(flags) =>
             if i < flags.length() && flags[i] {
-              match args[i].value {
-                Var(v) => if v == name { return true }
-                _ => ()
+              match unwrap_ref_var(args[i].value) {
+                Some(v) => if v == name { return true }
+                None => ()
               }
             }
           None => ()
@@ -428,7 +607,15 @@ fn emit_stmt(
     For(_, pat, iter, body) => {
       emit_indent(buf, indent)
       buf.write_string("for ")
-      emit_pattern(buf, pat, ctx)
+      match pat {
+        PatIdent(vname, _) =>
+          if block_uses_var(body, vname) {
+            emit_pattern(buf, pat, ctx)
+          } else {
+            buf.write_char('_')
+          }
+        _ => emit_pattern(buf, pat, ctx)
+      }
       buf.write_string(" in ")
       emit_expr(buf, iter, indent, ctx)
       buf.write_string(" {\n")
@@ -756,12 +943,12 @@ fn emit_expr(
         Some(flags) =>
           for i = 0; i < args.length(); i = i + 1 {
             if i < flags.length() && flags[i] {
-              match args[i].value {
-                Var(vname) =>
+              match unwrap_ref_var(args[i].value) {
+                Some(vname) =>
                   if !ctx.ref_params.contains(vname) {
                     ref_binds.push((i, vname))
                   }
-                _ => ()
+                None => ()
               }
             }
           }
@@ -793,6 +980,24 @@ fn emit_expr(
             }
           }
           if !handled {
+            let is_ref_param = match ref_flags {
+              Some(fl) => i < fl.length() && fl[i]
+              None => false
+            }
+            if is_ref_param {
+              match unwrap_ref_var(args[i].value) {
+                Some(vname) =>
+                  if ctx.ref_params.contains(vname) {
+                    buf.write_string(escape_ident(vname))
+                    continue
+                  }
+                None => ()
+              }
+              buf.write_string("Ref(")
+              emit_expr(buf, args[i].value, indent, ctx)
+              buf.write_char(')')
+              continue
+            }
             let needs_bs = match bs_flags {
               Some(fl) => i < fl.length() && fl[i]
               None => false
@@ -821,13 +1026,13 @@ fn emit_expr(
           None => false
         }
         if is_ref_param {
-          match args[i].value {
-            Var(vname) =>
+          match unwrap_ref_var(args[i].value) {
+            Some(vname) =>
               if ctx.ref_params.contains(vname) {
                 buf.write_string(escape_ident(vname))
                 continue
               }
-            _ => ()
+            None => ()
           }
           buf.write_string("Ref(")
           emit_expr(buf, args[i].value, indent, ctx)
