@@ -94,13 +94,9 @@ jobs:
             grep -oE '^Error: \[[0-9]+\]' /tmp/js_check.log | sort | uniq -c | sort -rn
             echo "=== Top error messages ==="
             grep '╰' /tmp/js_check.log | grep -v 'Warning' | sed 's/.*╰[─ ]*//' | sort | uniq -c | sort -rn | head -n 40
-            echo "=== Context: Block? (45450-45470), script_cache.trees, copy_from_slice ==="
-            sed -n '45450,45470p' generated/js/module.mbt
-            echo "--- script_cache.trees ---"
-            grep -n -C 2 'script_cache\.trees' generated/js/module.mbt | head -n 30
-            echo "--- copy_from_slice ---"
-            grep -n -C 1 'copy_from_slice' generated/js/module.mbt | head -n 20
-            echo "--- html / String / tuples / break ---"
-            grep -B 3 -A 3 -E 'which is a String type|identifier html|tuples are not mutable|not expected to yield a value|type Error, which is a abstract' /tmp/js_check.log | head -n 55
+            echo "=== Context: break true (19160-19178), Error struct, Constr Some/None ==="
+            sed -n '19160,19178p' generated/js/module.mbt
+            echo "--- Constr Type Mismatch / Error / dbg / Standard / UInt64? ---"
+            grep -B 4 -A 2 -E 'Constr Type Mismatch|type Error, which is a abstract|identifier dbg|identifier Standard|Type UInt64\?|Type Int\?|has no method _bmoon_copy|has no method push\.' /tmp/js_check.log | head -n 75
             exit 1
           }

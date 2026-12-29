@@ -45,6 +45,7 @@ pub(all) struct WebOptions {
 ///|
 pub(all) struct WebScriptCache {
   mut enabled : Bool
+  mut trees : Array[UInt]
 }
 
 ///|
@@ -128,7 +129,7 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
     html_api: {
       bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
-    script_cache: { enabled: false },
+    script_cache: { enabled: false, trees: [] },
     o: { scripts: false, memory_limit: 0UL, timings: false, random_seed: 0UL },
     cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: {
@@ -154,6 +155,33 @@ pub fn[P] WebHost::offline() -> WebHost[P] {
 pub fn[P] WebHost::page_time_ms(self : WebHost[P]) -> Double {
   let _ = self
   0.0
+}
+
+///|
+pub fn[P] WebHost::live_cause(self : WebHost[P]) -> WebCause {
+  self.cause
+}
+
+///|
+pub fn[P] WebHost::close(self : WebHost[P]) -> Unit {
+  let _ = self
+}
+
+///|
+pub fn html_encoding_name(label : String) -> String? {
+  let s = text_ascii_lower(label)
+  if s == "utf-8" || s == "utf8" {
+    Some("utf-8")
+  } else if s.length() > 0 {
+    Some(s)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn[B : ToByteArray] html_decode(bytes : B, _label : String) -> String {
+  text_from_utf8_lossy(bytes)
 }
 
 ///|

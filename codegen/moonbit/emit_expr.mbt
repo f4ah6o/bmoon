@@ -141,6 +141,8 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.buf.copy_within" => Some("@runtime.buf_copy_within")
     "std.buf.copy_from_slice" => Some("@runtime.buf_copy_from_slice")
     "std.url.resolve" => Some("@runtime.url_resolve")
+    "html.encoding_name" => Some("@runtime.html_encoding_name")
+    "html.decode" => Some("@runtime.html_decode")
     "std.sys.Fs.read_text" => Some("@runtime.fs_read_text")
     "unorm.id_start" => Some("@runtime.unorm_id_start")
     "unorm.id_continue" => Some("@runtime.unorm_id_continue")
@@ -507,6 +509,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "std.num.parse_i64" => return @ir.I64
             "std.bytes.find_byte" | "std.bytes.rfind_byte" =>
               return @ir.Option(@ir.U64)
+            "html.encoding_name" => return @ir.Option(@ir.Str)
             "std.bytes.encode_utf8_at" => return @ir.U64
             "std.crypto.sha256"
             | "std.enc.base64_decode_vec"
@@ -530,7 +533,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.text.repeat"
             | "std.text.join"
             | "std.text.ascii_lower_str"
-            | "std.url.resolve"
+            | "html.decode"
             | "std.sys.Fs.read_text"
             | "unorm.lower"
             | "unorm.upper"
@@ -2240,6 +2243,47 @@ fn emit_stmt(
       buf.write_string("_defer_res\n")
     }
     Assign(op, lhs, rhs) => {
+      // Desugar mutable tuple element assignment: `t.k = v` -> `{ let _t = t; t = (_t.0, ..., v, ...) }`
+      match lhs {
+        Field(base, fname) if op == "=" &&
+          (fname == "0" || fname == "1" || fname == "2" || fname == "3") =>
+          match resolve_alias_type(infer_expr_type(base, ctx), ctx) {
+            @ir.Tuple(elems) => {
+              let target_i = if fname == "0" {
+                0
+              } else if fname == "1" {
+                1
+              } else if fname == "2" {
+                2
+              } else {
+                3
+              }
+              if target_i < elems.length() {
+                emit_indent(buf, indent)
+                buf.write_string("{ let _tup_old = ")
+                emit_expr(buf, base, indent, ctx)
+                buf.write_string("; ")
+                emit_expr(buf, base, indent, ctx)
+                buf.write_string(" = (")
+                for k = 0; k < elems.length(); k = k + 1 {
+                  if k > 0 {
+                    buf.write_string(", ")
+                  }
+                  if k == target_i {
+                    emit_expr_with_hint(buf, rhs, elems[k], indent, ctx, false)
+                  } else {
+                    buf.write_string("_tup_old.")
+                    buf.write_string(k.to_string())
+                  }
+                }
+                buf.write_string(") }\n")
+                return
+              }
+            }
+            _ => ()
+          }
+        _ => ()
+      }
       emit_indent(buf, indent)
       let desugar_binop : String? = match op {
         "|=" => Some("|")
@@ -3822,6 +3866,38 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
+          if meth == "copy_from_slice" && args.length() == 4 {
+            buf.write_string("@runtime.buf_copy_from_slice(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[3].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if (meth == "view_range" || meth == "slice_mut") && args.length() == 2 {
+            buf.write_string("@runtime.slice(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", @runtime.to_i32(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string("), @runtime.to_i32(")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("))")
+            return
+          }
+          if meth == "drain_with" && args.length() == 1 {
+            buf.write_string("@runtime.array_drain_with(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_string(", ")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if meth == "slice" && args.length() == 2 {
             let has_user_slice = match infer_expr_type(recv, ctx) {
               @ir.Named(tname, _) => {
@@ -4699,11 +4775,11 @@ fn emit_expr(
       buf.write_char('}')
     }
     TryCatch(body, arms) => {
-      // Option unwrap: `try { opt_expr } catch { _ => default }` -> `match opt_expr { Some(_v) => _v; None => default }`
+      // Option unwrap: `try { opt_expr } catch { _ | NotFound => default }` -> `match opt_expr { Some(_v) => _v; None => default }`
       if body.stmts.length() == 1 && arms.length() == 1 {
         let arm_uses_err = match arms[0].pat {
           Some(@ir.PatIdent(ename, _)) => expr_uses_var(arms[0].body, ename)
-          Some(@ir.PatVariant(_, _, _, _, _)) => true
+          Some(@ir.PatVariant(_, vname, _, _, _)) => vname != "NotFound"
           _ => false
         }
         if !arm_uses_err {

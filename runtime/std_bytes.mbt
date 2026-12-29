@@ -864,6 +864,25 @@ pub impl[T] BloodClone for T? with blood_clone(self) {
 }
 
 ///|
+pub impl[A, B] BloodClone for (A, B) with blood_clone(self) {
+  self
+}
+
+///|
+pub impl[A, B, C] BloodClone for (A, B, C) with blood_clone(self) {
+  self
+}
+
+///|
+pub fn[T] array_drain_with(arr : Array[T], f : (T) -> Unit) -> Unit {
+  let items = arr.copy()
+  arr.clear()
+  for x in items {
+    f(x)
+  }
+}
+
+///|
 pub fn[T : BloodClone] blood_clone(x : T) -> T {
   x.blood_clone()
 }
@@ -1177,11 +1196,11 @@ pub fn[T, A : BloodNum, B : BloodNum, C : BloodNum] buf_copy_from_slice(
 }
 
 ///|
-pub fn url_resolve(_base : String, rel : String) -> String raise {
+pub fn url_resolve(_base : String, rel : String) -> ParsedUrl raise Malformed {
   if rel.length() == 0 {
     raise Malformed(at=0UL)
   }
-  rel
+  { scheme: "", host: "", path: rel, raw: rel, text: rel }
 }
 
 ///|
