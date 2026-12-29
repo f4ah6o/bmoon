@@ -88,9 +88,7 @@ jobs:
           moon test generated/js_regexp --target native
           moon check generated/js_parse
           moon test generated/js_parse --target native || {
-            echo "=== Program::list (1315..1335) ==="
-            nl -ba generated/js_parse/module.mbt | sed -n '1315,1335p'
-            echo "=== each_function (5100..5165) ==="
-            nl -ba generated/js_parse/module.mbt | sed -n '5100,5165p'
+            echo "=== reparse (5000..5102) ==="
+            nl -ba generated/js_parse/module.mbt | sed -n '5000,5102p'
             exit 1
           }
