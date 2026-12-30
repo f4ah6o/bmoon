@@ -380,8 +380,9 @@ jobs:
             echo "ERROR: unexpected external JS runtime dependency"
             exit 1
           fi
-          if strings "${BIN}" | grep -E 'fs_register_text|pkg/engine/js/.*\.blood' | head -n 5 | grep -q .; then
+          if strings "${BIN}" | grep -E 'fs_register_text|pkg/engine/js/.*\.blood' > /tmp/prod_bin_hits.txt; then
             echo "ERROR: Blood source or test VFS strings detected in production CLI binary"
+            head -n 5 /tmp/prod_bin_hits.txt
             exit 1
           fi
           echo "PROD_SEPARATION_BINARY_CLEAN_PASS"

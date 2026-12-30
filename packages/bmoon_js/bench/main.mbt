@@ -17,7 +17,19 @@ fn json_escape(s : String) -> String {
       '\n' => sb.write_string("\\n")
       '\r' => sb.write_string("\\r")
       '\t' => sb.write_string("\\t")
-      _ => sb.write_char(ch)
+      _ => {
+        let cp = ch.to_int()
+        if cp < 0x20 {
+          let hex = "0123456789abcdef"
+          sb.write_string("\\u00")
+          sb.write_char(
+            Int::unsafe_to_char(hex.code_unit_at((cp >> 4) & 0xf).to_int()),
+          )
+          sb.write_char(Int::unsafe_to_char(hex.code_unit_at(cp & 0xf).to_int()))
+        } else {
+          sb.write_char(ch)
+        }
+      }
     }
   }
   sb.write_char('"')

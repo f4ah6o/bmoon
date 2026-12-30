@@ -37,7 +37,7 @@
 
 ## In-Process Release Workload Benchmarks
 
-`bmoon-native` executes through `f4ah6o/bmoon_js/engine` (Pure MoonBit interpreter, no JIT/AOT); Node.js `v24.24.0` executes the identical JS source strings via `vm.runInNewContext` (or `vm.runInContext` for `repeated_eval_x200`).
+`bmoon-native` executes through `f4ah6o/bmoon_js/engine` (Pure MoonBit interpreter, no JIT/AOT); Node.js `v24.24.0` executes the identical JS source strings via `vm.runInNewContext` (or `vm.runInContext` for `repeated_eval_x200`). Note: `gc_pressure_5k` includes an explicit `ctx.collect_garbage()` call inside the timed window on `bmoon-native`, whereas Node.js executes without `--expose-gc`.
 
 | Workload | `bmoon-native` Median (ms) | `bmoon-native` p95 (ms) | Node.js `v24.24.0` Median (ms) | Node.js `v24.24.0` p95 (ms) | Anti-DCE Check |
 |---|---:|---:|---:|---:|---|
