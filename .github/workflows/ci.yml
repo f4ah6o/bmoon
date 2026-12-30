@@ -679,7 +679,8 @@ jobs:
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
 
       - name: Checkout read-only pinned heme, blood-browser, and pinned bmoon
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           checkout_pin() {
             local repo="$1" commit="$2" dest="$3"
             git init -q "$dest"
@@ -695,7 +696,8 @@ jobs:
           checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
 
       - name: Run comparator negative controls, double-gen determinism, pinned vs candidate diff, and temp heme tests
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           node scripts/check_heme_compat.mjs \
             --candidate-dir "${GITHUB_WORKSPACE}" \
             --pinned-bmoon-dir /tmp/bmoon-pinned \
