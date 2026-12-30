@@ -91,6 +91,26 @@ function countOccurrences(haystack, needle) {
   return count;
 }
 
+function logUnclassifiedDiff(rel, expectedText, actualPath) {
+  if (actualPath.includes("bmoon-compat-selftest-")) return;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bmoon-compat-diff-"));
+  try {
+    const expPath = path.join(tmpDir, "expected.mbt");
+    fs.writeFileSync(expPath, expectedText, "utf8");
+    const r = runCmd("diff", ["-U", "1", expPath, actualPath]);
+    const lines = (r.stdout || "").split("\n");
+    const maxLines = 300;
+    console.log(`=== UNCLASSIFIED_DIFF_BEGIN ${rel} (lines=${lines.length}) ===`);
+    console.log(lines.slice(0, maxLines).join("\n"));
+    if (lines.length > maxLines) {
+      console.log(`... (${lines.length - maxLines} more lines truncated)`);
+    }
+    console.log(`=== UNCLASSIFIED_DIFF_END ${rel} ===`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
   if (!manifest || !manifest.files) {
     return { ok: diffResult.ok, classified_files: 0, classified_hunks: 0, unclassified: diffResult.contentDiffs.map((d) => d.file) };
@@ -112,6 +132,7 @@ export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
   for (const rel of actualFiles) {
     const spec = manifest.files[rel];
     if (!spec || !Array.isArray(spec.hunks) || spec.hunks.length === 0) {
+      logUnclassifiedDiff(rel, fs.readFileSync(path.join(dirA, rel), "utf8"), path.join(dirB, rel));
       unclassified.push(`${rel}: not declared in semantic diff manifest`);
       continue;
     }
@@ -129,6 +150,7 @@ export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
     const shaTransformed = sha256Buf(Buffer.from(transformed, "utf8"));
     const shaActual = sha256File(path.join(dirB, rel));
     if (shaTransformed !== shaActual) {
+      logUnclassifiedDiff(rel, transformed, path.join(dirB, rel));
       unclassified.push(
         `${rel}: SHA-256 mismatch after applying ${spec.hunks.length} declared hunk(s) (expected ${shaTransformed}, got ${shaActual})`
       );
