@@ -20,6 +20,28 @@ Usage:
 `);
 }
 
+function emitCliError(cmd, message, wantJson) {
+  if (wantJson) {
+    console.log(JSON.stringify({
+      schema_version: '1.0.0',
+      command: cmd || '',
+      status: 'error',
+      diagnostics: [{
+        code: 'BM4001',
+        severity: 'error',
+        stage: 'cli',
+        file: '',
+        line: 0,
+        col: 0,
+        message,
+      }],
+    }));
+  } else {
+    console.error(`[BM4001] error(cli): ${message}`);
+  }
+  process.exit(2);
+}
+
 function parseArgs(argv) {
   const args = argv.slice(2);
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
@@ -27,6 +49,14 @@ function parseArgs(argv) {
     process.exit(0);
   }
   const cmd = args[0];
+  const wantJsonEarly = args.includes('--json') || cmd === 'report';
+  const takeVal = (flag, idx) => {
+    const v = args[idx + 1];
+    if (v === undefined || v.startsWith('-')) {
+      emitCliError(cmd, `option '${flag}' requires a value`, wantJsonEarly);
+    }
+    return v;
+  };
   const opts = {
     cmd,
     input: '',
@@ -45,41 +75,39 @@ function parseArgs(argv) {
   };
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
-    if (a === '-o' || a === '--out') opts.out = args[++i] || '';
-    else if (a === '--format') opts.format = args[++i] || '';
+    if (a === '-o' || a === '--out') { opts.out = takeVal(a, i); i++; }
+    else if (a === '--format') { opts.format = takeVal(a, i); i++; }
     else if (a === '--json') opts.format = 'json';
-    else if (a === '--module') opts.module = args[++i] || '';
-    else if (a === '--pkg-prefix') opts.pkgPrefix = args[++i] || '';
-    else if (a === '--runtime-pkg') opts.runtimePkg = args[++i] || '';
-    else if (a === '--runtime-path') opts.runtimePath = args[++i] || '';
-    else if (a === '--compat') opts.compat = args[++i] || 'generic';
+    else if (a === '--module') { opts.module = takeVal(a, i); i++; }
+    else if (a === '--pkg-prefix') { opts.pkgPrefix = takeVal(a, i); i++; }
+    else if (a === '--runtime-pkg') { opts.runtimePkg = takeVal(a, i); i++; }
+    else if (a === '--runtime-path') { opts.runtimePath = takeVal(a, i); i++; }
+    else if (a === '--compat') { opts.compat = takeVal(a, i); i++; }
     else if (a === '--prod') opts.prod = true;
     else if (a === '--force') opts.force = true;
     else if (a === '--differential') opts.differential = true;
-    else if (a === '--blood-bin') opts.bloodBin = args[++i] || '';
-    else if (a === '--targets') opts.targets = args[++i] || '';
+    else if (a === '--blood-bin') { opts.bloodBin = takeVal(a, i); i++; }
+    else if (a === '--targets') { opts.targets = takeVal(a, i); i++; }
     else if (a === '-h' || a === '--help') { usage(); process.exit(0); }
     else if (!a.startsWith('-') && !opts.input) opts.input = a;
     else {
-      console.error(`[BM4001] error(cli): unknown argument '${a}'`);
-      process.exit(2);
+      emitCliError(cmd, `unknown argument '${a}'`, wantJsonEarly);
     }
   }
   return opts;
 }
 
 const opts = parseArgs(process.argv);
+const wantJson = opts.format === 'json' || opts.cmd === 'report';
 
 if (!['check', 'transpile', 'report', 'test'].includes(opts.cmd)) {
-  console.error(`[BM4001] error(cli): unknown subcommand '${opts.cmd}'`);
-  usage();
-  process.exit(2);
+  if (!wantJson) usage();
+  emitCliError(opts.cmd, `unknown subcommand '${opts.cmd}'`, wantJson);
 }
 
 if (opts.cmd === 'test') {
   if (!opts.differential) {
-    console.error('[BM4001] error(cli): bmoon test currently requires --differential <dir>');
-    process.exit(2);
+    emitCliError('test', 'bmoon test currently requires --differential <dir>', wantJson);
   }
   const diffScript = path.join(REPO_ROOT, 'scripts', 'run_blood_differential.mjs');
   if (fs.existsSync(diffScript) && opts.bloodBin && fs.existsSync(opts.bloodBin)) {

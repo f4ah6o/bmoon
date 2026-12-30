@@ -73,6 +73,19 @@ fn runtime_dep_module_name(runtime_pkg : String) -> String {
 }
 
 ///|
+fn escape_moon_str(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    match ch {
+      '\\' => buf.write_string("\\\\")
+      '"' => buf.write_string("\\\"")
+      _ => buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
 fn emit_standalone_moon_mod(
   module_name : String,
   runtime_pkg : String,
@@ -81,13 +94,13 @@ fn emit_standalone_moon_mod(
 ) -> String {
   let buf = StringBuilder()
   buf.write_string("name = \"")
-  buf.write_string(module_name)
+  buf.write_string(escape_moon_str(module_name))
   buf.write_string("\"\n\nversion = \"0.1.0\"\n")
   if any_uses_runtime && runtime_dep_path.length() > 0 {
     let dep_mod = runtime_dep_module_name(runtime_pkg)
     if dep_mod != module_name {
       buf.write_string("\nimport {\n  \"")
-      buf.write_string(dep_mod)
+      buf.write_string(escape_moon_str(dep_mod))
       buf.write_string("@0.1.0\",\n}\n")
     }
   }
@@ -96,7 +109,7 @@ fn emit_standalone_moon_mod(
 
 ///|
 fn emit_standalone_moon_work(runtime_dep_path : String) -> String {
-  "members = [\n  \".\",\n  \"" + runtime_dep_path + "\",\n]\n"
+  "members = [\n  \".\",\n  \"" + escape_moon_str(runtime_dep_path) + "\",\n]\n"
 }
 
 ///|

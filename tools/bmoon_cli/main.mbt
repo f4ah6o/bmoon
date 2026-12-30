@@ -15,7 +15,7 @@ extern "js" fn js_list_blood_files(dir : String) -> String =
   #|     return out.join('\n');
   #|   }
   #|   function walk(d) {
-  #|     const entries = fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  #|     const entries = fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   #|     for (const e of entries) {
   #|       if (e.name.startsWith('.') || e.name === '_build' || e.name === 'target' || e.name === 'node_modules') continue;
   #|       const full = path.join(d, e.name);
@@ -84,6 +84,15 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
+fn hex_digit(n : Int) -> Char {
+  if n < 10 {
+    Int::unsafe_to_char(48 + n)
+  } else {
+    Int::unsafe_to_char(87 + n)
+  }
+}
+
+///|
 fn json_escape(s : String) -> String {
   let buf = StringBuilder()
   buf.write_char('"')
@@ -91,10 +100,21 @@ fn json_escape(s : String) -> String {
     match ch {
       '"' => buf.write_string("\\\"")
       '\\' => buf.write_string("\\\\")
+      '\b' => buf.write_string("\\b")
+      '\f' => buf.write_string("\\f")
       '\n' => buf.write_string("\\n")
       '\r' => buf.write_string("\\r")
       '\t' => buf.write_string("\\t")
-      _ => buf.write_char(ch)
+      _ => {
+        let cp = ch.to_int()
+        if cp < 0x20 {
+          buf.write_string("\\u00")
+          buf.write_char(hex_digit((cp >> 4) & 0xF))
+          buf.write_char(hex_digit(cp & 0xF))
+        } else {
+          buf.write_char(ch)
+        }
+      }
     }
   }
   buf.write_char('"')
@@ -323,10 +343,27 @@ fn main {
     inputs.push({ path: p, content: js_read_file(p) })
   }
 
-  let compat_mode : @pipeline.CompatMode = if compat_env == "blood-browser-js" {
+  let compat_mode : @pipeline.CompatMode = if compat_env == "" || compat_env == "generic" {
+    Generic
+  } else if compat_env == "blood-browser-js" {
     BloodBrowserJs
   } else {
-    Generic
+    let d : @pipeline.Diagnostic = {
+      code: "BM4001",
+      severity: Error,
+      stage: "cli",
+      file: "",
+      line: 0,
+      col: 0,
+      message: "invalid --compat mode '" + compat_env + "' (expected 'generic' or 'blood-browser-js')",
+    }
+    if is_json {
+      println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+    } else {
+      print_human_diags([d])
+    }
+    js_exit(2)
+    return
   }
   let compat_str = match compat_mode {
     Generic => "generic"
@@ -390,7 +427,7 @@ fn main {
       return
     }
     let guard_status = js_dir_guard_status(out_dir)
-    if (guard_status == 2 || guard_status == 3) && !force {
+    if guard_status == 3 || (guard_status == 2 && !force) {
       let reason = if guard_status == 3 {
         "output path exists and is not a directory"
       } else {
