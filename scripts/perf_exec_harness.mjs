@@ -272,17 +272,8 @@ function main() {
     const cmdB = path.join(wsB, 'cmd');
     fs.mkdirSync(cmdB, { recursive: true });
     fs.writeFileSync(
-      path.join(cmdB, 'moon.pkg.json'),
-      JSON.stringify(
-        {
-          'is-main': true,
-          'supported-targets': ['native'],
-          'native-stub': ['env_stub.c'],
-          import: [{ path: `perf/exec_b/${emittedPkgRel}`, alias: 'workloads' }],
-        },
-        null,
-        2,
-      ) + '\n',
+      path.join(cmdB, 'moon.pkg'),
+      `import {\n  "perf/exec_b/${emittedPkgRel}" @workloads,\n}\n\npkgtype(kind: "executable")\n\nsupported_targets = "native"\n\noptions(\n  "native-stub": [ "env_stub.c" ],\n)\n`,
     );
     fs.writeFileSync(path.join(cmdB, 'env_stub.c'), ENV_STUB_C);
     fs.writeFileSync(path.join(cmdB, 'main.mbt'), DRIVER_MAIN_MBT);
@@ -294,20 +285,11 @@ function main() {
       path.join(wsC, 'moon.mod.json'),
       JSON.stringify({ name: 'perf/exec_c', version: '0.1.0' }, null, 2) + '\n',
     );
-    fs.writeFileSync(path.join(wsC, 'workloads', 'moon.pkg.json'), '{}\n');
+    fs.writeFileSync(path.join(wsC, 'workloads', 'moon.pkg'), '// Hand-written MoonBit benchmark workloads\n');
     fs.copyFileSync(handSrc, path.join(wsC, 'workloads', 'workloads.mbt'));
     fs.writeFileSync(
-      path.join(wsC, 'cmd', 'moon.pkg.json'),
-      JSON.stringify(
-        {
-          'is-main': true,
-          'supported-targets': ['native'],
-          'native-stub': ['env_stub.c'],
-          import: [{ path: 'perf/exec_c/workloads', alias: 'workloads' }],
-        },
-        null,
-        2,
-      ) + '\n',
+      path.join(wsC, 'cmd', 'moon.pkg'),
+      `import {\n  "perf/exec_c/workloads" @workloads,\n}\n\npkgtype(kind: "executable")\n\nsupported_targets = "native"\n\noptions(\n  "native-stub": [ "env_stub.c" ],\n)\n`,
     );
     fs.writeFileSync(path.join(wsC, 'cmd', 'env_stub.c'), ENV_STUB_C);
     fs.writeFileSync(path.join(wsC, 'cmd', 'main.mbt'), DRIVER_MAIN_MBT);
