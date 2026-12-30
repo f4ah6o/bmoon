@@ -1,0 +1,57 @@
+namespace effects_catch
+
+pub struct ErrA {
+    pub code: i32
+}
+
+pub struct ErrB {
+    pub code: i32
+}
+
+fn step(mode: i32) -> i32 fails { ErrA, ErrB } {
+    if mode == 1 {
+        fail ErrA { code: 11 }
+    }
+    if mode == 2 {
+        fail ErrB { code: 22 }
+    }
+    100
+}
+
+fn reraise_a_handle_b(mode: i32) -> i32 fails { ErrA } {
+    try {
+        step(mode)?
+    } catch {
+        ErrB => 200
+        _ => ?
+    }
+}
+
+fn nested_partial_catch(mode: i32) -> i32 {
+    try {
+        let v = try {
+            step(mode)?
+        } catch {
+            ErrB => 50
+            _ => ?
+        }
+        v + 1
+    } catch {
+        ErrA => 22
+    }
+}
+
+test "catch reraise with question mark" {
+    let ok0 = try { reraise_a_handle_b(0)? } catch { ErrA => -1 }
+    let ok2 = try { reraise_a_handle_b(2)? } catch { ErrA => -1 }
+    let caught1 = try { reraise_a_handle_b(1)? } catch { ErrA => 11 }
+    assert ok0 == 100
+    assert ok2 == 200
+    assert caught1 == 11
+}
+
+test "nested catch propagates unhandled error to outer catch" {
+    assert nested_partial_catch(0) == 101
+    assert nested_partial_catch(2) == 51
+    assert nested_partial_catch(1) == 22
+}

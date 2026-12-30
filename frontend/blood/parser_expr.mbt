@@ -1790,7 +1790,12 @@ fn Parser::parse_catch_brace_or_arms(
       self.push_error("expected '=>' in catch arm", self.peek().span)
     }
     self.skip_newlines()
-    let body = self.parse_expr(true)
+    let body = if self.peek().kind == Question {
+      let q_tok = self.advance()
+      FailExpr(Ident("__bmoon_reraise__", q_tok.span), q_tok.span)
+    } else {
+      self.parse_expr(true)
+    }
     catches.push({ pat: Some(pat), body, span: arm_span })
     if self.peek().kind == Comma {
       let _ = self.advance()
