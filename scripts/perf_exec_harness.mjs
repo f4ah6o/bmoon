@@ -282,8 +282,8 @@ function main() {
     fs.mkdirSync(path.join(wsC, 'workloads'), { recursive: true });
     fs.mkdirSync(path.join(wsC, 'cmd'), { recursive: true });
     fs.writeFileSync(
-      path.join(wsC, 'moon.mod.json'),
-      JSON.stringify({ name: 'perf/exec_c', version: '0.1.0' }, null, 2) + '\n',
+      path.join(wsC, 'moon.mod'),
+      'name = "perf/exec_c"\n\nversion = "0.1.0"\n',
     );
     fs.writeFileSync(path.join(wsC, 'workloads', 'moon.pkg'), '// Hand-written MoonBit benchmark workloads\n');
     fs.copyFileSync(handSrc, path.join(wsC, 'workloads', 'workloads.mbt'));
