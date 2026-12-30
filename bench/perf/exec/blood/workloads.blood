@@ -1,0 +1,194 @@
+namespace perf.exec
+
+pub struct Point {
+    x: u64,
+    y: u64,
+    tag: u64,
+}
+
+pub enum StepOp {
+    Add(u64),
+    Mul(u64),
+    Shift(u64),
+    Flip,
+}
+
+pub fn run_int_agg(seed: u64, n: u64) -> u64 {
+    let mut state: u64 = seed ^ 0x9e3779b97f4a7c15u64
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        state = state * 6364136223846793005u64 + 1442695040888963407u64
+        let mixed: u64 = (state ^ (state >> 17)) ^ (i * 0x517cc1b727220a95u64)
+        acc = acc + ((mixed << 5) ^ (mixed >> 11))
+        i = i + 1u64
+    }
+    acc ^ state
+}
+
+pub fn run_array_scan(seed: u64, len: u64, rounds: u64) -> u64 {
+    if len == 0u64 {
+        return seed
+    }
+    let buf: Vec[u64] = Vec.filled(len, 0u64)
+    let mut st: u64 = seed ^ 0xa0761d6478bd642fu64
+    let mut i: u64 = 0u64
+    while i < len {
+        st = st * 6364136223846793005u64 + 1u64
+        buf[i] = st ^ i
+        i = i + 1u64
+    }
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let mut prev: u64 = buf[len - 1u64] ^ r
+        let mut j: u64 = 0u64
+        while j < len {
+            let cur: u64 = buf[j]
+            let nxt: u64 = (cur ^ prev) + (j * 1315423911u64) + r
+            buf[j] = nxt
+            prev = nxt >> 3
+            j = j + 1u64
+        }
+        r = r + 1u64
+    }
+    let mut sum: u64 = 0u64
+    let mut k: u64 = 0u64
+    while k < len {
+        sum = (sum * 31u64) ^ buf[k]
+        k = k + 1u64
+    }
+    sum
+}
+
+fn step_a(x: u64, k: u64) -> u64 {
+    ((x ^ (k * 0x9e3779b97f4a7c15u64)) + 0xbf58476d1ce4e5b9u64) ^ (x >> 13)
+}
+
+fn step_b(x: u64, k: u64) -> u64 {
+    let t: u64 = (x * 0x94d049bb133111ebu64) ^ k
+    t ^ (t >> 19)
+}
+
+fn step_c(x: u64, k: u64) -> u64 {
+    let t: u64 = x + (k << 7) + 17u64
+    (t << 3) ^ (t >> 9)
+}
+
+fn dispatch_step(x: u64, i: u64) -> u64 {
+    let sel: u64 = (x ^ i) & 3u64
+    if sel == 0u64 {
+        step_a(x, i)
+    } else if sel == 1u64 {
+        step_b(x, i)
+    } else if sel == 2u64 {
+        step_c(x, i)
+    } else {
+        step_a(step_c(x, i), i + 1u64)
+    }
+}
+
+pub fn run_branch_call(seed: u64, n: u64) -> u64 {
+    let mut x: u64 = seed ^ 0x123456789abcdef0u64
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        x = dispatch_step(x, i)
+        if (x & 1u64) == 0u64 {
+            acc = acc + (x ^ i)
+        } else {
+            acc = acc ^ (x + i)
+        }
+        i = i + 1u64
+    }
+    acc ^ x
+}
+
+fn apply_op(p: Point, op: StepOp) -> Point {
+    match op {
+        StepOp.Add(v) => Point { x: p.x + v, y: p.y ^ v, tag: p.tag + 1u64 },
+        StepOp.Mul(v) => Point { x: p.x * v + 1u64, y: p.y + (v >> 2), tag: p.tag + 2u64 },
+        StepOp.Shift(v) => Point { x: (p.x << 3) ^ (p.y >> 5), y: p.y + v, tag: p.tag + 3u64 },
+        StepOp.Flip => Point { x: p.y ^ 0x5555555555555555u64, y: p.x ^ 0xaaaaaaaaaaaaaaaau64, tag: p.tag + 4u64 },
+    }
+}
+
+pub fn run_struct_enum(seed: u64, n: u64) -> u64 {
+    let mut p: Point = Point {
+        x: seed ^ 0x9e3779b97f4a7c15u64,
+        y: seed + 0xbf58476d1ce4e5b9u64,
+        tag: 0u64,
+    }
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        let sel: u64 = (p.x ^ i) & 3u64
+        let op: StepOp = if sel == 0u64 {
+            StepOp.Add(i + 7u64)
+        } else if sel == 1u64 {
+            StepOp.Mul((i & 15u64) + 3u64)
+        } else if sel == 2u64 {
+            StepOp.Shift(p.tag ^ i)
+        } else {
+            StepOp.Flip
+        }
+        let prev: Point = p
+        p = apply_op(prev, op)
+        acc = acc ^ (p.x + p.y + p.tag)
+        i = i + 1u64
+    }
+    acc ^ p.x ^ p.y ^ p.tag
+}
+
+pub fn run_high_alloc(seed: u64, rounds: u64, chunk: u64) -> u64 {
+    if chunk == 0u64 {
+        return seed
+    }
+    let mut acc: u64 = seed ^ 0xcbf29ce484222325u64
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let src: Vec[u64] = Vec.filled(chunk, 0u64)
+        let mut i: u64 = 0u64
+        while i < chunk {
+            acc = acc * 6364136223846793005u64 + 1442695040888963407u64
+            src[i] = acc ^ i
+            i = i + 1u64
+        }
+        let dst: Vec[u64] = Vec.with_capacity(chunk)
+        let mut j: u64 = 0u64
+        while j < chunk {
+            dst.push((src[j] >> 5) ^ (src[chunk - 1u64 - j] << 3))
+            j = j + 1u64
+        }
+        let mut k: u64 = 0u64
+        while k < chunk {
+            acc = (acc + dst[k]) ^ (r + k)
+            k = k + 1u64
+        }
+        r = r + 1u64
+    }
+    acc
+}
+
+pub fn run_string_proc(seed: u64, rounds: u64) -> u64 {
+    let s: str = "alpha0123456789_BETA_gamma_9876543210_delta_EPSILON_zeta_0123456789_eta_THETA"
+    let slen: u64 = s.len()
+    let mut hash: u64 = 14695981039346656037u64 ^ seed
+    let mut digits: u64 = 0u64
+    let mut uppers: u64 = 0u64
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let mut i: u64 = 0u64
+        while i < slen {
+            let b: u64 = s.byte(i).to_u64()
+            hash = (hash ^ (b + r)) * 1099511628211u64
+            if b >= 48u64 && b <= 57u64 {
+                digits = digits + 1u64
+            } else if b >= 65u64 && b <= 90u64 {
+                uppers = uppers + 1u64
+            }
+            i = i + 1u64
+        }
+        r = r + 1u64
+    }
+    hash ^ (digits << 16) ^ uppers
+}
