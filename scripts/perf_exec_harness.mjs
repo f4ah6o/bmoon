@@ -187,68 +187,75 @@ function detectOfficialBloodCompiler() {
   };
 }
 
-function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir) {
+function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir, isFull) {
   if (bloodInfo.status !== 'AVAILABLE') {
-    return { status: 'BLOCKED', reason: bloodInfo.reason };
+    return { status: 'BLOCKED', reason: bloodInfo.reason, bins: {} };
   }
   const wsA = path.join(workDir, 'ws_a_official');
   fs.mkdirSync(wsA, { recursive: true });
   const bloodText = fs.readFileSync(bloodSrc, 'utf8');
-  // Strip namespace declaration and pub visibility only if needed? Keep workloads verbatim in module.
-  fs.writeFileSync(path.join(wsA, 'blood.toml'), 'name = "perf_exec_a"\nversion = "0.1.0"\n');
-  fs.writeFileSync(path.join(wsA, 'workloads.blood'), bloodText);
-  const driverA = [
-    'fn main() {',
-    '    let ans = perf.exec.run_int_agg(42u64, 100u64)',
-    '    println("RESULT wid=0 seed=42 answer=" + ans.to_string())',
-    '}',
-    '',
-  ].join('\n');
-  fs.writeFileSync(path.join(wsA, 'main.blood'), driverA);
+  // Put package.blood (Blood v0.0.28 manifest format verified in tests/fixtures/phase6/eval_order/package.blood)
+  fs.writeFileSync(path.join(wsA, 'package.blood'), 'Package {\n    name: "perf_exec_a"\n    version: "0.1.0"\n}\n');
+  const bEnv = {
+    ...process.env,
+    XDG_CACHE_HOME: path.join(wsA, '.cache'),
+    HOME: path.join(wsA, '.home'),
+  };
+  fs.mkdirSync(bEnv.XDG_CACHE_HOME, { recursive: true });
+  fs.mkdirSync(bEnv.HOME, { recursive: true });
 
-  const probeCmds = [
-    ['build', '--release', 'main.blood'],
-    ['build', '--release'],
-    ['build', 'main.blood'],
-  ];
+  const wlCalls = {
+    int_agg: (s, p1) => `run_int_agg(${s}u64, ${p1}u64)`,
+    array_scan: (s, p1, p2) => `run_array_scan(${s}u64, ${p1}u64, ${p2}u64)`,
+    branch_call: (s, p1) => `run_branch_call(${s}u64, ${p1}u64)`,
+    struct_enum: (s, p1) => `run_struct_enum(${s}u64, ${p1}u64)`,
+    high_alloc: (s, p1, p2) => `run_high_alloc(${s}u64, ${p1}u64, ${p2}u64)`,
+    string_proc: (s, p1) => `run_string_proc(${s}u64, ${p1}u64)`,
+  };
+
+  // Strip `namespace perf.exec` so main() can call workloads directly in a single-file package.
+  const bodyNoNs = bloodText.replace(/^namespace\s+[^\n]+\n+/m, '');
+  const bins = {};
   const attempts = [];
-  for (const args of probeCmds) {
-    const r = spawnSync(bloodInfo.bin, args, { cwd: wsA, encoding: 'utf8', timeout: 30000 });
+  for (const wl of WORKLOADS) {
+    const cfg = isFull ? wl.full : wl.smoke;
+    const callExpr = wlCalls[wl.name](42, cfg.p1, cfg.p2);
+    const outBin = path.join(wsA, `a_${wl.name}`);
+    const entryPath = path.join(wsA, `main_${wl.name}.blood`);
+    const entrySrc = `${bodyNoNs}\nfn main() {\n    let ans: u64 = ${callExpr}\n    println("RESULT wid=${wl.id} seed=42 answer=" + ans.to_string())\n}\n`;
+    fs.writeFileSync(entryPath, entrySrc);
+    const args = ['build', '--release', '-o', outBin, entryPath];
+    const r = spawnSync(bloodInfo.bin, args, { cwd: wsA, env: bEnv, encoding: 'utf8', timeout: 60000 });
     attempts.push({
+      workload: wl.name,
       cmd: `${bloodInfo.bin} ${args.join(' ')}`,
       exit_code: r.status,
-      stdout: (r.stdout || '').trim().slice(0, 600),
-      stderr: (r.stderr || '').trim().slice(0, 600),
+      stdout: (r.stdout || '').trim().slice(0, 400),
+      stderr: (r.stderr || '').trim().slice(0, 400),
     });
-    if (r.status === 0) {
-      const binA = findFileRecursive(wsA, (_f, n) => {
-        if (n.endsWith('.blood') || n.endsWith('.toml')) return false;
-        try {
-          const st = fs.statSync(_f);
-          return st.isFile() && (st.mode & 0o111) !== 0;
-        } catch {
-          return false;
-        }
-      });
-      if (binA) {
-        return {
-          status: 'BUILT',
-          bin: binA,
-          binary_bytes: fs.statSync(binA).size,
-          build_cmd: `${bloodInfo.bin} ${args.join(' ')}`,
-          attempts,
-        };
-      }
+    if (r.status === 0 && fs.existsSync(outBin)) {
+      bins[wl.name] = { path: outBin, bytes: fs.statSync(outBin).size };
     }
+  }
+
+  const builtCount = Object.keys(bins).length;
+  if (builtCount > 0) {
+    return {
+      status: builtCount === WORKLOADS.length ? 'BUILT' : 'PARTIAL',
+      version: bloodInfo.version,
+      built_count: builtCount,
+      total_workloads: WORKLOADS.length,
+      build_cmd_template: `${bloodInfo.bin} build --release -o <out> <entry.blood>`,
+      bins,
+      attempts,
+    };
   }
   return {
     status: 'BLOCKED',
     reason:
-      'Official Blood binary is present but native ahead-of-time compilation did not produce a runnable native executable (interpreter/VM is never substituted for native A).',
+      'Official Blood v0.0.28 binary is present and supports `blood build --release`, but native AOT compilation failed for all workloads (interpreter/VM is never substituted for native A).',
     version: bloodInfo.version,
-    help_excerpt: bloodInfo.help_excerpt,
-    build_help_status: bloodInfo.build_help_status,
-    build_help_excerpt: bloodInfo.build_help_excerpt,
+    bins: {},
     attempts,
   };
 }
@@ -303,7 +310,7 @@ function main() {
   };
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-exec-ws-'));
-  const bloodNativeBuild = tryBuildOfficialBloodNative(bloodNative, bloodSrc, workDir);
+  const bloodNativeBuild = tryBuildOfficialBloodNative(bloodNative, bloodSrc, workDir, isFull);
   const wsB = path.join(workDir, 'ws_b');
   const wsC = path.join(workDir, 'ws_c');
 
@@ -468,6 +475,43 @@ function main() {
         { requireRss: hasUsrBinTime() },
       );
 
+      const binAInfo = bloodNativeBuild.bins ? bloodNativeBuild.bins[wl.name] : null;
+      let officialA = {
+        status: 'BLOCKED',
+        reason: bloodNativeBuild.reason || 'Official Blood native binary unavailable for this workload',
+      };
+      let aOverBPct = null;
+      if (binAInfo) {
+        const abbaA = runAbbaObjects(
+          () => runSingleExec(binAInfo.path, wl.id, 42, cfg.p1, cfg.p2),
+          () => runSingleExec(binB, wl.id, 42, cfg.p1, cfg.p2),
+          { warmup, blocks: abbaBlocks },
+        );
+        const aMs = abbaA.samplesA.map((s) => s.elapsed_ms);
+        const aRss = abbaA.samplesA.map((s) => s.peak_rss_mib).filter((x) => x !== null);
+        const aAnsSet = new Set(abbaA.samplesA.map((s) => s.answer));
+        const aExitOk = abbaA.samplesA.every((s) => s.exit_code === 0);
+        const stA = computeStats(aMs);
+        const rssA = computeStats(aRss);
+        const aMatch = aExitOk && aAnsSet.size === 1 && [...aAnsSet][0] !== null && [...aAnsSet][0] === [...bAnsSet][0];
+        aOverBPct = stA && stB && stB.median > 0 ? (stA.median / stB.median) * 100 : null;
+        officialA = {
+          status: aMatch ? 'PASS' : 'FAIL',
+          answer: [...aAnsSet][0] ?? null,
+          answer_match_b: aMatch,
+          count: stA ? stA.count : 0,
+          median_ms: stA ? stA.median : null,
+          p95_ms: stA ? stA.p95 : null,
+          iqr_ms: stA ? stA.iqr : null,
+          stddev_ms: stA ? stA.stddev : null,
+          cv_pct: stA ? stA.cv_pct : null,
+          peak_rss_mib: rssA ? rssA.median : null,
+          binary_bytes: binAInfo.bytes,
+          raw_samples_ms: aMs,
+          raw_rss_mib: aRss,
+        };
+      }
+
       const cOverBPct = stB && stC && stB.median > 0 ? (stC.median / stB.median) * 100 : null;
       const status = corrOk && timedMatch && vB.status === 'PASS' && vC.status === 'PASS' ? 'PASS' : 'FAIL';
       if (status !== 'PASS') failures.push(`exec:${wl.name}`);
@@ -483,10 +527,7 @@ function main() {
           timed_answer: [...bAnsSet][0] ?? null,
           checks,
         },
-        official_blood_native_A: {
-          status: bloodNativeBuild.status === 'BUILT' ? 'NOT_RUN' : 'BLOCKED',
-          reason: bloodNativeBuild.reason || 'Native A binary built; full parameterized driver required for A/B/C per-workload timing.',
-        },
+        official_blood_native_A: officialA,
         bmoon_transpiled_B: {
           status: vB.status,
           validation_errors: vB.errors,
@@ -516,9 +557,9 @@ function main() {
           raw_rss_mib: cRss,
         },
         relative_speed: {
-          a_over_b_pct: null,
+          a_over_b_pct: aOverBPct,
           c_over_b_pct: cOverBPct,
-          formula_note: 'C_median_ms / B_median_ms * 100% (100% = B matches hand-written C; higher is faster B). A/B includes compiler/runtime backend differences when A is available.',
+          formula_note: 'C_median_ms / B_median_ms * 100% (100% = B matches hand-written C; higher is faster B). A_median_ms / B_median_ms * 100% (100% = B matches official Blood native A).',
         },
       };
     }
@@ -567,13 +608,14 @@ function main() {
     md.push('');
     md.push('## Execution Comparison (ABBA Interleaved, Fresh Process)');
     md.push('');
-    md.push('| Workload | Category | Status | B Median (ms) | C Median (ms) | C/B (%) | B p95 (ms) | C p95 (ms) | B RSS (MiB) | C RSS (MiB) | Sensitivity |');
-    md.push('|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|');
+    md.push('| Workload | Category | Status | A Native (ms) | A/B (%) | B Median (ms) | C Median (ms) | C/B (%) | B p95 (ms) | C p95 (ms) | B RSS (MiB) | C RSS (MiB) | Sensitivity |');
+    md.push('|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|');
     for (const [name, r] of Object.entries(results)) {
+      const a = r.official_blood_native_A;
       const b = r.bmoon_transpiled_B;
       const c = r.handwritten_moonbit_C;
       md.push(
-        `| ${name} | ${r.category} | ${r.status} | ${b.median_ms?.toFixed(2)} | ${c.median_ms?.toFixed(2)} | **${r.relative_speed.c_over_b_pct?.toFixed(1)}%** | ${b.p95_ms?.toFixed(2)} | ${c.p95_ms?.toFixed(2)} | ${b.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${c.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.correctness.input_sensitive ? 'PASS' : 'FAIL'} |`,
+        `| ${name} | ${r.category} | ${r.status} | ${a.median_ms != null ? a.median_ms.toFixed(2) : a.status} | ${r.relative_speed.a_over_b_pct != null ? `**${r.relative_speed.a_over_b_pct.toFixed(1)}%**` : 'N/A'} | ${b.median_ms?.toFixed(2)} | ${c.median_ms?.toFixed(2)} | **${r.relative_speed.c_over_b_pct?.toFixed(1)}%** | ${b.p95_ms?.toFixed(2)} | ${c.p95_ms?.toFixed(2)} | ${b.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${c.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.correctness.input_sensitive ? 'PASS' : 'FAIL'} |`,
       );
     }
     md.push('');
