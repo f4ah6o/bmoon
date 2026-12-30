@@ -6,7 +6,7 @@
     "built-ins"
   ],
   "mode": "default",
-  "timeout_ms": 1500,
+  "timeout_ms": 3000,
   "hard_kill_grace_ms": 1500,
   "heap_limit_bytes": 134217728
 }

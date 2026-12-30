@@ -16,6 +16,7 @@
   },
   "min_total": 47995,
   "min_pass": 46048,
+  "max_fail": 1102,
   "max_timeout": 13,
   "max_transpiler_shim": 0,
   "category_min_pass": {

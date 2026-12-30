@@ -9,7 +9,7 @@
 | Pinned `tc39/test262` commit | `3bdf15a6e251c469fea90cc613486b84272785a7` (unmodified) |
 | Target suites | `test/language/`, `test/built-ins/` (`*_FIXTURE.js` excluded) |
 | Strictness mode | `default` (1 variant per test file: `onlyStrict` -> strict, `noStrict` -> non-strict, `raw` -> raw, otherwise non-strict; `--mode both` supported for local dual-mode runs) |
-| Timeout & memory limits | VM timeout `1500 ms` (`--timeout-ms 1500`), OS hard-kill grace `+1500 ms` (`SIGKILL`), VM heap limit `128 MiB` (`--heap-limit 134217728`) |
+| Timeout & memory limits | VM timeout `3000 ms` (`--timeout-ms 3000`; raised from `1500 ms` after post-merge runner CPU jitter caused 1 borderline timeout in `language/literals`), OS hard-kill grace `+1500 ms` (`SIGKILL`), VM heap limit `128 MiB` (`--heap-limit 134217728`) |
 | Isolation & purity | Per-test OS process via stdin (`bmoon_js --test262 --json-result ... -`). Zero fallback to Node.js/V8/QuickJS; zero test-name-dependent branching. |
 | Baseline CI run | GitHub Actions `test262` run `#2` (`52674617843`), `ubuntu-latest`, 4 workers, wall time `304.76 s`, artifact `test262-native-report` (`18209372067`) |
 
@@ -204,7 +204,7 @@ node scripts/check_test262_ratchet.mjs /tmp/test262-out/summary.json docs/test26
 cat /tmp/test262/harness/assert.js \
     /tmp/test262/harness/sta.js \
     /tmp/test262/test/language/identifiers/other_id_start.js \
-  | "${BMOON_JS_BIN}" --test262 --json-result --timeout-ms 1500 --heap-limit 134217728 -
+  | "${BMOON_JS_BIN}" --test262 --json-result --timeout-ms 3000 --heap-limit 134217728 -
 ```
 
 ## 7. CI Regression Ratchet Policy
@@ -214,6 +214,7 @@ cat /tmp/test262/harness/assert.js \
 - `test262_commit` must match `3bdf15a6e251c469fea90cc613486b84272785a7`.
 - `not_run` must be `0`, and `total >= 47995`.
 - `pass >= 46048` (measured `46053`; 5-test runner-CPU jitter margin solely for timeout-adjacent tests).
+- `fail <= 1102` (strict zero tolerance on semantic failures).
 - `timeout <= 13` (measured `8`; +5 runner-CPU jitter margin).
 - `transpiler_shim <= 0` (strict zero tolerance for native crashes or MoonBit panics).
 - Every category in `category_min_pass` must not regress (0 jitter on all 88 timeout-free categories; -2 jitter on the 4 categories with `1500 ms` timeouts: `built-ins/Array`, `built-ins/TypedArray`, `built-ins/decodeURI`, `built-ins/decodeURIComponent`).

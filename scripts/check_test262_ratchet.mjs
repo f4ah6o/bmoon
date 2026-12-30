@@ -35,6 +35,10 @@ if (summary.totals.pass < baseline.min_pass) {
   improvements.push(`pass +${summary.totals.pass - baseline.min_pass} (${baseline.min_pass} -> ${summary.totals.pass})`);
 }
 
+if (baseline.max_fail !== undefined && summary.totals.fail > baseline.max_fail) {
+  failures.push(`fail=${summary.totals.fail} > max_fail=${baseline.max_fail}`);
+}
+
 if (summary.totals.timeout > baseline.max_timeout) {
   failures.push(`timeout=${summary.totals.timeout} > max_timeout=${baseline.max_timeout}`);
 }
@@ -54,7 +58,7 @@ for (const [cat, minPass] of Object.entries(baseline.category_min_pass || {}).so
 }
 
 console.log(
-  `TEST262_RATCHET commit=${summary.test262_commit} pass=${summary.totals.pass}/${summary.totals.total} (min_pass=${baseline.min_pass}) timeout=${summary.totals.timeout} (max=${baseline.max_timeout}) transpiler_shim=${observedShim} (max=${baseline.max_transpiler_shim})`,
+  `TEST262_RATCHET commit=${summary.test262_commit} pass=${summary.totals.pass}/${summary.totals.total} (min_pass=${baseline.min_pass}) fail=${summary.totals.fail} (max=${baseline.max_fail ?? "unbounded"}) timeout=${summary.totals.timeout} (max=${baseline.max_timeout}) transpiler_shim=${observedShim} (max=${baseline.max_transpiler_shim})`,
 );
 
 if (improvements.length > 0) {
