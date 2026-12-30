@@ -1,0 +1,26 @@
+namespace reg_01_compound_index_lhs
+
+fn bump_idx(mut i: u64, mut log: Vec<i32>) -> u64 {
+    let cur = i
+    i = i + 1
+    log.push(cur.to_i32())
+    cur
+}
+
+pub fn run_case() -> str {
+    let arr = [3u64, 5, 7].to_vec()
+    let idx: u64 = 0
+    let log: Vec<i32> = []
+    arr[bump_idx(mut idx, mut log)] |= 8
+    arr[bump_idx(mut idx, mut log)] ^= 3
+    let a0 = arr[0]
+    let a1 = arr[1]
+    let l0 = log[0]
+    let l1 = log[1]
+    "RET=$a0:$a1:$idx;ERR=NONE;LOG=$l0,$l1"
+}
+
+test "probe" {
+    let actual = run_case()
+    assert actual == "__BMOON_DIFF_PROBE__"
+}
