@@ -9,10 +9,27 @@ import {
   captureEnvironment,
   computeStats,
   hasUsrBinTime,
-  runAbba,
   runTimedCommand,
   validateRunResult,
 } from './perf_lib.mjs';
+
+function runAbbaObjects(fnA, fnB, { warmup = 1, blocks = 2 } = {}) {
+  for (let w = 0; w < warmup; w++) {
+    fnA();
+    fnB();
+  }
+  const samplesA = [];
+  const samplesB = [];
+  const order = [];
+  for (let b = 0; b < blocks; b++) {
+    for (const side of ['A', 'B', 'B', 'A']) {
+      order.push(side);
+      if (side === 'A') samplesA.push(fnA());
+      else samplesB.push(fnB());
+    }
+  }
+  return { order, samplesA, samplesB };
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -241,7 +258,10 @@ function main() {
     }
 
     // Locate emitted workloads package directory inside wsB
-    const emittedMbt = findFileRecursive(wsB, (full, name) => name.endsWith('.mbt') && !full.includes('_build'));
+    const emittedMbt = findFileRecursive(
+      wsB,
+      (full, name) => name.endsWith('.mbt') && !name.endsWith('_test.mbt') && !full.includes('_build'),
+    );
     if (!emittedMbt) {
       throw new Error(`No emitted .mbt file found in ${wsB}`);
     }
@@ -252,8 +272,17 @@ function main() {
     const cmdB = path.join(wsB, 'cmd');
     fs.mkdirSync(cmdB, { recursive: true });
     fs.writeFileSync(
-      path.join(cmdB, 'moon.pkg'),
-      `import {\n  "perf/exec_b/${emittedPkgRel}" as @workloads,\n}\n\npkgtype(kind: "executable")\n\nsupported_targets = "native"\n\noptions(\n  "native-stub": [ "env_stub.c" ],\n)\n`,
+      path.join(cmdB, 'moon.pkg.json'),
+      JSON.stringify(
+        {
+          'is-main': true,
+          'supported-targets': ['native'],
+          'native-stub': ['env_stub.c'],
+          import: [{ path: `perf/exec_b/${emittedPkgRel}`, alias: 'workloads' }],
+        },
+        null,
+        2,
+      ) + '\n',
     );
     fs.writeFileSync(path.join(cmdB, 'env_stub.c'), ENV_STUB_C);
     fs.writeFileSync(path.join(cmdB, 'main.mbt'), DRIVER_MAIN_MBT);
@@ -265,11 +294,20 @@ function main() {
       path.join(wsC, 'moon.mod.json'),
       JSON.stringify({ name: 'perf/exec_c', version: '0.1.0' }, null, 2) + '\n',
     );
-    fs.writeFileSync(path.join(wsC, 'workloads', 'moon.pkg'), '// Hand-written MoonBit benchmark workloads\n');
+    fs.writeFileSync(path.join(wsC, 'workloads', 'moon.pkg.json'), '{}\n');
     fs.copyFileSync(handSrc, path.join(wsC, 'workloads', 'workloads.mbt'));
     fs.writeFileSync(
-      path.join(wsC, 'cmd', 'moon.pkg'),
-      `import {\n  "perf/exec_c/workloads" as @workloads,\n}\n\npkgtype(kind: "executable")\n\nsupported_targets = "native"\n\noptions(\n  "native-stub": [ "env_stub.c" ],\n)\n`,
+      path.join(wsC, 'cmd', 'moon.pkg.json'),
+      JSON.stringify(
+        {
+          'is-main': true,
+          'supported-targets': ['native'],
+          'native-stub': ['env_stub.c'],
+          import: [{ path: 'perf/exec_c/workloads', alias: 'workloads' }],
+        },
+        null,
+        2,
+      ) + '\n',
     );
     fs.writeFileSync(path.join(wsC, 'cmd', 'env_stub.c'), ENV_STUB_C);
     fs.writeFileSync(path.join(wsC, 'cmd', 'main.mbt'), DRIVER_MAIN_MBT);
@@ -331,14 +369,14 @@ function main() {
       if (!inputSensitive) corrOk = false;
 
       // ABBA interleaved measurement (A=B_transpiled, B=C_handwritten)
-      const abba = runAbba(
+      const abba = runAbbaObjects(
         () => runSingleExec(binB, wl.id, 42, cfg.p1, cfg.p2),
         () => runSingleExec(binC, wl.id, 42, cfg.p1, cfg.p2),
         { warmup, blocks: abbaBlocks },
       );
 
-      const bMs = abba.samplesA.map((s) => s.wall_ms);
-      const cMs = abba.samplesB.map((s) => s.wall_ms);
+      const bMs = abba.samplesA.map((s) => s.elapsed_ms);
+      const cMs = abba.samplesB.map((s) => s.elapsed_ms);
       const bRss = abba.samplesA.map((s) => s.peak_rss_mib).filter((x) => x !== null);
       const cRss = abba.samplesB.map((s) => s.peak_rss_mib).filter((x) => x !== null);
       const bAnsSet = new Set(abba.samplesA.map((s) => s.answer));
@@ -357,6 +395,7 @@ function main() {
           exit_code: bExitOk ? 0 : 1,
           median_ms: stB ? stB.median : 0,
           peak_rss_mib: rssB ? rssB.median : null,
+          output_bytes: binSizeB,
           answer: [...bAnsSet][0] ?? null,
           deterministic: bAnsSet.size === 1,
         },
@@ -367,6 +406,7 @@ function main() {
           exit_code: cExitOk ? 0 : 1,
           median_ms: stC ? stC.median : 0,
           peak_rss_mib: rssC ? rssC.median : null,
+          output_bytes: binSizeC,
           answer: [...cAnsSet][0] ?? null,
           deterministic: cAnsSet.size === 1,
         },
@@ -399,7 +439,8 @@ function main() {
           median_ms: stB ? stB.median : null,
           p95_ms: stB ? stB.p95 : null,
           iqr_ms: stB ? stB.iqr : null,
-          mad_ms: stB ? stB.mad : null,
+          stddev_ms: stB ? stB.stddev : null,
+          cv_pct: stB ? stB.cv_pct : null,
           peak_rss_mib: rssB ? rssB.median : null,
           binary_bytes: binSizeB,
           raw_samples_ms: bMs,
@@ -412,7 +453,8 @@ function main() {
           median_ms: stC ? stC.median : null,
           p95_ms: stC ? stC.p95 : null,
           iqr_ms: stC ? stC.iqr : null,
-          mad_ms: stC ? stC.mad : null,
+          stddev_ms: stC ? stC.stddev : null,
+          cv_pct: stC ? stC.cv_pct : null,
           peak_rss_mib: rssC ? rssC.median : null,
           binary_bytes: binSizeC,
           raw_samples_ms: cMs,
@@ -435,9 +477,9 @@ function main() {
       inputs: inputHashes,
       official_blood_native_A: bloodNative,
       build: {
-        transpile_b_ms: transpileRes.wall_ms,
-        build_b_release_ms: buildB.wall_ms,
-        build_c_release_ms: buildC.wall_ms,
+        transpile_b_ms: transpileRes.elapsed_ms,
+        build_b_release_ms: buildB.elapsed_ms,
+        build_c_release_ms: buildC.elapsed_ms,
         binary_b_bytes: binSizeB,
         binary_c_bytes: binSizeC,
         binary_b_over_c_ratio: binSizeC > 0 ? binSizeB / binSizeC : null,
