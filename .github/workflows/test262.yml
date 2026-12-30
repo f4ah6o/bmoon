@@ -31,7 +31,8 @@ jobs:
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
 
       - name: Checkout pinned context-dot-dev/blood-browser
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           git init /tmp/blood-browser
           git -C /tmp/blood-browser remote add origin https://github.com/context-dot-dev/blood-browser.git
           git -C /tmp/blood-browser fetch --depth 1 origin "${BLOOD_BROWSER_COMMIT}"
@@ -45,12 +46,14 @@ jobs:
           BMOON_OUT_DIR: packages/bmoon_js/generated
           BMOON_PKG_PREFIX: f4ah6o/bmoon_js/generated
           BMOON_EMIT_MODULES: js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           moon run tools/corpus_check --target js
 
       - name: Build native standalone bmoon-js CLI (zero warnings check)
         working-directory: packages/bmoon_js
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           moon check cmd/bmoon_js --target native > /tmp/warn_cli.log 2>&1
           if grep -E 'Warning: \[[0-9]+\]' -A 2 /tmp/warn_cli.log | grep -E '(^|[/[:space:]])(packages/bmoon_js/)?cmd/bmoon_js/'; then
             echo "ERROR: warnings detected in cmd/bmoon_js"
@@ -64,7 +67,8 @@ jobs:
           "${BIN}" --test262 -e 'typeof $262.evalScript + ":" + typeof print' | grep -qx '"function:function"'
 
       - name: Checkout pinned tc39/test262
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           TEST262_COMMIT=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("docs/test262/config.json","utf8")).test262_commit)')
           TEST262_REPO=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("docs/test262/config.json","utf8")).test262_repo)')
           git init /tmp/test262
@@ -74,7 +78,8 @@ jobs:
           git -C /tmp/test262 log -1 --format="%H %ci %s"
 
       - name: Run Test262 suite on Pure MoonBit bmoon-js (native)
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           mkdir -p /tmp/test262-out
           node scripts/run_test262.mjs \
             --config docs/test262/config.json \
@@ -94,7 +99,8 @@ jobs:
           retention-days: 14
 
       - name: Enforce Test262 regression ratchet
-        run: |\n          set -euo pipefail
+        run: |
+          set -euo pipefail
           if [ -f docs/test262/baseline.json ]; then
             node scripts/check_test262_ratchet.mjs /tmp/test262-out/summary.json docs/test262/baseline.json
           else
