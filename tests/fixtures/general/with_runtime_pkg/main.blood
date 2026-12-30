@@ -1,0 +1,10 @@
+namespace rt.demo
+
+pub fn greet_len(name: str) -> u64 {
+  let msg = "hi " + name
+  msg.len()
+}
+
+test "runtime dep resolves via moon.work" {
+  assert greet_len("blood") == 8
+}
