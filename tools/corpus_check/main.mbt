@@ -1057,6 +1057,29 @@ fn rel_vfs_path(
 }
 
 ///|
+fn is_valid_runtime_pkg_path(s : String) -> Bool {
+  if s.length() == 0 || s.has_prefix("/") || s.has_suffix("/") {
+    return false
+  }
+  if !(s == "runtime" || s.has_suffix("/runtime")) {
+    return false
+  }
+  for ch in s {
+    let cp = ch.to_int()
+    let ok = (cp >= 'a'.to_int() && cp <= 'z'.to_int()) ||
+      (cp >= 'A'.to_int() && cp <= 'Z'.to_int()) ||
+      (cp >= '0'.to_int() && cp <= '9'.to_int()) ||
+      ch == '_' ||
+      ch == '-' ||
+      ch == '/'
+    if !ok {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn parse_nonneg_int(s : String) -> Int? {
   if s.length() == 0 {
     return None
@@ -1160,8 +1183,15 @@ fn main {
   } else {
     "f4ah6o/bmoon/" + out_dir
   }
-  let runtime_pkg_env = js_env("BMOON_RUNTIME_PKG")
+  let runtime_pkg_env = js_env("BMOON_RUNTIME_PKG").trim().to_string()
   let runtime_pkg = if runtime_pkg_env.length() > 0 {
+    if !is_valid_runtime_pkg_path(runtime_pkg_env) {
+      println(
+        "BMOON_RUNTIME_PKG invalid (must use [A-Za-z0-9_/-] and end with /runtime): \\{runtime_pkg_env}",
+      )
+      js_exit(2)
+      return
+    }
     runtime_pkg_env
   } else {
     "f4ah6o/bmoon/runtime"
