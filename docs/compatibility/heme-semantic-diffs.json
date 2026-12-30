@@ -189,6 +189,104 @@
           "new_block": "        for j in 0UL..<@runtime.len(name) {\n          let c = (if _bmoon_sb_name_4.length() == 0 { name.code_unit_at((j).to_int()).to_byte() } else { _bmoon_sb_name_4[(j).to_int()] })\n          if (((j == 0UL) || ((if _bmoon_sb_name_4.length() == 0 { name.code_unit_at(((j - 1UL)).to_int()).to_byte() } else { _bmoon_sb_name_4[((j - 1UL)).to_int()] }) == (47 : Byte))) && ((c == (47 : Byte)) || ((c >= (48 : Byte)) && (c <= (57 : Byte))))) {"
         }
       ]
+    },
+    "js_parse/module.mbt": {
+      "bug_group": "round2_pr_e_immutable_plain_structs",
+      "reason": "Private plain structs whose fields are never mutated in the module or external modules omit `mut` field qualifiers and redundant `._bmoon_copy()` calls while preserving Blood value semantics.",
+      "minimal_counterexample": "bench/perf/exec/struct_enum.blood (immutable plain struct copy elision)",
+      "hunks": [
+        {
+          "id": "heme-js-parse-01",
+          "line_hint": 356,
+          "expected_occurrences": 1,
+          "old_block": "pub(all) struct Decoded {\n  mut ch : UInt\n  mut len : UInt64\n}",
+          "new_block": "pub(all) struct Decoded {\n  ch : UInt\n  len : UInt64\n}"
+        },
+        {
+          "id": "heme-js-parse-02",
+          "line_hint": 2323,
+          "expected_occurrences": 1,
+          "old_block": "  let c = s[((at + 1UL)).to_int()]\n  (match c {\n    110 => Decoded::{ ch: 10U, len: 2UL }",
+          "new_block": "  let c = s[((at + 1UL)).to_int()]\n  match c {\n    110 => Decoded::{ ch: 10U, len: 2UL }"
+        },
+        {
+          "id": "heme-js-parse-03",
+          "line_hint": 2347,
+          "expected_occurrences": 1,
+          "old_block": "      if (e.len == 0UL) {\n        return (e)._bmoon_copy()\n      }",
+          "new_block": "      if (e.len == 0UL) {\n        return e\n      }"
+        },
+        {
+          "id": "heme-js-parse-04",
+          "line_hint": 2364,
+          "expected_occurrences": 1,
+          "old_block": "    }\n  })._bmoon_copy()\n}",
+          "new_block": "    }\n  }\n}"
+        },
+        {
+          "id": "heme-js-parse-05",
+          "line_hint": 2514,
+          "expected_occurrences": 1,
+          "old_block": "      let f = p.src[((i + 2UL)).to_int()]\n      e = (if ((d == (48 : Byte)) && !(((f >= (48 : Byte)) && (f <= (57 : Byte))))) {\n        Decoded::{ ch: 0U, len: 2UL }",
+          "new_block": "      let f = p.src[((i + 2UL)).to_int()]\n      e = if ((d == (48 : Byte)) && !(((f >= (48 : Byte)) && (f <= (57 : Byte))))) {\n        Decoded::{ ch: 0U, len: 2UL }"
+        },
+        {
+          "id": "heme-js-parse-06",
+          "line_hint": 2518,
+          "expected_occurrences": 1,
+          "old_block": "        Decoded::{ ch: 0U, len: 0UL }\n      })._bmoon_copy()\n    }",
+          "new_block": "        Decoded::{ ch: 0U, len: 0UL }\n      }\n    }"
+        }
+      ]
+    },
+    "js_regexp/module.mbt": {
+      "bug_group": "round2_pr_e_immutable_plain_structs",
+      "reason": "Private plain structs (`Live`, `OneClass`) whose fields are never mutated omit `mut` field qualifiers and redundant `._bmoon_copy()` calls while preserving Blood value semantics.",
+      "minimal_counterexample": "bench/perf/exec/struct_enum.blood (immutable plain struct copy elision)",
+      "hunks": [
+        {
+          "id": "heme-js-regexp-01",
+          "line_hint": 167,
+          "expected_occurrences": 1,
+          "old_block": "pub(all) struct Live {\n  mut reg : UInt\n  mut dim : UInt\n}",
+          "new_block": "pub(all) struct Live {\n  reg : UInt\n  dim : UInt\n}"
+        },
+        {
+          "id": "heme-js-regexp-02",
+          "line_hint": 249,
+          "expected_occurrences": 1,
+          "old_block": "pub(all) struct OneClass {\n  mut ok : Bool\n  mut class : UInt\n  mut points : Bool\n}",
+          "new_block": "pub(all) struct OneClass {\n  ok : Bool\n  class : UInt\n  points : Bool\n}"
+        },
+        {
+          "id": "heme-js-regexp-03",
+          "line_hint": 1204,
+          "expected_occurrences": 1,
+          "old_block": "fn one_class(r : Regex, g : Gen, t : Tree, n : Node) -> OneClass {\n  (match n.kind {\n    Set => OneClass::{ ok: true, class: n.a, points: needs_points(g, t.sets[(@runtime.to_u64(n.a)).to_int()]) }",
+          "new_block": "fn one_class(r : Regex, g : Gen, t : Tree, n : Node) -> OneClass {\n  match n.kind {\n    Set => OneClass::{ ok: true, class: n.a, points: needs_points(g, t.sets[(@runtime.to_u64(n.a)).to_int()]) }"
+        },
+        {
+          "id": "heme-js-regexp-04",
+          "line_hint": 1215,
+          "expected_occurrences": 1,
+          "old_block": "    _ => OneClass::{ ok: false, class: 0U, points: false }\n  })._bmoon_copy()\n}",
+          "new_block": "    _ => OneClass::{ ok: false, class: 0U, points: false }\n  }\n}"
+        },
+        {
+          "id": "heme-js-regexp-05",
+          "line_hint": 1553,
+          "expected_occurrences": 1,
+          "old_block": "  for l in g.live {\n    r.live.push((l)._bmoon_copy())\n    if (l.dim == 0U) {",
+          "new_block": "  for l in g.live {\n    r.live.push(l)\n    if (l.dim == 0U) {"
+        },
+        {
+          "id": "heme-js-regexp-06",
+          "line_hint": 2224,
+          "expected_occurrences": 1,
+          "old_block": "  for i in p.from..<p.to {\n    let l : Live = (r.live[(@runtime.to_u64(i)).to_int()])._bmoon_copy()\n    let v : UInt = s.regs[(@runtime.to_u64(l.reg)).to_int()]",
+          "new_block": "  for i in p.from..<p.to {\n    let l : Live = r.live[(@runtime.to_u64(i)).to_int()]\n    let v : UInt = s.regs[(@runtime.to_u64(l.reg)).to_int()]"
+        }
+      ]
     }
   }
 }

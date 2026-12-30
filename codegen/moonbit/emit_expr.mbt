@@ -368,6 +368,17 @@ fn is_plain_struct_type(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
 }
 
 ///|
+fn is_immutable_plain_struct_type(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
+  match resolve_alias_type(ty, ctx) {
+    @ir.Named(sname, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(sname, ctx.pkg_imports, Map([]))
+      ctx.immutable_plain_structs.contains(q)
+    }
+    _ => false
+  }
+}
+
+///|
 fn needs_value_copy(e : @ir.Expr, ctx : EmitCtx) -> Bool {
   match e {
     StructLit(_, _, _)
@@ -376,7 +387,10 @@ fn needs_value_copy(e : @ir.Expr, ctx : EmitCtx) -> Bool {
     | Unary("&mut", _)
     | Unary("mut", _)
     | Unary("&", _) => false
-    _ => is_plain_struct_type(infer_expr_type(e, ctx), ctx)
+    _ => {
+      let ty = infer_expr_type(e, ctx)
+      is_plain_struct_type(ty, ctx) && !is_immutable_plain_struct_type(ty, ctx)
+    }
   }
 }
 
