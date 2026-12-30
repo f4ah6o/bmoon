@@ -1660,9 +1660,16 @@ fn stmt_directly_mutates_var(
   ctx : EmitCtx,
 ) -> Bool {
   match stmt {
-    Assign(_, lhs, rhs) =>
+    Assign(op, lhs, rhs) =>
       (match lhs {
         Var(v) => v == name
+        Field(Var(v), fname) if op == "=" &&
+          (fname == "0" || fname == "1" || fname == "2" || fname == "3") =>
+          v == name &&
+          (match resolve_alias_type(infer_expr_type(@ir.Var(v), ctx), ctx) {
+            @ir.Tuple(_) => true
+            _ => false
+          })
         _ => false
       }) ||
       expr_directly_mutates_var(lhs, name, ctx) ||
@@ -5804,13 +5811,18 @@ fn emit_expr(
             let cond_buf = StringBuilder()
             emit_expr(cond_buf, inner, indent, ctx)
             let cond_str = cond_buf.to_string()
-            buf.write_string("{ let _a = ")
+            let byte_annot = if lt == @ir.U8 || rt == @ir.U8 {
+              " : Byte"
+            } else {
+              ""
+            }
+            buf.write_string("{ let _a" + byte_annot + " = ")
             if lt == @ir.Infer && rt != @ir.Infer {
               emit_expr_with_hint(buf, lhs, rt, indent, ctx, false)
             } else {
               emit_expr(buf, lhs, indent, ctx)
             }
-            buf.write_string("; let _b = ")
+            buf.write_string("; let _b" + byte_annot + " = ")
             if rt == @ir.Infer && lt != @ir.Infer {
               emit_expr_with_hint(buf, rhs, lt, indent, ctx, false)
             } else {

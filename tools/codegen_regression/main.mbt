@@ -106,6 +106,20 @@ fn main {
     #|    assert regress.dep.add_with_defaults(10, 5) == 18
     #|    assert regress.dep.add_with_defaults(10, 5, 1) == 16
     #|}
+    #|
+    #|test "tuple element assign mutability inference without prior whole-tuple reassign" {
+    #|    let mut pair: (i32, i32) = (10, 20)
+    #|    pair.1 = 99
+    #|    assert pair.0 == 10
+    #|    assert pair.1 == 99
+    #|}
+    #|
+    #|test "assert equality with u8-suffixed integer literals preserves Byte type" {
+    #|    let hinted_byte: u8 = 10 + 20
+    #|    assert hinted_byte == 30u8
+    #|    assert 30u8 == hinted_byte
+    #|    assert 30u8 == 30u8
+    #|}
   let dep_sf = @blood.parse(dep_src)
   let app_sf = @blood.parse(app_src)
   if dep_sf.errors.length() > 0 || app_sf.errors.length() > 0 {
