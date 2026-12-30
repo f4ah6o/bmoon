@@ -1494,7 +1494,7 @@ pub fn emit_module_with_ext_info(
         !immutable_plain_structs.contains(s.name) {
         let mut ok = true
         for fd in s.fields {
-          if mutated_fields.contains(fd.name) {
+          if (s.is_pub && fd.is_pub) || mutated_fields.contains(fd.name) {
             ok = false
             break
           }
