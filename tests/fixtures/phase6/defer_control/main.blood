@@ -59,3 +59,13 @@ test "defer inside try catch in non-failing function runs on error" {
     assert res == -1
     assert cleaned == 1
 }
+
+test "break value evaluates before loop defer" {
+    let x: i32 = 10
+    let res: i32 = loop {
+        defer { x = x + 100 }
+        break x
+    }
+    assert res == 10
+    assert x == 110
+}

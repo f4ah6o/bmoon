@@ -2720,6 +2720,7 @@ fn emit_stmt(
                   match rhs {
                     IntLit(_) => emit_expr(buf, rhs, indent + 1, ctx)
                     _ => {
+                      ctx.uses_runtime.val = true
                       buf.write_string("@runtime.to_i32(")
                       emit_expr(buf, rhs, indent + 1, ctx)
                       buf.write_char(')')
@@ -2780,13 +2781,11 @@ fn emit_stmt(
       emit_early_return(buf, e_opt, indent, ctx)
       buf.write_char('\n')
     }
-    Break(_, e_opt) => {
-      emit_loop_defers(buf, indent, ctx)
-      emit_indent(buf, indent)
-      buf.write_string("break")
+    Break(_, e_opt) =>
       match e_opt {
-        Some(e) => {
-          buf.write_char(' ')
+        Some(e) if ctx.active_defers.length() > ctx.loop_defer_depth => {
+          emit_indent(buf, indent)
+          buf.write_string("let _bmoon_break_val = ")
           if needs_value_copy(e, ctx) {
             buf.write_char('(')
             emit_expr(buf, e, indent, ctx)
@@ -2794,11 +2793,31 @@ fn emit_stmt(
           } else {
             emit_expr(buf, e, indent, ctx)
           }
+          buf.write_char('\n')
+          emit_loop_defers(buf, indent, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("break _bmoon_break_val\n")
         }
-        None => ()
+        _ => {
+          emit_loop_defers(buf, indent, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("break")
+          match e_opt {
+            Some(e) => {
+              buf.write_char(' ')
+              if needs_value_copy(e, ctx) {
+                buf.write_char('(')
+                emit_expr(buf, e, indent, ctx)
+                buf.write_string(")._bmoon_copy()")
+              } else {
+                emit_expr(buf, e, indent, ctx)
+              }
+            }
+            None => ()
+          }
+          buf.write_char('\n')
+        }
       }
-      buf.write_char('\n')
-    }
     Continue(_) => {
       emit_loop_defers(buf, indent, ctx)
       emit_indent(buf, indent)
@@ -5649,7 +5668,7 @@ fn emit_expr(
             }
             Some(p) => {
               emit_pattern(buf, p, ctx)
-              buf.write_string(" => abort(\"reraise requires bound error\")\n")
+              buf.write_string(" as _bmoon_err => raise _bmoon_err\n")
             }
           }
         } else {
@@ -5903,12 +5922,10 @@ fn emit_expr(
     BreakExpr(_, e_opt) =>
       if ctx.active_defers.length() > ctx.loop_defer_depth {
         buf.write_string("{\n")
-        emit_loop_defers(buf, indent + 1, ctx)
-        emit_indent(buf, indent + 1)
-        buf.write_string("break")
         match e_opt {
           Some(e) => {
-            buf.write_char(' ')
+            emit_indent(buf, indent + 1)
+            buf.write_string("let _bmoon_break_val = ")
             if needs_value_copy(e, ctx) {
               buf.write_char('(')
               emit_expr(buf, e, indent + 1, ctx)
@@ -5916,10 +5933,17 @@ fn emit_expr(
             } else {
               emit_expr(buf, e, indent + 1, ctx)
             }
+            buf.write_char('\n')
+            emit_loop_defers(buf, indent + 1, ctx)
+            emit_indent(buf, indent + 1)
+            buf.write_string("break _bmoon_break_val\n")
           }
-          None => ()
+          None => {
+            emit_loop_defers(buf, indent + 1, ctx)
+            emit_indent(buf, indent + 1)
+            buf.write_string("break\n")
+          }
         }
-        buf.write_char('\n')
         emit_indent(buf, indent)
         buf.write_char('}')
       } else {

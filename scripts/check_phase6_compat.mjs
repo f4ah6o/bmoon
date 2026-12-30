@@ -72,7 +72,7 @@ function main() {
 
   const fixtures = [
     { name: "eval_order", expectedTests: 3 },
-    { name: "defer_control", expectedTests: 3 },
+    { name: "defer_control", expectedTests: 4 },
     { name: "effects_catch", expectedTests: 2 },
     { name: "adt_generics_num", expectedTests: 2 },
   ];
