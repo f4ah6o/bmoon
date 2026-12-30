@@ -89,6 +89,7 @@ fn print_usage() -> Unit {
     "  --timeout-ms <ms>      Enforce wall-clock execution timeout (ms)\n" +
     "  --budget <ticks>       Enforce deterministic poll/instruction budget\n" +
     "  --heap-limit <bytes>   Enforce JS heap limit in bytes\n" +
+    "  --test262              Install minimal Test262 host hooks ($262, print)\n" +
     "  -v, --version          Print version and exit\n" +
     "  -h, --help             Show this help message",
   )
@@ -105,6 +106,7 @@ fn main {
   let mut timeout_ms = 0UL
   let mut instruction_budget = 0UL
   let mut heap_limit_bytes = 268_435_456UL
+  let mut test262_mode = false
   let mut i = 1
   while i < args.length() {
     let a = args[i]
@@ -134,6 +136,9 @@ fn main {
       i = i + 1
     } else if a == "--json-result" {
       json_result = true
+      i = i + 1
+    } else if a == "--test262" {
+      test262_mode = true
       i = i + 1
     } else if a == "--timeout-ms" {
       if i + 1 >= args.length() {
@@ -253,6 +258,24 @@ fn main {
       }
     }),
   )
+
+  if test262_mode {
+    let host_prelude = "(function(g){" +
+      "g.print=function(x){console.log(String(x));};" +
+      "g.$262={" +
+      "global:g," +
+      "evalScript:function(code){return (0,eval)(code);}," +
+      "gc:function(){}," +
+      "createRealm:function(){throw new Error('bmoon-js host: $262.createRealm unsupported');}," +
+      "detachArrayBuffer:function(){throw new Error('bmoon-js host: $262.detachArrayBuffer unsupported');}" +
+      "};" +
+      "})(typeof globalThis!=='undefined'?globalThis:this);"
+    try {
+      ignore(ctx.eval(host_prelude, filename="<test262-host>"))
+    } catch {
+      @engine.EngineError(_) => ()
+    }
+  }
 
   try {
     let val = ctx.eval_and_drain(source, filename~)
