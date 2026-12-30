@@ -660,3 +660,49 @@ jobs:
           lscpu | grep -E 'Model name|CPU\(s\):' || nproc
           uname -a
           moon version --all
+
+  phase5a-heme-compat:
+    name: phase5a heme compatibility & determinism gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HEME_REF_COMMIT: 3eb6d71c209ac5b61f1ae6e5dd8d6cf382ca66ec
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout read-only pinned heme, blood-browser, and pinned bmoon
+        run: |
+          set -euo pipefail
+          checkout_pin() {
+            local repo="$1" commit="$2" dest="$3"
+            git init -q "$dest"
+            git -C "$dest" remote add origin "https://github.com/${repo}.git"
+            git -C "$dest" fetch -q --depth 1 origin "$commit"
+            git -C "$dest" checkout -q FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$commit"
+          }
+          checkout_pin "f4ah6o/heme" "${HEME_REF_COMMIT}" /tmp/heme-ref
+          PINNED_BLOOD=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/heme-ref/upstream.lock","utf8")).upstream.blood_browser.commit)')
+          PINNED_BMOON=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/heme-ref/upstream.lock","utf8")).upstream.bmoon.commit)')
+          checkout_pin "context-dot-dev/blood-browser" "${PINNED_BLOOD}" /tmp/blood-browser-ref
+          checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
+
+      - name: Run comparator negative controls, double-gen determinism, pinned vs candidate diff, and temp heme tests
+        run: |
+          set -euo pipefail
+          node scripts/check_heme_compat.mjs \
+            --candidate-dir "${GITHUB_WORKSPACE}" \
+            --pinned-bmoon-dir /tmp/bmoon-pinned \
+            --heme-dir /tmp/heme-ref \
+            --blood-dir /tmp/blood-browser-ref \
+            --out-json /tmp/heme_compat_report.json
+          cat /tmp/heme_compat_report.json
+
