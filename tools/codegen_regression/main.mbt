@@ -106,6 +106,139 @@ fn main {
     #|    assert regress.dep.add_with_defaults(10, 5) == 18
     #|    assert regress.dep.add_with_defaults(10, 5, 1) == 16
     #|}
+    #|
+    #|struct PlainBox {
+    #|    x: i32,
+    #|}
+    #|
+    #|struct PaddedPair {
+    #|    a: u64,
+    #|    b: u8,
+    #|}
+    #|
+    #|fn add_in_place(mut target: i32, delta: i32) {
+    #|    target += delta
+    #|}
+    #|
+    #|fn forward_add_in_place(mut target: i32, delta: i32) {
+    #|    add_in_place(mut target, delta)
+    #|}
+    #|
+    #|test "inclusive for-ranges and inclusive slices include endpoint" {
+    #|    let end_i: i32 = 4
+    #|    let mut typed_sum: i32 = 0
+    #|    for i in 0..=end_i {
+    #|        typed_sum += i
+    #|    }
+    #|    assert typed_sum == 10
+    #|
+    #|    let mut untyped_sum = 0
+    #|    for i in 1..=4 {
+    #|        untyped_sum += i
+    #|    }
+    #|    assert untyped_sum == 10
+    #|
+    #|    let nums: Vec<i32> = [10, 20, 30, 40, 50]
+    #|    let sub = nums[1..=3]
+    #|    assert sub.len() == 3
+    #|    assert sub[0] == 20
+    #|    assert sub[2] == 40
+    #|}
+    #|
+    #|test "tuple element assign and compound bitwise/shift assignments" {
+    #|    let mut pair: (i32, i32) = (0, 0)
+    #|    pair = (10, 20)
+    #|    pair.1 = 99
+    #|    assert pair.0 == 10
+    #|    assert pair.1 == 99
+    #|
+    #|    let mut bits: i32 = 12
+    #|    bits ^= 10
+    #|    assert bits == 6
+    #|
+    #|    let mut shifted: i32 = 32
+    #|    shifted >>= 2
+    #|    assert shifted == 8
+    #|}
+    #|
+    #|test "string <= comparison, list comprehension guard, char/string escapes, and bitwise not" {
+    #|    let s1: str = "abc"
+    #|    let s2: str = "abc"
+    #|    assert s1 <= s2
+    #|    assert !("abd" <= s2)
+    #|
+    #|    let src_nums: Vec<i32> = [1, 2, 3, 4, 5]
+    #|    let evens = [x * 10 for x in src_nums if x % 2 == 0]
+    #|    assert evens.len() == 2
+    #|    assert evens[0] == 20
+    #|    assert evens[1] == 40
+    #|
+    #|    let tab_code: i32 = '\t'
+    #|    assert tab_code == 9
+    #|
+    #|    let nul_str: str = "a\0b"
+    #|    assert nul_str.len() == 3
+    #|    assert nul_str != "a0b"
+    #|
+    #|    let v: i32 = 5
+    #|    assert ~v == -6
+    #|}
+    #|
+    #|test "unsigned literal signedness and float32 precision" {
+    #|    let hi64 = 1u64 << 63
+    #|    assert hi64 > 0u64
+    #|
+    #|    let hi32 = 1u32 << 31
+    #|    assert hi32 > 0u32
+    #|
+    #|    let f32_val = 1.0f32 + 1.0e-8f32
+    #|    assert f32_val == 1.0f32
+    #|}
+    #|
+    #|test "mixed unsigned comparisons, binary type-hint propagation, and struct size_of alignment" {
+    #|    assert 10u32 < 20u64
+    #|    assert (10u32 + 5u32) < 20u64
+    #|
+    #|    let hinted_byte: u8 = 10 + 20
+    #|    let expected_byte: u8 = 30
+    #|    assert hinted_byte == expected_byte
+    #|
+    #|    let narrow: u32 = 10u32
+    #|    let wide: u64 = 20u64
+    #|    assert narrow < wide
+    #|
+    #|    assert std.mem.size_of<PaddedPair>() == 16u64
+    #|}
+    #|
+    #|test "mut ref parameter write-back and nested forwarding" {
+    #|    let mut counter: i32 = 9
+    #|    counter += 1
+    #|    add_in_place(mut counter, 5)
+    #|    assert counter == 15
+    #|
+    #|    forward_add_in_place(mut counter, 7)
+    #|    assert counter == 22
+    #|}
+    #|
+    #|test "plain struct value copy, array repeat copy, and slice to_vec independence" {
+    #|    let mut a = PlainBox { x: 1 }
+    #|    let mut b = a
+    #|    b.x = 99
+    #|    assert a.x == 1
+    #|    assert b.x == 99
+    #|
+    #|    let arr = [PlainBox { x: 1 }; 3]
+    #|    arr[0].x = 42
+    #|    assert arr[0].x == 42
+    #|    assert arr[1].x == 1
+    #|    assert arr[2].x == 1
+    #|
+    #|    let mut orig: Vec<i32> = [1, 2]
+    #|    let mut cloned = std.slice.to_vec(orig)
+    #|    cloned.push(3)
+    #|    assert orig.len() == 2
+    #|    assert cloned.len() == 3
+    #|}
   let dep_sf = @blood.parse(dep_src)
   let app_sf = @blood.parse(app_src)
   if dep_sf.errors.length() > 0 || app_sf.errors.length() > 0 {
