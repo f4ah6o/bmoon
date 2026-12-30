@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { validateRunResult } from './perf_lib.mjs';
+import { validateRunResult, validateStageProfile } from './perf_lib.mjs';
 
 const validBase = {
   exit_code: 0,
@@ -87,6 +87,24 @@ const cases = [
     exp: expectedBase,
     wantStatus: 'FAIL',
   },
+  {
+    name: 'neg_undefined_deterministic',
+    rec: { ...validBase, deterministic: undefined },
+    exp: expectedBase,
+    wantStatus: 'FAIL',
+  },
+  {
+    name: 'neg_missing_lines_per_sec',
+    rec: { ...validBase, lines_per_sec: null },
+    exp: expectedBase,
+    wantStatus: 'FAIL',
+  },
+  {
+    name: 'neg_compile_errors_nonzero',
+    rec: { ...validBase, errors: 2 },
+    exp: expectedBase,
+    wantStatus: 'FAIL',
+  },
 ];
 
 let failed = 0;
@@ -100,8 +118,37 @@ for (const tc of cases) {
   }
 }
 
+const stageCases = [
+  {
+    name: 'pos_stage_profile_valid',
+    prof: { stage_medians_ms: { lex_ms: 1, parse_ms: 2, analyze_ms: 0.5, lower_ms: 1.5, emit_ms: 5 } },
+    wantStatus: 'PASS',
+  },
+  {
+    name: 'neg_stage_profile_zero',
+    prof: { stage_medians_ms: { lex_ms: 0, parse_ms: 2, analyze_ms: 0.5, lower_ms: 1.5, emit_ms: 5 } },
+    wantStatus: 'FAIL',
+  },
+  {
+    name: 'neg_stage_profile_nan',
+    prof: { stage_medians_ms: { lex_ms: 1, parse_ms: Number.NaN, analyze_ms: 0.5, lower_ms: 1.5, emit_ms: 5 } },
+    wantStatus: 'FAIL',
+  },
+];
+
+for (const tc of stageCases) {
+  const got = validateStageProfile(tc.prof);
+  if (got.status !== tc.wantStatus) {
+    console.error(`NEG_SELF_TEST FAIL case=${tc.name} want=${tc.wantStatus} got=${got.status} errors=${JSON.stringify(got.errors)}`);
+    failed += 1;
+  } else {
+    console.log(`NEG_SELF_TEST PASS case=${tc.name} status=${got.status}`);
+  }
+}
+
+const totalCases = cases.length + stageCases.length;
 if (failed > 0) {
-  console.error(`PERF_NEG_TESTS status=FAIL failed=${failed}/${cases.length}`);
+  console.error(`PERF_NEG_TESTS status=FAIL failed=${failed}/${totalCases}`);
   process.exit(1);
 }
-console.log(`PERF_NEG_TESTS status=PASS total=${cases.length}`);
+console.log(`PERF_NEG_TESTS status=PASS total=${totalCases}`);

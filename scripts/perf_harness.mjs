@@ -9,8 +9,10 @@ import {
   captureEnvironment,
   computeStats,
   hashDirectory,
+  hasUsrBinTime,
   runTimedCommand,
   validateRunResult,
+  validateStageProfile,
 } from './perf_lib.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -120,8 +122,13 @@ function runPipelineBench(pipeJs, inputDir, { compat = 'generic', warmup, iters,
       stderr: res.stderr.slice(-500),
     };
   }
-  const line = res.stdout.trim().split('\n').pop();
-  const parsed = JSON.parse(line);
+  let parsed;
+  try {
+    const line = res.stdout.trim().split('\n').pop();
+    parsed = JSON.parse(line);
+  } catch (e) {
+    return { status: 'FAIL', exit_code: res.exit_code, error: `malformed JSON stdout: ${String(e)}` };
+  }
   const st = computeStats(parsed.samples_ms);
   const rssMib = res.peak_rss_mib ?? parsed.peak_rss_mib;
   const linesPerSec = st ? parsed.input_lines / (st.median / 1000) : null;
@@ -155,6 +162,7 @@ function runPipelineBench(pipeJs, inputDir, { compat = 'generic', warmup, iters,
     raw_samples_ms: parsed.samples_ms,
   };
   const v = validateRunResult(rec, {
+    input_sha256: expectedMeta?.input_sha256,
     min_emitted_files: 1,
     requireRss: true,
     requireNonEmptyOutput: true,
@@ -167,33 +175,43 @@ function runPipelineBench(pipeJs, inputDir, { compat = 'generic', warmup, iters,
   };
 }
 
-function runStageProfileSeparate(pipeJs, inputDir, iters) {
+function runStageProfileSeparate(pipeJs, inputDir, iters, warmup = 1) {
   const env = {
     ...process.env,
     BMOON_PERF_INPUT: inputDir,
     BMOON_PERF_MODE: 'stage_profile',
+    BMOON_PERF_WARMUP: String(warmup),
     BMOON_PERF_ITERS: String(iters),
   };
   const res = runTimedCommand(process.execPath, [pipeJs], { cwd: REPO_ROOT, env });
   if (res.exit_code !== 0) {
     return { status: 'FAIL', exit_code: res.exit_code, stderr: res.stderr.slice(-400) };
   }
-  const parsed = JSON.parse(res.stdout.trim().split('\n').pop());
+  let parsed;
+  try {
+    parsed = JSON.parse(res.stdout.trim().split('\n').pop());
+  } catch (e) {
+    return { status: 'FAIL', exit_code: res.exit_code, error: `malformed stage_profile JSON: ${String(e)}` };
+  }
   const stageNames = ['lex_ms', 'parse_ms', 'analyze_ms', 'lower_ms', 'emit_ms'];
   const medians = {};
   let sumMedians = 0;
   for (const k of stageNames) {
-    const s = computeStats(parsed.stages[k]);
-    medians[k] = s ? s.median : 0;
-    sumMedians += medians[k];
+    const s = computeStats(parsed.stages?.[k]);
+    medians[k] = s ? s.median : null;
+    if (s && s.median > 0) sumMedians += s.median;
   }
+  const v = validateStageProfile({ stage_medians_ms: medians });
   const shares = {};
   for (const k of stageNames) {
-    shares[k.replace('_ms', '_pct')] = sumMedians > 0 ? (medians[k] / sumMedians) * 100 : 0;
+    shares[k.replace('_ms', '_pct')] =
+      v.status === 'PASS' && sumMedians > 0 ? (medians[k] / sumMedians) * 100 : null;
   }
   return {
-    status: 'PASS',
-    note: 'Measured in separate profiling process; never mixed with normal total-time runs.',
+    status: v.status,
+    validation_errors: v.errors,
+    note: 'Measured in separate profiling process (parse_ms includes internal @blood.parse lexing); never mixed with normal total-time runs.',
+    warmup: parsed.warmup,
     iters: parsed.iters,
     total_tokens: parsed.total_tokens,
     total_modules: parsed.total_modules,
@@ -204,7 +222,7 @@ function runStageProfileSeparate(pipeJs, inputDir, iters) {
   };
 }
 
-function runCliFreshProcessSeries(cmd, makeArgs, makeEnv, outDir, { warmup, iters, inputLines, inputBytes }) {
+function runCliFreshProcessSeries(cmd, makeArgs, makeEnv, outDir, { warmup, iters, inputLines, inputBytes, inputSha256 }) {
   const samplesMs = [];
   const rssSamples = [];
   let firstHash = null;
@@ -251,6 +269,7 @@ function runCliFreshProcessSeries(cmd, makeArgs, makeEnv, outDir, { warmup, iter
     fail_count: failCount,
     input_lines: inputLines,
     input_bytes: inputBytes,
+    input_sha256: inputSha256 || null,
     emitted_files: outInfo ? outInfo.file_count : 0,
     output_lines: outInfo ? outInfo.total_lines : 0,
     output_bytes: outInfo ? outInfo.total_bytes : 0,
@@ -269,7 +288,11 @@ function runCliFreshProcessSeries(cmd, makeArgs, makeEnv, outDir, { warmup, iter
     raw_samples_ms: samplesMs,
     raw_rss_mib: rssSamples,
   };
-  const v = validateRunResult(rec, { min_emitted_files: 1, requireRss: false });
+  const v = validateRunResult(rec, {
+    input_sha256: inputSha256,
+    min_emitted_files: 1,
+    requireRss: hasUsrBinTime(),
+  });
   return { ...rec, status: v.status, validation_errors: v.errors };
 }
 
@@ -498,7 +521,7 @@ function main() {
             BMOON_CLI_FORCE: '1',
           }),
           cliOut,
-          { warmup: cliWarmup, iters: actualCliIters, inputLines: meta.actual_lines, inputBytes: meta.actual_bytes },
+          { warmup: cliWarmup, iters: actualCliIters, inputLines: meta.actual_lines, inputBytes: meta.actual_bytes, inputSha256: meta.input_sha256 },
         );
 
         // Wrapper CLI (`scripts/bmoon.mjs`) on 1k single_file (and 10k single_file in full)
@@ -509,13 +532,13 @@ function main() {
             () => [path.join(REPO_ROOT, 'scripts', 'bmoon.mjs'), 'transpile', srcDir, '-o', wrapOut, '--module', `perf/${key}`, '--force', '--json'],
             () => ({ ...process.env }),
             wrapOut,
-            { warmup: 1, iters: isFull ? 5 : 2, inputLines: meta.actual_lines, inputBytes: meta.actual_bytes },
+            { warmup: 1, iters: isFull ? 5 : 2, inputLines: meta.actual_lines, inputBytes: meta.actual_bytes, inputSha256: meta.input_sha256 },
           );
         }
 
         // Separate stage profile (never mixed with normal total-time)
         if (lines === 10000 || (isFull && lines === 100000 && topo === 'single_file')) {
-          stageProfiles[key] = runStageProfileSeparate(tools.pipeJs, srcDir, isFull ? 5 : 2);
+          stageProfiles[key] = runStageProfileSeparate(tools.pipeJs, srcDir, isFull ? 5 : 2, isFull ? 2 : 1);
         }
 
         // Downstream moon check / build --release / test --release (on 1k and 10k single_file/dep_dag)
@@ -537,7 +560,9 @@ function main() {
 
     // Optional blood-browser-js compat series + check_heme_compat.mjs
     let compatSeries = { status: 'NOT_RUN', reason: '--blood-dir not provided' };
-    if (opts.bloodDir && fs.existsSync(opts.bloodDir)) {
+    if (opts.bloodDir && !fs.existsSync(opts.bloodDir)) {
+      compatSeries = { status: 'FAIL', reason: `--blood-dir does not exist: ${opts.bloodDir}` };
+    } else if (opts.bloodDir && fs.existsSync(opts.bloodDir)) {
       const jsSrc = path.join(opts.bloodDir, 'pkg', 'engine', 'js');
       const pipeCompat = runPipelineBench(tools.pipeJs, jsSrc, {
         compat: 'blood-browser-js',
@@ -566,7 +591,7 @@ function main() {
         };
       }
       compatSeries = {
-        status: pipeCompat.status,
+        status: pipeCompat.status === 'PASS' && hemeCheck.status !== 'FAIL' ? 'PASS' : 'FAIL',
         pipeline_in_memory: pipeCompat,
         heme_compat_check: hemeCheck,
       };
@@ -602,6 +627,8 @@ function main() {
     for (const fc of failureCases) if (fc.status !== 'PASS') failures.push(`failure_case:${fc.name}`);
     for (const [k, r] of Object.entries(pipelineResults)) if (r.status !== 'PASS') failures.push(`pipeline:${k}`);
     for (const [k, r] of Object.entries(cliPrebuiltResults)) if (r.status !== 'PASS') failures.push(`cli_prebuilt:${k}`);
+    for (const [k, r] of Object.entries(cliWrapperResults)) if (r.status !== 'PASS') failures.push(`cli_wrapper:${k}`);
+    for (const [k, p] of Object.entries(stageProfiles)) if (p.status !== 'PASS') failures.push(`stage_profile:${k}`);
     for (const [k, d] of Object.entries(downstreamMoon)) if (d.status !== 'PASS') failures.push(`downstream:${k}`);
     if (compatSeries.status === 'FAIL') failures.push('blood_browser_compat');
 

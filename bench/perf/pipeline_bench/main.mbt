@@ -39,6 +39,13 @@ extern "js" fn js_list_blood_files(dir : String) -> String =
   #| }
 
 ///|
+extern "js" fn js_rel_path(base : String, full : String) -> String =
+  #| (base, full) => {
+  #|   const path = process.getBuiltinModule ? process.getBuiltinModule('node:path') : require('path');
+  #|   return path.relative(base, full).split(path.sep).join('/');
+  #| }
+
+///|
 extern "js" fn js_read_file(path : String) -> String =
   #| (p) => {
   #|   const fs = process.getBuiltinModule ? process.getBuiltinModule('node:fs') : require('fs');
@@ -145,6 +152,7 @@ fn double_array_json(arr : Array[Double]) -> String {
 ///|
 fn run_stage_profile(
   inputs : Array[@pipeline.SourceInput],
+  warmup : Int,
   iters : Int,
 ) -> Unit {
   let dialect = @blood.BloodDialect::latest()
@@ -156,7 +164,8 @@ fn run_stage_profile(
   let mut total_tokens = 0
   let mut total_modules = 0
 
-  for iter = 0; iter < iters; iter = iter + 1 {
+  let total_runs = warmup + iters
+  for iter = 0; iter < total_runs; iter = iter + 1 {
     let t0 = js_now_ms()
     let mut tok_cnt = 0
     for inp in inputs {
@@ -201,19 +210,22 @@ fn run_stage_profile(
       emitted_chars = emitted_chars + em.code.length()
     }
     let t5 = js_now_ms()
-    if iter == 0 {
+    if iter == warmup {
       total_tokens = tok_cnt + (fn_cnt * 0) + (emitted_chars * 0)
       total_modules = lowered.modules.length()
     }
-    lex_ms.push(t1 - t0)
-    parse_ms.push(t2 - t1)
-    analyze_ms.push(t3 - t2)
-    lower_ms.push(t4 - t3)
-    emit_ms.push(t5 - t4)
+    if iter >= warmup {
+      lex_ms.push(t1 - t0)
+      parse_ms.push(t2 - t1)
+      analyze_ms.push(t3 - t2)
+      lower_ms.push(t4 - t3)
+      emit_ms.push(t5 - t4)
+    }
   }
 
   let buf = StringBuilder()
   buf.write_string("{\"mode\":\"stage_profile\"")
+  buf.write_string(",\"warmup\":" + warmup.to_string())
   buf.write_string(",\"iters\":" + iters.to_string())
   buf.write_string(",\"total_tokens\":" + total_tokens.to_string())
   buf.write_string(",\"total_modules\":" + total_modules.to_string())
@@ -233,8 +245,10 @@ fn main {
   let input_dir = js_env("BMOON_PERF_INPUT")
   let mode = js_env("BMOON_PERF_MODE")
   let compat_env = js_env("BMOON_PERF_COMPAT")
-  let warmup = js_parse_int(js_env("BMOON_PERF_WARMUP"), 3)
-  let iters = js_parse_int(js_env("BMOON_PERF_ITERS"), 20)
+  let raw_warmup = js_parse_int(js_env("BMOON_PERF_WARMUP"), 3)
+  let raw_iters = js_parse_int(js_env("BMOON_PERF_ITERS"), 20)
+  let warmup = if raw_warmup < 0 { 0 } else { raw_warmup }
+  let iters = if raw_iters < 1 { 1 } else { raw_iters }
 
   if input_dir.length() == 0 {
     println("{\"status\":\"error\",\"message\":\"BMOON_PERF_INPUT is required\"}")
@@ -255,8 +269,11 @@ fn main {
   js_hash_reset()
   for p in file_paths {
     let content = js_read_file(p)
+    let rel = js_rel_path(input_dir, p)
     input_bytes = input_bytes + js_utf8_bytes(content)
     input_lines = input_lines + count_lines(content)
+    js_hash_update(rel)
+    js_hash_update("\u0000")
     js_hash_update(content)
     js_hash_update("\u0000")
     inputs.push({ path: p, content })
@@ -264,7 +281,7 @@ fn main {
   let input_sha256 = js_hash_digest()
 
   if mode == "stage_profile" {
-    run_stage_profile(inputs, iters)
+    run_stage_profile(inputs, warmup, iters)
     return
   }
 
@@ -327,8 +344,9 @@ fn main {
     }
   }
 
+  let status_str = if err_count > 0 { "error" } else { "ok" }
   let buf = StringBuilder()
-  buf.write_string("{\"status\":\"ok\",\"mode\":\"pipeline_in_memory\"")
+  buf.write_string("{\"status\":\"" + status_str + "\",\"mode\":\"pipeline_in_memory\"")
   buf.write_string(",\"input_files\":" + inputs.length().to_string())
   buf.write_string(",\"input_lines\":" + input_lines.to_string())
   buf.write_string(",\"input_bytes\":" + input_bytes.to_string())
@@ -345,4 +363,7 @@ fn main {
   buf.write_string(",\"samples_ms\":" + double_array_json(samples_ms))
   buf.write_string("}")
   println(buf.to_string())
+  if err_count > 0 {
+    js_exit(1)
+  }
 }

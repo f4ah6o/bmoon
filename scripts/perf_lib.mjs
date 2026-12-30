@@ -159,6 +159,9 @@ export function validateRunResult(rec, expected = {}) {
   if (rec.exit_code !== 0) {
     errors.push(`non-zero exit_code=${rec.exit_code}`);
   }
+  if (typeof rec.errors === 'number' && rec.errors !== 0) {
+    errors.push(`non-zero compilation errors=${rec.errors}`);
+  }
   if (typeof rec.median_ms !== 'number' || !Number.isFinite(rec.median_ms) || rec.median_ms <= 0) {
     errors.push(`invalid or zero median_ms=${rec.median_ms}`);
   }
@@ -183,20 +186,39 @@ export function validateRunResult(rec, expected = {}) {
   if (expected.expected_answer !== undefined && rec.answer !== expected.expected_answer) {
     errors.push(`wrong answer: got=${rec.answer} expected=${expected.expected_answer}`);
   }
-  if (typeof rec.input_lines === 'number' && rec.input_lines > 0 && typeof rec.lines_per_sec === 'number' && rec.median_ms > 0) {
-    const recomputed = rec.input_lines / (rec.median_ms / 1000);
-    const relErr = Math.abs(rec.lines_per_sec - recomputed) / recomputed;
-    if (!Number.isFinite(relErr) || relErr > 0.05) {
-      errors.push(`unit mismatch: lines_per_sec=${rec.lines_per_sec} vs recomputed=${recomputed.toFixed(2)}`);
+  if (typeof rec.input_lines === 'number' && rec.input_lines > 0) {
+    if (typeof rec.lines_per_sec !== 'number' || !Number.isFinite(rec.lines_per_sec) || rec.lines_per_sec <= 0) {
+      errors.push(`missing or invalid lines_per_sec=${rec.lines_per_sec}`);
+    } else if (typeof rec.median_ms === 'number' && rec.median_ms > 0) {
+      const recomputed = rec.input_lines / (rec.median_ms / 1000);
+      const relErr = Math.abs(rec.lines_per_sec - recomputed) / recomputed;
+      if (!Number.isFinite(relErr) || relErr > 0.05) {
+        errors.push(`unit mismatch: lines_per_sec=${rec.lines_per_sec} vs recomputed=${recomputed.toFixed(2)}`);
+      }
     }
   }
-  if (rec.deterministic === false) {
-    errors.push('non-deterministic output detected across iterations');
+  if (expected.requireDeterministic !== false && rec.deterministic !== true) {
+    errors.push(`determinism not verified: deterministic=${rec.deterministic}`);
   }
   return {
     status: errors.length === 0 ? 'PASS' : 'FAIL',
     errors,
   };
+}
+
+export function validateStageProfile(prof) {
+  const errors = [];
+  if (!prof || typeof prof !== 'object' || !prof.stage_medians_ms) {
+    return { status: 'FAIL', errors: ['missing stage_medians_ms'] };
+  }
+  const reqStages = ['lex_ms', 'parse_ms', 'analyze_ms', 'lower_ms', 'emit_ms'];
+  for (const k of reqStages) {
+    const v = prof.stage_medians_ms[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+      errors.push(`invalid stage median ${k}=${v}`);
+    }
+  }
+  return { status: errors.length === 0 ? 'PASS' : 'FAIL', errors };
 }
 
 /**

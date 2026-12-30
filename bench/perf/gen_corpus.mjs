@@ -72,7 +72,8 @@ export function generateCorpus({ outDir, lines, topology, seed = 20261230 }) {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   const rng = mulberry32(seed);
-  const unitLines = 28;
+  const unitLines = 30;
+  const testLines = 4;
   const syntaxCounts = {
     structs: 0,
     enums: 0,
@@ -94,7 +95,7 @@ export function generateCorpus({ outDir, lines, topology, seed = 20261230 }) {
       syntaxCounts.enums += 1;
       syntaxCounts.consts += 1;
       syntaxCounts.fns += 2;
-      if (uid === 0 || uid % 50 === 0) {
+      if ((uid === 0 || uid % 50 === 0) && out.length + testLines <= lines) {
         out.push(...emitTestBlock(uid));
         syntaxCounts.tests += 1;
       }
@@ -108,14 +109,14 @@ export function generateCorpus({ outDir, lines, topology, seed = 20261230 }) {
     fs.writeFileSync(path.join(outDir, rel), out.join('\n') + '\n', 'utf8');
     files.push(rel);
   } else if (topology === 'many_files') {
-    const fileCount = lines <= 1000 ? 10 : lines <= 10000 ? 100 : 500;
+    const fileCount = lines <= 1000 ? 8 : lines <= 10000 ? 80 : 400;
     const perFile = Math.floor(lines / fileCount);
     let rem = lines - perFile * fileCount;
     let uid = 0;
     for (let f = 0; f < fileCount; f++) {
       const target = perFile + (rem > 0 ? 1 : 0);
       if (rem > 0) rem -= 1;
-      const pkgIdx = Math.floor(f / 5);
+      const pkgIdx = Math.floor(f / 4);
       const out = [`namespace perf.many${pkgIdx}`];
       while (out.length + unitLines <= target) {
         out.push(...emitUnitBlock(uid, rng, null));
@@ -123,7 +124,7 @@ export function generateCorpus({ outDir, lines, topology, seed = 20261230 }) {
         syntaxCounts.enums += 1;
         syntaxCounts.consts += 1;
         syntaxCounts.fns += 2;
-        if (f === 0 && uid === 0) {
+        if ((uid === 0 || uid % 50 === 0) && out.length + testLines <= target) {
           out.push(...emitTestBlock(uid));
           syntaxCounts.tests += 1;
         }
@@ -164,7 +165,7 @@ export function generateCorpus({ outDir, lines, topology, seed = 20261230 }) {
           syntaxCounts.enums += 1;
           syntaxCounts.consts += 1;
           syntaxCounts.fns += 2;
-          if (l === layers - 1 && p === 0 && uid === firstUid) {
+          if ((uid === 0 || uid % 50 === 0) && out.length + testLines <= target) {
             out.push(...emitTestBlock(uid));
             syntaxCounts.tests += 1;
           }
