@@ -1183,7 +1183,7 @@ fn main {
   } else {
     "f4ah6o/bmoon/" + out_dir
   }
-  let runtime_pkg_env = js_env("BMOON_RUNTIME_PKG").trim().to_string()
+  let runtime_pkg_env = js_env("BMOON_RUNTIME_PKG").trim().to_owned()
   let runtime_pkg = if runtime_pkg_env.length() > 0 {
     if !is_valid_runtime_pkg_path(runtime_pkg_env) {
       println(
