@@ -65,6 +65,27 @@ fn format_cycle(comp : Array[String]) -> String {
 }
 
 ///|
+fn runtime_dep_module_name(runtime_pkg : String) -> String {
+  match runtime_pkg.strip_suffix("/runtime") {
+    Some(prefix) => prefix.to_owned()
+    None => runtime_pkg
+  }
+}
+
+///|
+fn escape_moon_str(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    match ch {
+      '\\' => buf.write_string("\\\\")
+      '"' => buf.write_string("\\\"")
+      _ => buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
 fn emit_standalone_moon_mod(
   module_name : String,
   runtime_pkg : String,
@@ -73,23 +94,22 @@ fn emit_standalone_moon_mod(
 ) -> String {
   let buf = StringBuilder()
   buf.write_string("name = \"")
-  buf.write_string(module_name)
+  buf.write_string(escape_moon_str(module_name))
   buf.write_string("\"\n\nversion = \"0.1.0\"\n")
   if any_uses_runtime && runtime_dep_path.length() > 0 {
-    // Derive the dependency module name by stripping trailing "/runtime"
-    let dep_mod = match runtime_pkg.strip_suffix("/runtime") {
-      Some(prefix) => prefix.to_owned()
-      None => runtime_pkg
-    }
+    let dep_mod = runtime_dep_module_name(runtime_pkg)
     if dep_mod != module_name {
-      buf.write_string("\ndeps = {\n  \"")
-      buf.write_string(dep_mod)
-      buf.write_string("\": { path = \"")
-      buf.write_string(runtime_dep_path)
-      buf.write_string("\" },\n}\n")
+      buf.write_string("\nimport {\n  \"")
+      buf.write_string(escape_moon_str(dep_mod))
+      buf.write_string("@0.1.0\",\n}\n")
     }
   }
   buf.to_string()
+}
+
+///|
+fn emit_standalone_moon_work(runtime_dep_path : String) -> String {
+  "members = [\n  \".\",\n  \"" + escape_moon_str(runtime_dep_path) + "\",\n]\n"
 }
 
 ///|
@@ -412,6 +432,15 @@ pub fn compile_project(
             any_uses_runtime,
           ),
         })
+        let dep_mod = runtime_dep_module_name(options.runtime_pkg)
+        if any_uses_runtime &&
+          options.runtime_dep_path.length() > 0 &&
+          dep_mod != options.module_name {
+          files.push({
+            rel_path: "moon.work",
+            content: emit_standalone_moon_work(options.runtime_dep_path),
+          })
+        }
       }
     }
     BloodBrowserJs => {

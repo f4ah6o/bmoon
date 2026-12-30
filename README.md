@@ -4,26 +4,71 @@ A Pure MoonBit transpiler from [Blood](https://blood-lang.org/) to [MoonBit](htt
 
 ## Goal
 
-Transpile the JavaScript engine from [`context-dot-dev/blood-browser`](https://github.com/context-dot-dev/blood-browser) **without modification** into Pure MoonBit that compiles and runs across all MoonBit targets (`native`, `js`, `wasm`, `wasm-gc`).
+Transpile unmodified Blood source directories into dependency-resolved, buildable Pure MoonBit projects across all four MoonBit targets (`native`, `js`, `wasm`, `wasm-gc`), while preserving byte-compatible generation for the [`context-dot-dev/blood-browser`](https://github.com/context-dot-dev/blood-browser) JS engine (`--compat blood-browser-js`).
 
-## Design for Blood's Breaking Changes
+## Quick Start (General Blood Projects)
 
-Because Blood is under active development and may introduce breaking syntax or semantic changes, `bmoon` decouples surface syntax from code generation:
+Prerequisites: MoonBit toolchain (`moon`) and Node.js 20+.
+
+```bash
+# 1. Check an unmodified Blood project (lex, parse, lower, DAG/SCC, collision check)
+node scripts/bmoon.mjs check tests/fixtures/general/multi_package --module demo/multi
+
+# 2. Emit machine-readable JSON report (schema_version 1.0.0)
+node scripts/bmoon.mjs report tests/fixtures/general/multi_package --format json --module demo/multi
+
+# 3. Transpile to a standalone buildable Pure MoonBit project
+node scripts/bmoon.mjs transpile tests/fixtures/general/multi_package -o /tmp/demo_multi --module demo/multi
+
+# 4. Build and test across all 4 MoonBit targets
+(cd /tmp/demo_multi && moon check && moon test --target all)
+
+# 5. Differential test against a pinned official Blood compiler binary
+#    (exits 3 / status=BLOCKED if --blood-bin or BMOON_BLOOD_BIN is not provided)
+node scripts/bmoon.mjs test --differential tests/fixtures/general/single_file --blood-bin /path/to/blood
+```
+
+### CLI Options & Safety Guards
+
+- `--compat generic` (default): pure general-purpose transpilation (never applies `blood-browser` JS package merges or test hoisting, even if a project defines `js`, `js.ast`, or `js.parse`).
+- `--compat blood-browser-js`: explicit compatibility mode for `blood-browser` / `f4ah6o/heme`.
+- Destructive-write protection (`BM4002`, exit code `2`): refuses to write into a non-empty directory that lacks a `.bmoon-generated` marker unless `--force` is passed.
+- Runtime dependency resolution: when generated code uses `@runtime`, `bmoon` emits both `moon.mod` (`import { "f4ah6o/bmoon@0.1.0", }`) and `moon.work` pointing to `--runtime-path` (defaults to the `bmoon` repo root).
+
+### Diagnostic Codes
+
+| Code | Stage | Meaning |
+| --- | --- | --- |
+| `BM1001` | `lex` | Unknown token |
+| `BM1002` | `parse` | Syntax / parse error |
+| `BM2001` | `lower` | Lowering error |
+| `BM2002` | `resolve` | Unresolved external module import (warning) |
+| `BM2003` | `plan` | Cyclic module dependency (Tarjan SCC) |
+| `BM2004` | `plan` | Package directory collision (e.g. `foo.bar` vs `foo_bar`) |
+| `BM3001` | `emit` | Skipped test warning |
+| `BM3002` | `audit` | Production-mode purity violation |
+| `BM4001` | `cli` | Invalid CLI arguments or missing `.blood` inputs |
+| `BM4002` | `cli` | Refused overwrite of non-empty foreign output directory |
+| `BM5001` | `differential` | Differential verification blocked (no official Blood binary) |
+
+## Architecture
 
 ```text
 .blood source
   └─▶ frontend/blood  (dialect-aware Lexer / Parser / Surface AST)
         └─▶ ir        (syntax-independent Core IR: types, mutability, fails, needs)
-              └─▶ codegen/moonbit  (Pure MoonBit .mbt + moon.pkg emitter)
-                    └─▶ runtime    (Pure MoonBit std.* compatibility shims)
+              └─▶ lower       (arbitrary N-segment namespace & symbol resolution)
+                    └─▶ pipeline  (zero-I/O DAG/Tarjan SCC, package plan, compat isolation)
+                          └─▶ codegen/moonbit  (Pure MoonBit .mbt + moon.pkg + moon.mod/moon.work)
+                                └─▶ runtime    (Pure MoonBit std.* compatibility shims)
 ```
 
-- **Pinned corpus & drift detection**: CI pins a verified commit of `blood-browser` for deterministic ratchets, while supporting on-demand upstream drift checks.
-- **Dialect isolation**: Breaking changes in Blood syntax are absorbed in `frontend/blood` via `BloodDialect`, leaving `ir` and `codegen/moonbit` stable.
+## Verification Suites
 
-## Roadmap
+```bash
+# Compiler & unit tests across all 4 targets
+moon check --deny-warn && moon test --target all
 
-- **Stage 0 (Inventory)**: Automated CI inventory of `context-dot-dev/blood-browser` (JS engine file tree, LOC, syntax/keyword/std/effect usage).
-- **Stage 1 (Parse 100%)**: Lossless lexer & parser covering 100% of the JS engine's `.blood` files unmodified.
-- **Stage 2 (Compile 100%)**: Lowering (`mut`/`move`, `fails`, `needs`, generics, impls) + `codegen/moonbit` + `runtime` passing `moon check --deny-warn`.
-- **Stage 3 (Differential Execution)**: Behavioral equivalence tests for the transpiled JS engine across MoonBit targets.
+# General CLI E2E (4 positive fixtures x 4 targets, 3 negative fixtures, BM4002 guard, BM5001 BLOCKED)
+node scripts/check_general_cli.mjs
+```
