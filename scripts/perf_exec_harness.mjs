@@ -161,14 +161,20 @@ function findFileRecursive(root, predicate) {
 function detectOfficialBloodCompiler() {
   const candidates = [];
   if (process.env.BLOOD_NATIVE_BIN) candidates.push(process.env.BLOOD_NATIVE_BIN);
+  if (process.env.BLOOD_BIN) candidates.push(process.env.BLOOD_BIN);
   candidates.push('blood', 'bloodc');
   for (const c of candidates) {
     const res = spawnSync(c, ['--version'], { encoding: 'utf8' });
     if (res.status === 0) {
+      const helpRes = spawnSync(c, ['--help'], { encoding: 'utf8' });
+      const buildHelpRes = spawnSync(c, ['build', '--help'], { encoding: 'utf8' });
       return {
         status: 'AVAILABLE',
         bin: c,
         version: (res.stdout || res.stderr || '').trim().split('\n')[0],
+        help_excerpt: ((helpRes.stdout || '') + (helpRes.stderr || '')).trim().slice(0, 1200),
+        build_help_status: buildHelpRes.status,
+        build_help_excerpt: ((buildHelpRes.stdout || '') + (buildHelpRes.stderr || '')).trim().slice(0, 1200),
       };
     }
   }
@@ -178,6 +184,72 @@ function detectOfficialBloodCompiler() {
       'Official Blood native compiler (`blood` / `bloodc` or `BLOOD_NATIVE_BIN`) is not installed on this runner; interpreter is never substituted for native A.',
     repro_command:
       'BLOOD_NATIVE_BIN=/path/to/blood node scripts/perf_exec_harness.mjs full --out /tmp/perf-exec-out',
+  };
+}
+
+function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir) {
+  if (bloodInfo.status !== 'AVAILABLE') {
+    return { status: 'BLOCKED', reason: bloodInfo.reason };
+  }
+  const wsA = path.join(workDir, 'ws_a_official');
+  fs.mkdirSync(wsA, { recursive: true });
+  const bloodText = fs.readFileSync(bloodSrc, 'utf8');
+  // Strip namespace declaration and pub visibility only if needed? Keep workloads verbatim in module.
+  fs.writeFileSync(path.join(wsA, 'blood.toml'), 'name = "perf_exec_a"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(wsA, 'workloads.blood'), bloodText);
+  const driverA = [
+    'fn main() {',
+    '    let ans = perf.exec.run_int_agg(42u64, 100u64)',
+    '    println("RESULT wid=0 seed=42 answer=" + ans.to_string())',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(wsA, 'main.blood'), driverA);
+
+  const probeCmds = [
+    ['build', '--release', 'main.blood'],
+    ['build', '--release'],
+    ['build', 'main.blood'],
+  ];
+  const attempts = [];
+  for (const args of probeCmds) {
+    const r = spawnSync(bloodInfo.bin, args, { cwd: wsA, encoding: 'utf8', timeout: 30000 });
+    attempts.push({
+      cmd: `${bloodInfo.bin} ${args.join(' ')}`,
+      exit_code: r.status,
+      stdout: (r.stdout || '').trim().slice(0, 600),
+      stderr: (r.stderr || '').trim().slice(0, 600),
+    });
+    if (r.status === 0) {
+      const binA = findFileRecursive(wsA, (_f, n) => {
+        if (n.endsWith('.blood') || n.endsWith('.toml')) return false;
+        try {
+          const st = fs.statSync(_f);
+          return st.isFile() && (st.mode & 0o111) !== 0;
+        } catch {
+          return false;
+        }
+      });
+      if (binA) {
+        return {
+          status: 'BUILT',
+          bin: binA,
+          binary_bytes: fs.statSync(binA).size,
+          build_cmd: `${bloodInfo.bin} ${args.join(' ')}`,
+          attempts,
+        };
+      }
+    }
+  }
+  return {
+    status: 'BLOCKED',
+    reason:
+      'Official Blood binary is present but native ahead-of-time compilation did not produce a runnable native executable (interpreter/VM is never substituted for native A).',
+    version: bloodInfo.version,
+    help_excerpt: bloodInfo.help_excerpt,
+    build_help_status: bloodInfo.build_help_status,
+    build_help_excerpt: bloodInfo.build_help_excerpt,
+    attempts,
   };
 }
 
@@ -231,6 +303,7 @@ function main() {
   };
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-exec-ws-'));
+  const bloodNativeBuild = tryBuildOfficialBloodNative(bloodNative, bloodSrc, workDir);
   const wsB = path.join(workDir, 'ws_b');
   const wsC = path.join(workDir, 'ws_c');
 
@@ -411,8 +484,8 @@ function main() {
           checks,
         },
         official_blood_native_A: {
-          status: bloodNative.status === 'AVAILABLE' ? 'NOT_RUN' : 'BLOCKED',
-          reason: bloodNative.reason || 'A runner harness not invoked in B/C suite',
+          status: bloodNativeBuild.status === 'BUILT' ? 'NOT_RUN' : 'BLOCKED',
+          reason: bloodNativeBuild.reason || 'Native A binary built; full parameterized driver required for A/B/C per-workload timing.',
         },
         bmoon_transpiled_B: {
           status: vB.status,
@@ -457,7 +530,10 @@ function main() {
       failures,
       environment: envInfo,
       inputs: inputHashes,
-      official_blood_native_A: bloodNative,
+      official_blood_native_A: {
+        ...bloodNative,
+        native_build: bloodNativeBuild,
+      },
       build: {
         transpile_b_ms: transpileRes.elapsed_ms,
         build_b_release_ms: buildB.elapsed_ms,
@@ -486,7 +562,7 @@ function main() {
     md.push(`- CPU: \`${envInfo.cpu_model}\` (${envInfo.cpu_cores} cores), OS: \`${envInfo.os_platform} ${envInfo.os_release}\``);
     md.push(`- Build flags: \`moon build --target native --release\``);
     md.push(`- Binary size: B (bmoon transpiled) = **${(binSizeB / 1024).toFixed(1)} KiB**, C (hand-written) = **${(binSizeC / 1024).toFixed(1)} KiB** (B/C = ${(binSizeB / binSizeC).toFixed(2)}x)`);
-    md.push(`- Official Blood native (A): **${bloodNative.status}** — ${bloodNative.reason || bloodNative.version}`);
+    md.push(`- Official Blood native (A): **${bloodNativeBuild.status}** — ${bloodNativeBuild.reason || bloodNativeBuild.build_cmd || bloodNative.version}`);
     md.push(`- Generated B code audit: \`_bmoon_copy()\`=${codegenAudit.bmoon_copy_calls}, \`@runtime.\`=${codegenAudit.runtime_calls}, \`.to_int()\`=${codegenAudit.to_int_casts}, \`mut\` struct fields=${codegenAudit.mut_struct_fields}`);
     md.push('');
     md.push('## Execution Comparison (ABBA Interleaved, Fresh Process)');

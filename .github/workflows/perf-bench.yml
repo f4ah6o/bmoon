@@ -24,6 +24,8 @@ concurrency:
 
 env:
   HEME_REF_COMMIT: 3eb6d71c209ac5b61f1ae6e5dd8d6cf382ca66ec
+  BLOOD_REF_VERSION: 0.0.28
+  BLOOD_REF_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
 
 jobs:
   perf-transpile:
@@ -71,10 +73,21 @@ jobs:
           fi
           node scripts/perf_harness.mjs "${PERF_MODE}" --out /tmp/perf-out "${EXTRA_ARGS[@]}"
 
-      - name: Run native execution performance harness (PR B)
+      - name: Download and verify pinned Blood v0.0.28 reference compiler (exec modes)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba')) }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/blood-ref
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_REF_VERSION}/blood-${BLOOD_REF_VERSION}-linux-x86_64.tar.gz" -o /tmp/blood-ref.tar.gz
+          echo "${BLOOD_REF_SHA256}  /tmp/blood-ref.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/blood-ref.tar.gz -C /tmp/blood-ref
+          /tmp/blood-ref/blood --version
+
+      - name: Run native execution performance harness (PR B / Round 2 PR D)
         if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba')) }}
         env:
           EXEC_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full' && 'full' || 'smoke' }}
+          BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
         run: |
           set -euo pipefail
           node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
