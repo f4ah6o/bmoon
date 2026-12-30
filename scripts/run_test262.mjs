@@ -65,7 +65,6 @@ function parseArgs(argv) {
     maxTests: 0,
     out: "/tmp/test262_summary.json",
     jsonl: "",
-    reportMd: "",
   };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
@@ -81,7 +80,6 @@ function parseArgs(argv) {
     else if (k === "--max-tests") opts.maxTests = Math.max(0, Number(argv[++i]));
     else if (k === "--out") opts.out = argv[++i];
     else if (k === "--jsonl") opts.jsonl = argv[++i];
-    else if (k === "--report-md") opts.reportMd = argv[++i];
     else {
       console.error(`Unknown argument: ${k}`);
       process.exit(64);

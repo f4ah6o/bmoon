@@ -273,7 +273,10 @@ fn main {
     try {
       ignore(ctx.eval(host_prelude, filename="<test262-host>"))
     } catch {
-      @engine.EngineError(_) => ()
+      @engine.EngineError(err) => {
+        host_write_stderr_line("bmoon-js: failed to initialize --test262 host hooks: \{err.message}")
+        host_exit(1)
+      }
     }
   }
 

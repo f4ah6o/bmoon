@@ -74,7 +74,7 @@ Every non-`PASS` result (`1,102 FAIL + 832 SKIP + 8 TIMEOUT = 1,942`) is determi
 
 ## 5. Category-by-Category Compatibility Breakdown
 
-### `language/*` (27 categories)
+### `language/*` (28 categories)
 
 | Category | Total | PASS | FAIL | SKIP | TIMEOUT | Pass Rate (Exec) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -107,7 +107,7 @@ Every non-`PASS` result (`1,102 FAIL + 832 SKIP + 8 TIMEOUT = 1,942`) is determi
 | `language/types` | 113 | 110 | 3 | 0 | 0 | 97.35% |
 | `language/white-space` | 67 | 67 | 0 | 0 | 0 | 100.00% |
 
-### `built-ins/*` (63 categories)
+### `built-ins/*` (64 categories)
 
 | Category | Total | PASS | FAIL | SKIP | TIMEOUT | Pass Rate (Exec) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -216,4 +216,4 @@ cat /tmp/test262/harness/assert.js \
 - `pass >= 46048` (measured `46053`; 5-test runner-CPU jitter margin solely for timeout-adjacent tests).
 - `timeout <= 13` (measured `8`; +5 runner-CPU jitter margin).
 - `transpiler_shim <= 0` (strict zero tolerance for native crashes or MoonBit panics).
-- Every category in `category_min_pass` must not regress (0 jitter on all 86 timeout-free categories; -2 jitter on the 4 categories with `1500 ms` timeouts: `built-ins/Array`, `built-ins/TypedArray`, `built-ins/decodeURI`, `built-ins/decodeURIComponent`).
+- Every category in `category_min_pass` must not regress (0 jitter on all 88 timeout-free categories; -2 jitter on the 4 categories with `1500 ms` timeouts: `built-ins/Array`, `built-ins/TypedArray`, `built-ins/decodeURI`, `built-ins/decodeURIComponent`).
