@@ -47,6 +47,146 @@
           "expected_occurrences": 1,
           "old_block": "  rt.heap[(ns.ix()).to_int()] = (rt.heap[(ns.ix()).to_int()] | HF_LAZY)",
           "new_block": "  {\n    let _bmoon_lhs_arr = rt.heap\n    let _bmoon_lhs_idx = (ns.ix()).to_int()\n    _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | HF_LAZY)\n  }"
+        },
+        {
+          "id": "heme-js-module-06",
+          "line_hint": 5379,
+          "expected_occurrences": 1,
+          "old_block": "  let s = @runtime.bigint_to_str_radix(n, 16)\n  let limbs : Array[UInt64] = []",
+          "new_block": "  let s = @runtime.bigint_to_str_radix(n, 16)\n  let _bmoon_sb_s_2 : Array[Byte] = {\n      let mut _bmoon_asc = true\n      let _bmoon_sn = s.length()\n      for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n          if s.code_unit_at(_bmoon_u).to_int() > 0x7f {\n              _bmoon_asc = false\n              break\n          }\n      }\n      if _bmoon_asc { [] } else { @runtime.bytes_of_str(s) }\n  }\n  let limbs : Array[UInt64] = []"
+        },
+        {
+          "id": "heme-js-module-07",
+          "line_hint": 5390,
+          "expected_occurrences": 1,
+          "old_block": "    for k in j..<i {\n      let c = @runtime.str_byte(s, (k).to_int())",
+          "new_block": "    for k in j..<i {\n      let c = (if _bmoon_sb_s_2.length() == 0 { s.code_unit_at((k).to_int()).to_byte() } else { _bmoon_sb_s_2[(k).to_int()] })"
+        },
+        {
+          "id": "heme-js-module-08",
+          "line_hint": 16396,
+          "expected_occurrences": 1,
+          "old_block": "  let s = @runtime.unorm_nfc(input)\n  let alphabet = @runtime.str_split(ic_order(c.id), \"|\")",
+          "new_block": "  let s = @runtime.unorm_nfc(input)\n  let _bmoon_sb_s_0 : Array[Byte] = {\n      let mut _bmoon_asc = true\n      let _bmoon_sn = s.length()\n      for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n          if s.code_unit_at(_bmoon_u).to_int() > 0x7f {\n              _bmoon_asc = false\n              break\n          }\n      }\n      if _bmoon_asc { [] } else { @runtime.bytes_of_str(s) }\n  }\n  let alphabet = @runtime.str_split(ic_order(c.id), \"|\")"
+        },
+        {
+          "id": "heme-js-module-09",
+          "line_hint": 16444,
+          "expected_occurrences": 1,
+          "old_block": "        while (((skip < @runtime.len(s)) && (@runtime.str_byte(s, (skip).to_int()) >= (48 : Byte))) && (@runtime.str_byte(s, (skip).to_int()) <= (57 : Byte))) {",
+          "new_block": "        while (((skip < @runtime.len(s)) && ((if _bmoon_sb_s_0.length() == 0 { s.code_unit_at((skip).to_int()).to_byte() } else { _bmoon_sb_s_0[(skip).to_int()] }) >= (48 : Byte))) && ((if _bmoon_sb_s_0.length() == 0 { s.code_unit_at((skip).to_int()).to_byte() } else { _bmoon_sb_s_0[(skip).to_int()] }) <= (57 : Byte))) {"
+        },
+        {
+          "id": "heme-js-module-10",
+          "line_hint": 16448,
+          "expected_occurrences": 1,
+          "old_block": "        while (((start + 1UL) < skip) && (@runtime.str_byte(s, (start).to_int()) == (48 : Byte))) {",
+          "new_block": "        while (((start + 1UL) < skip) && ((if _bmoon_sb_s_0.length() == 0 { s.code_unit_at((start).to_int()).to_byte() } else { _bmoon_sb_s_0[(start).to_int()] }) == (48 : Byte))) {"
+        },
+        {
+          "id": "heme-js-module-11",
+          "line_hint": 16454,
+          "expected_occurrences": 1,
+          "old_block": "          w.primary.push(@runtime.to_u32(@runtime.str_byte(s, (j).to_int())))",
+          "new_block": "          w.primary.push(@runtime.to_u32((if _bmoon_sb_s_0.length() == 0 { s.code_unit_at((j).to_int()).to_byte() } else { _bmoon_sb_s_0[(j).to_int()] })))"
+        },
+        {
+          "id": "heme-js-module-12",
+          "line_hint": 16497,
+          "expected_occurrences": 1,
+          "old_block": "      let next = (@runtime.str_byte(s, (at).to_int()) | (32 : Byte))",
+          "new_block": "      let next = ((if _bmoon_sb_s_0.length() == 0 { s.code_unit_at((at).to_int()).to_byte() } else { _bmoon_sb_s_0[(at).to_int()] }) | (32 : Byte))"
+        },
+        {
+          "id": "heme-js-module-13",
+          "line_hint": 18590,
+          "expected_occurrences": 1,
+          "old_block": "  let spec = ic(c, \"_pattern\")\n  let nu = ic(c, \"numberingSystem\")",
+          "new_block": "  let spec = ic(c, \"_pattern\")\n  let _bmoon_sb_spec_8 : Array[Byte] = {\n      let mut _bmoon_asc = true\n      let _bmoon_sn = spec.length()\n      for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n          if spec.code_unit_at(_bmoon_u).to_int() > 0x7f {\n              _bmoon_asc = false\n              break\n          }\n      }\n      if _bmoon_asc { [] } else { @runtime.bytes_of_str(spec) }\n  }\n  let nu = ic(c, \"numberingSystem\")"
+        },
+        {
+          "id": "heme-js-module-14",
+          "line_hint": 18604,
+          "expected_occurrences": 1,
+          "old_block": "    let tok = @runtime.str_byte(spec, ((pos + 1UL)).to_int())",
+          "new_block": "    let tok = (if _bmoon_sb_spec_8.length() == 0 { spec.code_unit_at(((pos + 1UL)).to_int()).to_byte() } else { _bmoon_sb_spec_8[((pos + 1UL)).to_int()] })"
+        },
+        {
+          "id": "heme-js-module-15",
+          "line_hint": 20639,
+          "expected_occurrences": 1,
+          "old_block": "    let spec = @runtime.str_split(ic_compact(c.id), \"|\")[(index).to_int()]\n    if (spec != \"\") {\n      let mut i : UInt64 = 0UL\n      while (((i < @runtime.len(spec)) && (@runtime.str_byte(spec, (i).to_int()) >= (48 : Byte))) && (@runtime.str_byte(spec, (i).to_int()) <= (57 : Byte))) {",
+          "new_block": "    let spec = @runtime.str_split(ic_compact(c.id), \"|\")[(index).to_int()]\n    let _bmoon_sb_spec_2 : Array[Byte] = {\n        let mut _bmoon_asc = true\n        let _bmoon_sn = spec.length()\n        for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n            if spec.code_unit_at(_bmoon_u).to_int() > 0x7f {\n                _bmoon_asc = false\n                break\n            }\n        }\n        if _bmoon_asc { [] } else { @runtime.bytes_of_str(spec) }\n    }\n    if (spec != \"\") {\n      let mut i : UInt64 = 0UL\n      while (((i < @runtime.len(spec)) && ((if _bmoon_sb_spec_2.length() == 0 { spec.code_unit_at((i).to_int()).to_byte() } else { _bmoon_sb_spec_2[(i).to_int()] }) >= (48 : Byte))) && ((if _bmoon_sb_spec_2.length() == 0 { spec.code_unit_at((i).to_int()).to_byte() } else { _bmoon_sb_spec_2[(i).to_int()] }) <= (57 : Byte))) {"
+        },
+        {
+          "id": "heme-js-module-16",
+          "line_hint": 21911,
+          "expected_occurrences": 1,
+          "old_block": "      }\n      if word.is_empty() {",
+          "new_block": "      }\n      let _bmoon_sb_word_4 : Array[Byte] = {\n          let mut _bmoon_asc = true\n          let _bmoon_sn = word.length()\n          for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n              if word.code_unit_at(_bmoon_u).to_int() > 0x7f {\n                  _bmoon_asc = false\n                  break\n              }\n          }\n          if _bmoon_asc { [] } else { @runtime.bytes_of_str(word) }\n      }\n      if word.is_empty() {"
+        },
+        {
+          "id": "heme-js-module-17",
+          "line_hint": 21915,
+          "expected_occurrences": 1,
+          "old_block": "      while (((at < @runtime.len(word)) && (i < @runtime.len(b))) && (b[(i).to_int()] == @runtime.str_byte(word, (at).to_int()))) {",
+          "new_block": "      while (((at < @runtime.len(word)) && (i < @runtime.len(b))) && (b[(i).to_int()] == (if _bmoon_sb_word_4.length() == 0 { word.code_unit_at((at).to_int()).to_byte() } else { _bmoon_sb_word_4[(at).to_int()] }))) {"
+        },
+        {
+          "id": "heme-js-module-18",
+          "line_hint": 32685,
+          "expected_occurrences": 1,
+          "old_block": "  let digits : String = \"0123456789abcdef\"\n  b.push_ascii(if (n == 2U) {",
+          "new_block": "  let digits : String = \"0123456789abcdef\"\n  let _bmoon_sb_digits_0 : Array[Byte] = {\n      let mut _bmoon_asc = true\n      let _bmoon_sn = digits.length()\n      for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n          if digits.code_unit_at(_bmoon_u).to_int() > 0x7f {\n              _bmoon_asc = false\n              break\n          }\n      }\n      if _bmoon_asc { [] } else { @runtime.bytes_of_str(digits) }\n  }\n  b.push_ascii(if (n == 2U) {"
+        },
+        {
+          "id": "heme-js-module-19",
+          "line_hint": 32691,
+          "expected_occurrences": 1,
+          "old_block": "    b.push_unit(@runtime.to_u32(@runtime.str_byte(digits, (@runtime.to_u64(((c >> @runtime.to_i32((((n - 1U) - i) * 4U))) & 15U))).to_int())))",
+          "new_block": "    b.push_unit(@runtime.to_u32((if _bmoon_sb_digits_0.length() == 0 { digits.code_unit_at((@runtime.to_u64(((c >> @runtime.to_i32((((n - 1U) - i) * 4U))) & 15U))).to_int()).to_byte() } else { _bmoon_sb_digits_0[(@runtime.to_u64(((c >> @runtime.to_i32((((n - 1U) - i) * 4U))) & 15U))).to_int()] })))"
+        },
+        {
+          "id": "heme-js-module-20",
+          "line_hint": 35448,
+          "expected_occurrences": 1,
+          "old_block": "      let text = rt.to_utf8(s)\n      let v = typed_alloc(rt, rt.proto((P_INT8_ARRAY + 1U)), 1U, @runtime.len(text))",
+          "new_block": "      let text = rt.to_utf8(s)\n      let _bmoon_sb_text_0 : Array[Byte] = {\n          let mut _bmoon_asc = true\n          let _bmoon_sn = text.length()\n          for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n              if text.code_unit_at(_bmoon_u).to_int() > 0x7f {\n                  _bmoon_asc = false\n                  break\n              }\n          }\n          if _bmoon_asc { [] } else { @runtime.bytes_of_str(text) }\n      }\n      let v = typed_alloc(rt, rt.proto((P_INT8_ARRAY + 1U)), 1U, @runtime.len(text))"
+        },
+        {
+          "id": "heme-js-module-21",
+          "line_hint": 35451,
+          "expected_occurrences": 1,
+          "old_block": "        rt.buffers[(index).to_int()][(i).to_int()] = @runtime.str_byte(text, (i).to_int())",
+          "new_block": "        rt.buffers[(index).to_int()][(i).to_int()] = (if _bmoon_sb_text_0.length() == 0 { text.code_unit_at((i).to_int()).to_byte() } else { _bmoon_sb_text_0[(i).to_int()] })"
+        },
+        {
+          "id": "heme-js-module-22",
+          "line_hint": 36350,
+          "expected_occurrences": 1,
+          "old_block": "  let digits = tp_pad((ns % TP_SEC), 9UL)\n  let mut n : UInt64 = 9UL\n  if (count < 0L) {\n    while ((n != 0UL) && (@runtime.str_byte(digits, ((n - 1UL)).to_int()) == (48 : Byte))) {",
+          "new_block": "  let digits = tp_pad((ns % TP_SEC), 9UL)\n  let _bmoon_sb_digits_1 : Array[Byte] = {\n      let mut _bmoon_asc = true\n      let _bmoon_sn = digits.length()\n      for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n          if digits.code_unit_at(_bmoon_u).to_int() > 0x7f {\n              _bmoon_asc = false\n              break\n          }\n      }\n      if _bmoon_asc { [] } else { @runtime.bytes_of_str(digits) }\n  }\n  let mut n : UInt64 = 9UL\n  if (count < 0L) {\n    while ((n != 0UL) && ((if _bmoon_sb_digits_1.length() == 0 { digits.code_unit_at(((n - 1UL)).to_int()).to_byte() } else { _bmoon_sb_digits_1[((n - 1UL)).to_int()] }) == (48 : Byte))) {"
+        },
+        {
+          "id": "heme-js-module-23",
+          "line_hint": 38406,
+          "expected_occurrences": 1,
+          "old_block": "    let name = @runtime.slice(text, (from).to_int(), ((s.i - 1UL)).to_int())\n    if name.starts_with(\"u-ca=\") {",
+          "new_block": "    let name = @runtime.slice(text, (from).to_int(), ((s.i - 1UL)).to_int())\n    let _bmoon_sb_name_4 : Array[Byte] = {\n        let mut _bmoon_asc = true\n        let _bmoon_sn = name.length()\n        for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n            if name.code_unit_at(_bmoon_u).to_int() > 0x7f {\n                _bmoon_asc = false\n                break\n            }\n        }\n        if _bmoon_asc { [] } else { @runtime.bytes_of_str(name) }\n    }\n    if name.starts_with(\"u-ca=\") {"
+        },
+        {
+          "id": "heme-js-module-24",
+          "line_hint": 38434,
+          "expected_occurrences": 1,
+          "old_block": "      for j in 0UL..<eq {\n        let c = @runtime.str_byte(name, (j).to_int())",
+          "new_block": "      for j in 0UL..<eq {\n        let c = (if _bmoon_sb_name_4.length() == 0 { name.code_unit_at((j).to_int()).to_byte() } else { _bmoon_sb_name_4[(j).to_int()] })"
+        },
+        {
+          "id": "heme-js-module-25",
+          "line_hint": 38450,
+          "expected_occurrences": 1,
+          "old_block": "        for j in 0UL..<@runtime.len(name) {\n          let c = @runtime.str_byte(name, (j).to_int())\n          if (((j == 0UL) || (@runtime.str_byte(name, ((j - 1UL)).to_int()) == (47 : Byte))) && ((c == (47 : Byte)) || ((c >= (48 : Byte)) && (c <= (57 : Byte))))) {",
+          "new_block": "        for j in 0UL..<@runtime.len(name) {\n          let c = (if _bmoon_sb_name_4.length() == 0 { name.code_unit_at((j).to_int()).to_byte() } else { _bmoon_sb_name_4[(j).to_int()] })\n          if (((j == 0UL) || ((if _bmoon_sb_name_4.length() == 0 { name.code_unit_at(((j - 1UL)).to_int()).to_byte() } else { _bmoon_sb_name_4[((j - 1UL)).to_int()] }) == (47 : Byte))) && ((c == (47 : Byte)) || ((c >= (48 : Byte)) && (c <= (57 : Byte))))) {"
         }
       ]
     },

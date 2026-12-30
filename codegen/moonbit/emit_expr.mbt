@@ -2153,6 +2153,152 @@ fn emit_block_stmts(
 }
 
 ///|
+fn expr_calls_str_byte_in_loop(e : @ir.Expr, name : String, in_loop : Bool) -> Bool {
+  match e {
+    Call(Field(Var(v), "byte"), _, args) => {
+      if in_loop && v == name && args.length() == 1 {
+        return true
+      }
+      for a in args {
+        if expr_calls_str_byte_in_loop(a.value, name, in_loop) {
+          return true
+        }
+      }
+      false
+    }
+    Call(callee, _, args) => {
+      if expr_calls_str_byte_in_loop(callee, name, in_loop) {
+        return true
+      }
+      for a in args {
+        if expr_calls_str_byte_in_loop(a.value, name, in_loop) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) => expr_calls_str_byte_in_loop(inner, name, in_loop)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_calls_str_byte_in_loop(a, name, in_loop) ||
+      expr_calls_str_byte_in_loop(b, name, in_loop)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if expr_calls_str_byte_in_loop(x, name, in_loop) {
+          return true
+        }
+      }
+      false
+    }
+    BlockExpr(blk) | WithContext(_, blk) =>
+      block_calls_str_byte_in_loop(blk, name, in_loop)
+    LoopExpr(_, blk) => block_calls_str_byte_in_loop(blk, name, true)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
+      expr_calls_str_byte_in_loop(c, name, in_loop) ||
+      block_calls_str_byte_in_loop(tb, name, in_loop) ||
+      (match eb {
+        Some(x) => expr_calls_str_byte_in_loop(x, name, in_loop)
+        None => false
+      })
+    Match(scrut, arms) => {
+      if expr_calls_str_byte_in_loop(scrut, name, in_loop) {
+        return true
+      }
+      for arm in arms {
+        if expr_calls_str_byte_in_loop(arm.body, name, in_loop) {
+          return true
+        }
+      }
+      false
+    }
+    TryCatch(blk, arms) => {
+      if block_calls_str_byte_in_loop(blk, name, in_loop) {
+        return true
+      }
+      for arm in arms {
+        if expr_calls_str_byte_in_loop(arm.body, name, in_loop) {
+          return true
+        }
+      }
+      false
+    }
+    Closure(_, _, body) => expr_calls_str_byte_in_loop(body, name, false)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
+      expr_calls_str_byte_in_loop(c, name, true) ||
+      block_calls_str_byte_in_loop(blk, name, true)
+    _ => false
+  }
+}
+
+///|
+fn block_calls_str_byte_in_loop(blk : @ir.Block, name : String, in_loop : Bool) -> Bool {
+  for stmt in blk.stmts {
+    let hit = match stmt {
+      Assign(_, lhs, rhs) =>
+        expr_calls_str_byte_in_loop(lhs, name, in_loop) ||
+        expr_calls_str_byte_in_loop(rhs, name, in_loop)
+      Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
+        let ihit = (match init_opt {
+          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
+          None => false
+        }) ||
+        (match else_opt {
+          Some(b) => block_calls_str_byte_in_loop(b, name, in_loop)
+          None => false
+        })
+        if ihit {
+          return true
+        }
+        if bname == name {
+          return false
+        }
+        false
+      }
+      Let(_, _, _, init_opt, else_opt) =>
+        (match init_opt {
+          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
+          None => false
+        }) ||
+        (match else_opt {
+          Some(b) => block_calls_str_byte_in_loop(b, name, in_loop)
+          None => false
+        })
+      TryFinally(body, defers) => {
+        let mut dhit = block_calls_str_byte_in_loop(body, name, in_loop)
+        for d in defers {
+          if expr_calls_str_byte_in_loop(d, name, in_loop) {
+            dhit = true
+          }
+        }
+        dhit
+      }
+      Return(e_opt) | Break(_, e_opt) =>
+        match e_opt {
+          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
+          None => false
+        }
+      Continue(_) => false
+      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+        expr_calls_str_byte_in_loop(c, name, true) ||
+        block_calls_str_byte_in_loop(b, name, true)
+      Loop(_, b) => block_calls_str_byte_in_loop(b, name, true)
+      ExprStmt(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
+    }
+    if hit {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn emit_block_stmts_impl(
   buf : StringBuilder,
   blk : @ir.Block,
@@ -2167,7 +2313,9 @@ fn emit_block_stmts_impl(
   }
   let blk_vars : Map[String, @ir.TypeRef] = Map([])
   ctx.var_types.each(fn(k, v) { blk_vars[k] = v })
-  let blk_ctx : EmitCtx = { ..ctx, var_types: blk_vars }
+  let blk_sb : Map[String, String] = Map([])
+  ctx.str_byte_locals.each(fn(k, v) { blk_sb[k] = v })
+  let blk_ctx : EmitCtx = { ..ctx, var_types: blk_vars, str_byte_locals: blk_sb }
   let n = blk.stmts.length()
   for idx = 0; idx < n; idx = idx + 1 {
     let stmt = blk.stmts[idx]
@@ -2341,6 +2489,7 @@ fn emit_block_stmts_impl(
             break
           }
         }
+        blk_sb.remove(name)
         emit_stmt(
           buf,
           @ir.Let(
@@ -2353,6 +2502,70 @@ fn emit_block_stmts_impl(
           indent,
           blk_ctx,
         )
+        if !need_mut && inferred_ty == @ir.Str && init_opt is Some(_) {
+          let mut uses_byte = false
+          for j = idx + 1; j < n; j = j + 1 {
+            match blk.stmts[j] {
+              Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
+                let ihit = (match init_opt {
+                  Some(e) => expr_calls_str_byte_in_loop(e, name, false)
+                  None => false
+                }) ||
+                (match else_opt {
+                  Some(b) => block_calls_str_byte_in_loop(b, name, false)
+                  None => false
+                })
+                if ihit {
+                  uses_byte = true
+                  break
+                }
+                if bname == name {
+                  break
+                }
+              }
+              _ =>
+                if block_calls_str_byte_in_loop({ stmts: [blk.stmts[j]] }, name, false) {
+                  uses_byte = true
+                  break
+                }
+            }
+          }
+          if uses_byte {
+            let esc = escape_ident(name)
+            let sb_name = "_bmoon_sb_" + esc + "_" + idx.to_string()
+            emit_indent(buf, indent)
+            buf.write_string("let ")
+            buf.write_string(sb_name)
+            buf.write_string(" : Array[Byte] = {\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("let mut _bmoon_asc = true\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("let _bmoon_sn = ")
+            buf.write_string(esc)
+            buf.write_string(".length()\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n")
+            emit_indent(buf, indent + 4)
+            buf.write_string("if ")
+            buf.write_string(esc)
+            buf.write_string(".code_unit_at(_bmoon_u).to_int() > 0x7f {\n")
+            emit_indent(buf, indent + 6)
+            buf.write_string("_bmoon_asc = false\n")
+            emit_indent(buf, indent + 6)
+            buf.write_string("break\n")
+            emit_indent(buf, indent + 4)
+            buf.write_string("}\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("}\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("if _bmoon_asc { [] } else { @runtime.bytes_of_str(")
+            buf.write_string(esc)
+            buf.write_string(") }\n")
+            emit_indent(buf, indent)
+            buf.write_string("}\n")
+            blk_sb[name] = sb_name
+          }
+        }
       }
       Let(
         PatVariant(_, "Some", [PatIdent(vname, _)], _, _),
@@ -4409,6 +4622,28 @@ fn emit_expr(
             }
           }
           if meth == "byte" && args.length() == 1 {
+            match recv {
+              @ir.Var(vname) =>
+                match ctx.str_byte_locals.get(vname) {
+                  Some(sb_name) => {
+                    let esc_v = escape_ident(vname)
+                    buf.write_string("(if ")
+                    buf.write_string(sb_name)
+                    buf.write_string(".length() == 0 { ")
+                    buf.write_string(esc_v)
+                    buf.write_string(".code_unit_at((")
+                    emit_expr(buf, args[0].value, indent, ctx)
+                    buf.write_string(").to_int()).to_byte() } else { ")
+                    buf.write_string(sb_name)
+                    buf.write_string("[(")
+                    emit_expr(buf, args[0].value, indent, ctx)
+                    buf.write_string(").to_int()] })")
+                    return
+                  }
+                  None => ()
+                }
+              _ => ()
+            }
             buf.write_string("@runtime.str_byte(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", (")
