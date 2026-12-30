@@ -1,17 +1,17 @@
 {
-  "description": "Stage 4C warning baseline for generated/js (CI #182 verified). Any new warning code or count increase fails CI.",
-  "total": 2534,
+  "description": "Stage 4C warning baseline for production generated/js (BMOON_PROD_MODE=1, CI #204 verified). [0001]:23 and [0002]:13 include upstream Blood test-only helpers that become unused when tests are stripped. Any new warning code or count increase fails CI.",
+  "total": 2528,
   "warnings": {
-    "0002": 11,
+    "0001": 23,
+    "0002": 13,
     "0004": 1,
     "0012": 11,
-    "0020": 2162,
-    "0023": 30,
-    "0024": 5,
+    "0020": 2147,
+    "0023": 28,
+    "0024": 4,
     "0027": 23,
-    "0033": 4,
-    "0035": 211,
-    "0046": 19,
+    "0035": 207,
+    "0046": 14,
     "0092": 57
   }
 }

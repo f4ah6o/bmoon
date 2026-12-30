@@ -1091,11 +1091,14 @@ fn main {
   let mut printed_errors = 0
   let ext_counts : Map[String, Int] = Map([])
   let parsed_files : Array[(String, @blood.SourceFile)] = []
+  let prod_mode = js_env("BMOON_PROD_MODE") == "1"
   let vfs_entries : Array[(String, String)] = []
   let vfs_root = js_env("BMOON_VFS_ROOT")
   for path in files {
     let src = js_read_file(path)
-    vfs_entries.push((rel_vfs_path(path, vfs_root, dir), src))
+    if !prod_mode {
+      vfs_entries.push((rel_vfs_path(path, vfs_root, dir), src))
+    }
     let toks = @blood.tokenize(src)
     let mut has_unknown = false
     for t in toks {
@@ -1177,6 +1180,8 @@ fn main {
   let mut total_gen_bytes = 0
   let mut written_modules = 0
   let mut total_emitted_tests = 0
+  let mut vfs_files_written = 0
+  let mut prod_violations = 0
   let all_skipped_tests : Array[@moonbit.SkippedTest] = []
   let mod_by_name : Map[String, @ir.Module] = Map([])
   for m in lowered.modules {
@@ -1186,7 +1191,7 @@ fn main {
   // reference root `js` into `js`, qualifying references to their origin module.
   let hoisted_js_tests : Array[@ir.TestDef] = []
   let hoisted_exports : Map[String, Map[String, Bool]] = Map([])
-  if mod_by_name.contains("js") {
+  if !prod_mode && mod_by_name.contains("js") {
     for m in lowered.modules {
       if m.name == "js" || m.name == "js.sym" || m.name == "js.wasm" {
         continue
@@ -1214,7 +1219,7 @@ fn main {
     }
   }
   for m in lowered.modules {
-    let emit_mod = if m.name == "js.parse" {
+    let base_emit_mod = if m.name == "js.parse" {
       let merged_parse = match mod_by_name.get("js.ast") {
         Some(ast_m) => merge_ir_modules("js.parse", [ast_m, m])
         None => m
@@ -1354,6 +1359,11 @@ fn main {
     } else {
       m
     }
+    let emit_mod = if prod_mode {
+      { ..base_emit_mod, tests: [] }
+    } else {
+      base_emit_mod
+    }
     let imp_buf = StringBuilder()
     let pkg_imports : Map[String, String] = Map([])
     if m.name == "js.parse" {
@@ -1412,12 +1422,31 @@ fn main {
           ),
         )
         js_write_file(pkg_dir + "/module.mbt", mbt_code)
-        if mbt_code.contains("@runtime.fs_read_text") &&
+        if !prod_mode &&
+          mbt_code.contains("@runtime.fs_read_text") &&
           vfs_entries.length() > 0 {
           js_write_file(
             pkg_dir + "/vfs_init.mbt",
             @moonbit.emit_vfs_init(vfs_entries),
           )
+          vfs_files_written = vfs_files_written + 1
+        }
+        if prod_mode {
+          if emitted.emitted_tests != 0 {
+            println(
+              "PROD_MODE_AUDIT_FAIL module=\{m.name} reason=emitted_tests count=\{emitted.emitted_tests}",
+            )
+            prod_violations = prod_violations + 1
+          }
+          if mbt_code.contains("@runtime.fs_read_text") ||
+            mbt_code.contains("@runtime.fs_register_text") {
+            println("PROD_MODE_AUDIT_FAIL module=\{m.name} reason=vfs_reference")
+            prod_violations = prod_violations + 1
+          }
+          if mbt_code.contains("\ntest \"") || mbt_code.has_prefix("test \"") {
+            println("PROD_MODE_AUDIT_FAIL module=\{m.name} reason=test_block")
+            prod_violations = prod_violations + 1
+          }
         }
         written_modules = written_modules + 1
         total_emitted_tests = total_emitted_tests + emitted.emitted_tests
@@ -1443,32 +1472,46 @@ fn main {
   )
   let strict = js_env("BMOON_CORPUS_STRICT")
   let mut audit_failed = false
-  if out_dir.length() > 0 &&
-    total_emitted_tests + all_skipped_tests.length() != ls.tests_count {
+  if prod_mode {
     println(
-      "TEST_AUDIT_FAIL accounted=\{total_emitted_tests + all_skipped_tests.length()} != lowered=\{ls.tests_count}",
+      "PROD_MODE_AUDIT enabled=1 written_modules=\{written_modules} emitted_tests=\{total_emitted_tests} vfs_files=\{vfs_files_written} prod_violations=\{prod_violations}",
     )
-    audit_failed = true
-  }
-  match parse_nonneg_int(js_env("BMOON_MAX_SKIPPED_TESTS")) {
-    Some(max_skip) =>
-      if all_skipped_tests.length() > max_skip {
-        println(
-          "TEST_AUDIT_FAIL skipped=\{all_skipped_tests.length()} > max_skipped=\{max_skip}",
-        )
-        audit_failed = true
-      }
-    None => ()
-  }
-  match parse_nonneg_int(js_env("BMOON_MIN_EMITTED_TESTS")) {
-    Some(min_emit) =>
-      if total_emitted_tests < min_emit {
-        println(
-          "TEST_AUDIT_FAIL emitted=\{total_emitted_tests} < min_emitted=\{min_emit}",
-        )
-        audit_failed = true
-      }
-    None => ()
+    if out_dir.length() > 0 &&
+      (
+        total_emitted_tests != 0 ||
+        vfs_files_written != 0 ||
+        prod_violations != 0
+      ) {
+      audit_failed = true
+    }
+  } else {
+    if out_dir.length() > 0 &&
+      total_emitted_tests + all_skipped_tests.length() != ls.tests_count {
+      println(
+        "TEST_AUDIT_FAIL accounted=\{total_emitted_tests + all_skipped_tests.length()} != lowered=\{ls.tests_count}",
+      )
+      audit_failed = true
+    }
+    match parse_nonneg_int(js_env("BMOON_MAX_SKIPPED_TESTS")) {
+      Some(max_skip) =>
+        if all_skipped_tests.length() > max_skip {
+          println(
+            "TEST_AUDIT_FAIL skipped=\{all_skipped_tests.length()} > max_skipped=\{max_skip}",
+          )
+          audit_failed = true
+        }
+      None => ()
+    }
+    match parse_nonneg_int(js_env("BMOON_MIN_EMITTED_TESTS")) {
+      Some(min_emit) =>
+        if total_emitted_tests < min_emit {
+          println(
+            "TEST_AUDIT_FAIL emitted=\{total_emitted_tests} < min_emitted=\{min_emit}",
+          )
+          audit_failed = true
+        }
+      None => ()
+    }
   }
   if strict == "1" &&
     (
