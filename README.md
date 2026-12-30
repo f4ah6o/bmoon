@@ -11,19 +11,22 @@ Transpile unmodified Blood source directories into dependency-resolved, buildabl
 Prerequisites: MoonBit toolchain (`moon`) and Node.js 20+.
 
 ```bash
-# 1. Check an unmodified Blood project (lex, parse, lower, DAG/SCC, collision check)
-node scripts/bmoon.mjs check tests/fixtures/general/multi_package --module demo/multi
+# 1. Check an unmodified Blood project (lex, parse, lower, DAG/SCC, collision check, optional MoonBit target check)
+node scripts/bmoon.mjs check tests/fixtures/general/multi_package --module demo/multi --targets native,js
 
 # 2. Emit machine-readable JSON report (schema_version 1.0.0)
 node scripts/bmoon.mjs report tests/fixtures/general/multi_package --format json --module demo/multi
 
-# 3. Transpile to a standalone buildable Pure MoonBit project
+# 3. Print the machine-readable Blood language compatibility matrix
+node scripts/bmoon.mjs compat-report --json
+
+# 4. Transpile to a standalone buildable Pure MoonBit project
 node scripts/bmoon.mjs transpile tests/fixtures/general/multi_package -o /tmp/demo_multi --module demo/multi
 
-# 4. Build and test across all 4 MoonBit targets
-(cd /tmp/demo_multi && moon check && moon test --target all)
+# 5. Run generated tests directly via CLI (supports `.` from a Blood project directory)
+node scripts/bmoon.mjs test tests/fixtures/general/single_file --targets native
 
-# 5. Differential test against a pinned official Blood compiler binary
+# 6. Differential test against a pinned official Blood compiler binary
 #    (exits 3 / status=BLOCKED if --blood-bin or BMOON_BLOOD_BIN is not provided)
 node scripts/bmoon.mjs test --differential tests/fixtures/general/single_file --blood-bin /path/to/blood
 ```

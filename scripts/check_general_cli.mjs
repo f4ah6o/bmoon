@@ -104,7 +104,57 @@ try {
   assert(diffJson.status === 'BLOCKED', `differential status expected BLOCKED, got ${diffJson.status}`);
   console.log('PASS diff_blocked=BM5001');
 
-  console.log(`GENERAL_CLI_E2E status=PASS positive=${positives.length} negative=${negatives.length} guard=1 diff_blocked=1`);
+  // P1-2: compat-report --json contract
+  const compatRes = run(process.execPath, [CLI, 'compat-report', '--json']);
+  assert(compatRes.status === 0, `compat-report --json failed: ${compatRes.stdout}\n${compatRes.stderr}`);
+  const compatJson = JSON.parse(compatRes.stdout.trim());
+  assert(compatJson.schema_version === '1.0.0', `compat-report bad schema_version: ${compatJson.schema_version}`);
+  assert(compatJson.summary && compatJson.summary.total_cases === 24, `compat-report bad total: ${JSON.stringify(compatJson.summary)}`);
+  assert(compatJson.summary.unclassified === 0, `compat-report unclassified != 0`);
+  console.log(`PASS compat_report=1 total=${compatJson.summary.total_cases}`);
+
+  // P1-2: check --targets propagation & MoonBit target check
+  const chkTargets = run(process.execPath, [
+    CLI, 'check', path.join(FIXTURES, 'multi_package'), '--module', 'demo/multi', '--targets', 'native,js', '--json',
+  ]);
+  assert(chkTargets.status === 0, `check --targets failed: ${chkTargets.stdout}\n${chkTargets.stderr}`);
+  const chkTargetsJson = JSON.parse(chkTargets.stdout.trim());
+  assert(chkTargetsJson.status === 'ok', `check --targets status != ok`);
+  assert(
+    JSON.stringify(chkTargetsJson.targets) === JSON.stringify(['native', 'js']),
+    `check --targets mismatch: ${JSON.stringify(chkTargetsJson.targets)}`,
+  );
+  assert(
+    chkTargetsJson.target_checks?.native?.status === 'ok' && chkTargetsJson.target_checks?.js?.status === 'ok',
+    `check --targets target_checks failed: ${JSON.stringify(chkTargetsJson.target_checks)}`,
+  );
+  console.log('PASS check_targets=native,js');
+
+  // P1-2: invalid --targets rejected with BM4001 exit 2
+  const badTarget = run(process.execPath, [
+    CLI, 'check', path.join(FIXTURES, 'single_file'), '--targets', 'invalid_backend', '--json',
+  ]);
+  assert(badTarget.status === 2, `invalid --targets expected exit 2, got ${badTarget.status}`);
+  const badTargetJson = JSON.parse(badTarget.stdout.trim());
+  assert(badTargetJson.diagnostics.some((d) => d.code === 'BM4001'), `invalid --targets missing BM4001`);
+  console.log('PASS invalid_target_rejected=BM4001');
+
+  // P1-2: `bmoon test . --targets native` from inside a Blood project directory
+  const singleFixtureDir = path.join(FIXTURES, 'single_file');
+  const testDot = run(process.execPath, [CLI, 'test', '.', '--targets', 'native', '--json'], singleFixtureDir);
+  assert(testDot.status === 0, `test . --targets native failed: ${testDot.stdout}\n${testDot.stderr}`);
+  const testDotJson = JSON.parse(testDot.stdout.trim());
+  assert(testDotJson.status === 'ok', `test . status != ok`);
+  assert(testDotJson.results?.native?.status === 'ok' && testDotJson.results.native.passed > 0, `test . native results invalid: ${JSON.stringify(testDotJson.results)}`);
+  console.log(`PASS test_dot_native=1 passed=${testDotJson.results.native.passed}`);
+
+  // P1-2: README Quick Start exact command smoke (test <fixture> --targets native)
+  const readmeTest = run(process.execPath, [CLI, 'test', 'tests/fixtures/general/single_file', '--targets', 'native']);
+  assert(readmeTest.status === 0, `README test command failed: ${readmeTest.stdout}\n${readmeTest.stderr}`);
+  assert(readmeTest.stdout.includes('OK test (native):'), `README test output missing OK line: ${readmeTest.stdout}`);
+  console.log('PASS readme_commands_e2e=1');
+
+  console.log(`GENERAL_CLI_E2E status=PASS positive=${positives.length} negative=${negatives.length} guard=1 diff_blocked=1 cli_contract=5`);
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

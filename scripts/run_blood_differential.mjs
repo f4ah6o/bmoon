@@ -33,6 +33,7 @@ function runCmd(cmd, args, opts = {}) {
   const timedOut = Boolean(res.error && res.error.code === "ETIMEDOUT");
   return {
     status: timedOut ? 124 : (res.status ?? -1),
+    signal: res.signal || null,
     stdout: res.stdout || "",
     stderr: res.stderr || "",
     timed_out: timedOut,
@@ -51,6 +52,84 @@ function parseTraceLine(line) {
     error_kind: m[2],
     trace: m[3] ? m[3].split(",") : [],
   };
+}
+
+const COMPILE_ERR_RE = /\bError:\s*\[\d+\]|failed (?:to|when) (?:build|check|compile|checking)|syntax error|parse error|type mismatch/i;
+const TRAP_ERR_RE = /panic|abort|unreachable|assertion|RuntimeError|RangeError|Error:/i;
+
+export function classifyBloodTestResult(id, br) {
+  if (br.timed_out) {
+    return { id, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true };
+  }
+  if (br.signal) {
+    return { id, status: "abnormal_exit", exit_code: br.status, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+  }
+  let bj = null;
+  try {
+    bj = JSON.parse(br.stdout);
+  } catch {
+    const combined = `${br.stdout}\n${br.stderr}`;
+    if (COMPILE_ERR_RE.test(combined)) {
+      return { id, status: "compile_error", exit_code: br.status || 1, value: "", error_kind: "BUILD_ERROR", trace: [], timed_out: false };
+    }
+    return { id, status: "abnormal_exit", exit_code: br.status || 1, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+  }
+  const executed = Number(bj.executed ?? 0);
+  const passed = Number(bj.passed ?? 0);
+  const failed = Number(bj.failed ?? 0);
+  const val = `executed=${executed},passed=${passed},failed=${failed}`;
+  if (bj.ok) {
+    return { id, status: "ok", exit_code: bj.exit_code ?? 0, value: val, error_kind: "NONE", trace: [], timed_out: false };
+  }
+  if (failed > 0) {
+    return { id, status: "test_fail", exit_code: bj.exit_code || 1, value: val, error_kind: "TEST_FAIL", trace: [], timed_out: false };
+  }
+  if (executed === 0) {
+    return { id, status: "compile_error", exit_code: bj.exit_code || 1, value: val, error_kind: "BUILD_ERROR", trace: [], timed_out: false };
+  }
+  return { id, status: "abnormal_exit", exit_code: bj.exit_code || 1, value: val, error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+}
+
+export function classifyMoonTestResult(id, mt) {
+  if (mt.timed_out) {
+    return { id, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true };
+  }
+  if (mt.signal) {
+    return { id, status: "abnormal_exit", exit_code: mt.status, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+  }
+  const m = /Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)/.exec(mt.stdout);
+  if (m) {
+    const executed = Number(m[1]);
+    const passed = Number(m[2]);
+    const failed = Number(m[3]);
+    const val = `executed=${executed},passed=${passed},failed=${failed}`;
+    if (mt.status === 0 && failed === 0) {
+      return { id, status: "ok", exit_code: 0, value: val, error_kind: "NONE", trace: [], timed_out: false };
+    }
+    return { id, status: "test_fail", exit_code: mt.status || 1, value: val, error_kind: "TEST_FAIL", trace: [], timed_out: false };
+  }
+  const combined = `${mt.stdout}\n${mt.stderr}`;
+  if (COMPILE_ERR_RE.test(combined)) {
+    return { id, status: "compile_error", exit_code: mt.status || 1, value: "", error_kind: "BUILD_ERROR", trace: [], timed_out: false };
+  }
+  return { id, status: "abnormal_exit", exit_code: mt.status || 1, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+}
+
+export function classifyMoonRunFailure(id, r) {
+  if (r.timed_out) {
+    return { id, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true };
+  }
+  if (r.signal) {
+    return { id, status: "abnormal_exit", exit_code: r.status, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
+  }
+  const combined = `${r.stdout}\n${r.stderr}`;
+  if (COMPILE_ERR_RE.test(combined)) {
+    return { id, status: "compile_error", exit_code: r.status || 1, value: "", error_kind: "BUILD_ERROR", trace: [], timed_out: false };
+  }
+  if (TRAP_ERR_RE.test(combined)) {
+    return { id, status: "trap", exit_code: r.status || 1, value: "", error_kind: "TRAP", trace: [], timed_out: false };
+  }
+  return { id, status: "abnormal_exit", exit_code: r.status || 1, value: "", error_kind: "ABNORMAL_EXIT", trace: [], timed_out: false };
 }
 
 /**
@@ -99,13 +178,27 @@ export function compareDifferentialResults(refRecords, targetRecordsMap, targets
         continue;
       }
       if (t.status !== ref.status) {
-        const kind = ref.status === "trap" || ref.error_kind !== "NONE" ? "ERROR_SWALLOWED" : "STATUS_MISMATCH";
+        let kind = "STATUS_MISMATCH";
+        if (ref.status !== "ok" && t.status === "ok") {
+          kind = "ERROR_SWALLOWED";
+        } else if (ref.status !== "ok" && t.status !== "ok") {
+          kind = "FAILURE_CLASS_MISMATCH";
+        } else if (ref.error_kind !== "NONE" && t.error_kind === "NONE") {
+          kind = "ERROR_SWALLOWED";
+        }
         issues.push({ kind, target, id: t.id, expected: ref.status, actual: t.status });
         continue;
       }
-      if (ref.status === "trap") {
+      if (ref.status !== "ok") {
         if (t.exit_code === 0) {
           issues.push({ kind: "ERROR_SWALLOWED", target, id: t.id, expected: "non-zero", actual: 0 });
+        }
+        if (t.error_kind !== ref.error_kind) {
+          const kind = ref.error_kind !== "NONE" && t.error_kind === "NONE" ? "ERROR_SWALLOWED" : "ERROR_KIND_MISMATCH";
+          issues.push({ kind, target, id: t.id, expected: ref.error_kind, actual: t.error_kind });
+        }
+        if (ref.status === "test_fail" && t.value !== ref.value) {
+          issues.push({ kind: "VALUE_MISMATCH", target, id: t.id, expected: ref.value, actual: t.value });
         }
         continue;
       }
@@ -228,7 +321,75 @@ export function runComparatorFaultInjection() {
     details.push(`${tc.name}=CAUGHT(${tc.expectedKind})`);
   }
 
-  return { ok: true, cases: tests.length, details };
+  // P1-1: heterogeneous failure class (TEST_FAIL vs BUILD_ERROR) MUST NOT return ok: true
+  const hetClassRef = [
+    { id: "hf1", status: "test_fail", exit_code: 1, value: "executed=1,passed=0,failed=1", error_kind: "TEST_FAIL", trace: [], timed_out: false },
+  ];
+  const hetClassMap = Object.fromEntries(
+    TARGETS.map((t) => [
+      t,
+      [{ id: "hf1", status: "test_fail", exit_code: 1, value: "executed=1,passed=0,failed=1", error_kind: "TEST_FAIL", trace: [], timed_out: false }],
+    ])
+  );
+  hetClassMap.native[0] = { id: "hf1", status: "compile_error", exit_code: 1, value: "", error_kind: "BUILD_ERROR", trace: [], timed_out: false };
+  const hetClassRes = compareDifferentialResults(hetClassRef, hetClassMap);
+  if (hetClassRes.ok || !hetClassRes.issues.some((i) => i.kind === "FAILURE_CLASS_MISMATCH")) {
+    throw new Error(`Comparator fault-injection "heterogeneous_failure_class" was NOT caught: ${JSON.stringify(hetClassRes)}`);
+  }
+  details.push("heterogeneous_failure_class=CAUGHT(FAILURE_CLASS_MISMATCH)");
+
+  // P1-1: heterogeneous error_kind under same non-ok status MUST NOT return ok: true
+  const hetKindMap = cloneMap();
+  hetKindMap.js[2].error_kind = "BUILD_ERROR";
+  const hetKindRes = compareDifferentialResults(baseRef, hetKindMap);
+  if (hetKindRes.ok || !hetKindRes.issues.some((i) => i.kind === "ERROR_KIND_MISMATCH")) {
+    throw new Error(`Comparator fault-injection "heterogeneous_error_kind" was NOT caught: ${JSON.stringify(hetKindRes)}`);
+  }
+  details.push("heterogeneous_error_kind=CAUGHT(ERROR_KIND_MISMATCH)");
+
+  // P1-3: missing regression directory & missing regression case MUST be detected
+  const fiTmp = fs.mkdtempSync(path.join(os.tmpdir(), "bmoon-diff-fi-"));
+  try {
+    const fakeManifest = path.join(fiTmp, "manifest.json");
+    fs.writeFileSync(fakeManifest, JSON.stringify({ schema_version: "1.0.0", expected_cases: ["r1", "r2"] }));
+
+    const missingDirRes = loadShrunkRegressions(path.join(fiTmp, "does_not_exist"), fakeManifest);
+    if (
+      !missingDirRes.issues.some((i) => i.kind === "REGRESSION_DIR_MISSING") ||
+      missingDirRes.missingIds.length !== 2
+    ) {
+      throw new Error(`Fault-injection "corpus_missing_dir" was NOT caught: ${JSON.stringify(missingDirRes)}`);
+    }
+    details.push("corpus_missing_dir=CAUGHT(REGRESSION_DIR_MISSING)");
+
+    const partialDir = path.join(fiTmp, "partial_regressions");
+    fs.mkdirSync(partialDir, { recursive: true });
+    fs.writeFileSync(path.join(partialDir, "r1.blood"), "namespace r1\n");
+    const missingCaseRes = loadShrunkRegressions(partialDir, fakeManifest);
+    if (
+      !missingCaseRes.issues.some((i) => i.kind === "MISSING_REGRESSION_CASE" && i.id === "r2") ||
+      missingCaseRes.missingIds.length !== 1
+    ) {
+      throw new Error(`Fault-injection "corpus_missing_case" was NOT caught: ${JSON.stringify(missingCaseRes)}`);
+    }
+    details.push("corpus_missing_case=CAUGHT(MISSING_REGRESSION_CASE)");
+
+    // P2-1: tampered Blood binary MUST fail SHA-256 verification BEFORE execution
+    const markerPath = path.join(fiTmp, "should_not_execute.marker");
+    const tamperedBin = path.join(fiTmp, "tampered_blood");
+    fs.writeFileSync(tamperedBin, `#!/bin/sh\ntouch "${markerPath}"\necho "blood 0.0.28 (#de7e0ab5)"\n`, { mode: 0o755 });
+    const shaRes = verifyBloodBinary(tamperedBin, false);
+    if (shaRes.ok || !shaRes.reason.includes("SHA-256 mismatch") || fs.existsSync(markerPath)) {
+      throw new Error(
+        `Fault-injection "blood_sha256_preexec" failed: res=${JSON.stringify(shaRes)} marker_exists=${fs.existsSync(markerPath)}`
+      );
+    }
+    details.push("blood_sha256_preexec=CAUGHT(SHA256_MISMATCH_NO_EXEC)");
+  } finally {
+    fs.rmSync(fiTmp, { recursive: true, force: true });
+  }
+
+  return { ok: true, cases: details.length, details };
 }
 
 // Deterministic Mulberry32 PRNG for fixed-seed typed Blood program generation
@@ -475,23 +636,121 @@ test "trap" {
   ];
 }
 
-function loadShrunkRegressions() {
-  const dir = path.join(ROOT, "tests", "differential", "blood_regressions");
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith(".blood"))
-    .sort()
-    .map((f) => {
-      const id = f.replace(/\.blood$/, "");
-      return {
-        id,
-        name: id,
-        kind: "shrunk_regression",
-        isTrap: false,
-        source: fs.readFileSync(path.join(dir, f), "utf8"),
-      };
+export function verifyBloodBinary(bloodBin, allowUnpinnedBlood = false) {
+  if (!bloodBin || !fs.existsSync(bloodBin)) {
+    return {
+      ok: false,
+      reason: "Official pinned Blood reference compiler (--blood-bin / BLOOD_BIN) is not available; refusing to declare equivalence from self-generated expectations.",
+    };
+  }
+  const actualSha = sha256File(bloodBin);
+  if (!allowUnpinnedBlood && actualSha !== PINNED_BLOOD.binary_sha256) {
+    return {
+      ok: false,
+      reason: `Blood binary SHA-256 mismatch: expected ${PINNED_BLOOD.binary_sha256}, got ${actualSha}`,
+      actual_sha256: actualSha,
+    };
+  }
+  const verRes = runCmd(bloodBin, ["--version"]);
+  const versionStr = (verRes.stdout || verRes.stderr).trim();
+  if (!allowUnpinnedBlood && !versionStr.includes(`blood ${PINNED_BLOOD.version} (#${PINNED_BLOOD.commit}`)) {
+    return {
+      ok: false,
+      reason: `Blood version mismatch: expected blood ${PINNED_BLOOD.version} (#${PINNED_BLOOD.commit}), got ${versionStr}`,
+      actual_sha256: actualSha,
+      detected_version: versionStr,
+    };
+  }
+  return {
+    ok: true,
+    actualSha,
+    versionStr,
+    pinned: actualSha === PINNED_BLOOD.binary_sha256,
+  };
+}
+
+export function loadShrunkRegressions(
+  regressionsDir = path.join(ROOT, "tests", "differential", "blood_regressions"),
+  manifestPath = path.join(ROOT, "tests", "differential", "blood_regressions_manifest.json")
+) {
+  const issues = [];
+  if (!fs.existsSync(manifestPath)) {
+    issues.push({
+      kind: "REGRESSION_MANIFEST_MISSING",
+      target: "corpus",
+      detail: `expected regression manifest not found: ${manifestPath}`,
     });
+    return { cases: [], expectedIds: [], missingIds: [], unregisteredIds: [], issues };
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    issues.push({
+      kind: "REGRESSION_MANIFEST_INVALID",
+      target: "corpus",
+      detail: `failed to parse regression manifest: ${err.message}`,
+    });
+    return { cases: [], expectedIds: [], missingIds: [], unregisteredIds: [], issues };
+  }
+  const expectedIds = Array.isArray(manifest.expected_cases) ? manifest.expected_cases : [];
+  if (expectedIds.length === 0) {
+    issues.push({
+      kind: "REGRESSION_MANIFEST_INVALID",
+      target: "corpus",
+      detail: "regression manifest expected_cases must be a non-empty array",
+    });
+    return { cases: [], expectedIds: [], missingIds: [], unregisteredIds: [], issues };
+  }
+  if (!fs.existsSync(regressionsDir)) {
+    issues.push({
+      kind: "REGRESSION_DIR_MISSING",
+      target: "corpus",
+      detail: `regression corpus directory not found: ${regressionsDir}`,
+    });
+    for (const id of expectedIds) {
+      issues.push({ kind: "MISSING_REGRESSION_CASE", target: "corpus", id });
+    }
+    return { cases: [], expectedIds, missingIds: [...expectedIds], unregisteredIds: [], issues };
+  }
+
+  const diskFiles = fs
+    .readdirSync(regressionsDir)
+    .filter((f) => f.endsWith(".blood"))
+    .sort();
+  const diskById = new Map();
+  for (const f of diskFiles) {
+    diskById.set(f.replace(/\.blood$/, ""), path.join(regressionsDir, f));
+  }
+
+  const expectedSet = new Set(expectedIds);
+  const missingIds = [];
+  const cases = [];
+  for (const id of expectedIds) {
+    const filePath = diskById.get(id);
+    if (!filePath) {
+      missingIds.push(id);
+      issues.push({ kind: "MISSING_REGRESSION_CASE", target: "corpus", id });
+      continue;
+    }
+    cases.push({
+      id,
+      name: id,
+      kind: "shrunk_regression",
+      isTrap: false,
+      source: fs.readFileSync(filePath, "utf8"),
+    });
+  }
+
+  const unregisteredIds = [];
+  for (const id of diskById.keys()) {
+    if (!expectedSet.has(id)) {
+      unregisteredIds.push(id);
+      issues.push({ kind: "UNREGISTERED_REGRESSION_CASE", target: "corpus", id });
+    }
+  }
+
+  return { cases, expectedIds, missingIds, unregisteredIds, issues };
 }
 
 function runBloodOracleTrace(bloodBin, caseDef, workDir) {
@@ -588,16 +847,8 @@ function runBmoonTargetsTrace(caseDef, workDir) {
       };
       continue;
     }
-    if (r.status !== 0) {
-      perTarget[target] = {
-        id: caseDef.id,
-        status: "trap",
-        exit_code: r.status,
-        value: "",
-        error_kind: "TRAP",
-        trace: [],
-        timed_out: false,
-      };
+    if (r.status !== 0 || r.signal) {
+      perTarget[target] = classifyMoonRunFailure(caseDef.id, r);
       continue;
     }
     const lines = r.stdout
@@ -677,20 +928,7 @@ function runFixtureSuiteDifferential(bloodBin, workDir) {
     const outDir = path.join(workDir, "fixtures_out", base);
 
     const br = runCmd(bloodBin, ["test", "--engine", "vm", "--json"], { cwd: bloodSrcDir, env });
-    if (br.timed_out) {
-      refRecords.push({ id, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true });
-    } else {
-      const bj = JSON.parse(br.stdout);
-      refRecords.push({
-        id,
-        status: bj.ok ? "ok" : "trap",
-        exit_code: bj.exit_code,
-        value: `executed=${bj.executed},passed=${bj.passed},failed=${bj.failed}`,
-        error_kind: bj.ok ? "NONE" : "TEST_FAIL",
-        trace: [],
-        timed_out: false,
-      });
-    }
+    refRecords.push(classifyBloodTestResult(id, br));
 
     const tr = runCmd("node", [CLI, "transpile", srcDir, "--out", outDir, "--module", `diff_fx/${base}`, "--json"], {
       cwd: ROOT,
@@ -701,23 +939,7 @@ function runFixtureSuiteDifferential(bloodBin, workDir) {
 
     for (const target of TARGETS) {
       const mt = runCmd("moon", ["test", "-p", fx.pkg, "--target", target], { cwd: outDir });
-      if (mt.timed_out) {
-        targetMap[target].push({ id, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true });
-        continue;
-      }
-      const m = /Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)/.exec(mt.stdout);
-      const executed = m ? Number(m[1]) : -1;
-      const passed = m ? Number(m[2]) : -1;
-      const failed = m ? Number(m[3]) : -1;
-      targetMap[target].push({
-        id,
-        status: mt.status === 0 && failed === 0 ? "ok" : "trap",
-        exit_code: mt.status,
-        value: `executed=${executed},passed=${passed},failed=${failed}`,
-        error_kind: mt.status === 0 && failed === 0 ? "NONE" : "TEST_FAIL",
-        trace: [],
-        timed_out: false,
-      });
+      targetMap[target].push(classifyMoonTestResult(id, mt));
     }
   }
 
@@ -784,30 +1006,17 @@ function main() {
     process.exit(0);
   }
 
-  // 2. Verify pinned Blood reference compiler (strict BLOCKED if unavailable or mismatched)
-  if (!opts.bloodBin || !fs.existsSync(opts.bloodBin)) {
-    emitBlocked(
-      "Official pinned Blood reference compiler (--blood-bin / BLOOD_BIN) is not available; refusing to declare equivalence from self-generated expectations.",
-      { fault_injection: faultTest }
-    );
+  // 2. Verify pinned Blood reference compiler BEFORE executing it (strict BLOCKED if unavailable or SHA-256 mismatched)
+  const bloodCheck = verifyBloodBinary(opts.bloodBin, opts.allowUnpinnedBlood);
+  if (!bloodCheck.ok) {
+    emitBlocked(bloodCheck.reason, {
+      fault_injection: faultTest,
+      ...(bloodCheck.actual_sha256 ? { actual_sha256: bloodCheck.actual_sha256 } : {}),
+      ...(bloodCheck.detected_version ? { detected_version: bloodCheck.detected_version } : {}),
+    });
   }
-  const actualSha = sha256File(opts.bloodBin);
-  const verRes = runCmd(opts.bloodBin, ["--version"]);
-  const versionStr = (verRes.stdout || verRes.stderr).trim();
-  if (!opts.allowUnpinnedBlood) {
-    if (actualSha !== PINNED_BLOOD.binary_sha256) {
-      emitBlocked(
-        `Blood binary SHA-256 mismatch: expected ${PINNED_BLOOD.binary_sha256}, got ${actualSha}`,
-        { fault_injection: faultTest, detected_version: versionStr }
-      );
-    }
-    if (!versionStr.includes(`blood ${PINNED_BLOOD.version} (#${PINNED_BLOOD.commit}`)) {
-      emitBlocked(
-        `Blood version mismatch: expected blood ${PINNED_BLOOD.version} (#${PINNED_BLOOD.commit}), got ${versionStr}`,
-        { fault_injection: faultTest }
-      );
-    }
-  }
+  const actualSha = bloodCheck.actualSha;
+  const versionStr = bloodCheck.versionStr;
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "bmoon-phase7-diff-"));
   if (opts.inputDir) {
@@ -829,18 +1038,7 @@ function main() {
         HOME: path.join(workDir, "blood_home"),
       };
       const br = runCmd(opts.bloodBin, ["test", "--engine", "vm", "--json"], { cwd: bloodSrcDir, env });
-      const bj = br.timed_out ? null : JSON.parse(br.stdout);
-      const refRec = br.timed_out
-        ? { id: `input:${base}`, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true }
-        : {
-            id: `input:${base}`,
-            status: bj.ok ? "ok" : "trap",
-            exit_code: bj.exit_code,
-            value: `executed=${bj.executed},passed=${bj.passed},failed=${bj.failed}`,
-            error_kind: bj.ok ? "NONE" : "TEST_FAIL",
-            trace: [],
-            timed_out: false,
-          };
+      const refRec = classifyBloodTestResult(`input:${base}`, br);
 
       const outDir = path.join(workDir, "input_out", base);
       const tr = runCmd("node", [CLI, "transpile", opts.inputDir, "--out", outDir, "--module", `diff_in/${base}`, "--json"], {
@@ -856,26 +1054,32 @@ function main() {
       }
       const targetResults = {};
       for (const target of opts.targets) {
-        let totalExec = 0, totalPass = 0, totalFail = 0, timedOut = false, statusOk = true;
+        let totalExec = 0, totalPass = 0, totalFail = 0;
+        let nonOkRec = null;
         for (const pkg of pkgs) {
           const mt = runCmd("moon", ["test", "-p", pkg, "--target", target], { cwd: outDir });
-          if (mt.timed_out) { timedOut = true; break; }
-          const m = /Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)/.exec(mt.stdout);
+          const classified = classifyMoonTestResult(`input:${base}`, mt);
+          const m = /executed=(\d+),passed=(\d+),failed=(\d+)/.exec(classified.value);
           if (m) {
             totalExec += Number(m[1]);
             totalPass += Number(m[2]);
             totalFail += Number(m[3]);
           }
-          if (mt.status !== 0) statusOk = false;
+          if (classified.status !== "ok" && !nonOkRec) {
+            nonOkRec = classified;
+          }
         }
-        targetResults[target] = timedOut
-          ? { id: `input:${base}`, status: "timeout", exit_code: 124, value: "", error_kind: "TIMEOUT", trace: [], timed_out: true }
+        targetResults[target] = nonOkRec
+          ? {
+              ...nonOkRec,
+              value: nonOkRec.status === "test_fail" ? `executed=${totalExec},passed=${totalPass},failed=${totalFail}` : nonOkRec.value,
+            }
           : {
               id: `input:${base}`,
-              status: statusOk && totalFail === 0 ? "ok" : "trap",
-              exit_code: statusOk && totalFail === 0 ? 0 : 1,
+              status: "ok",
+              exit_code: 0,
               value: `executed=${totalExec},passed=${totalPass},failed=${totalFail}`,
-              error_kind: statusOk && totalFail === 0 ? "NONE" : "TEST_FAIL",
+              error_kind: "NONE",
               trace: [],
               timed_out: false,
             };
@@ -915,11 +1119,14 @@ function main() {
     const fxSuite = runFixtureSuiteDifferential(opts.bloodBin, workDir);
     const fxCmp = compareDifferentialResults(fxSuite.refRecords, fxSuite.targetMap);
 
-    // 4. Suite B: Mandatory trace cases + shrunk regressions + fixed-seed generated typed Blood programs
-    const traceCases = [...mandatoryTraceCases(), ...loadShrunkRegressions()];
+    // 4. Suite B: Mandatory trace cases + manifest-verified shrunk regressions + fixed-seed generated typed Blood programs
+    const mandatoryCases = mandatoryTraceCases();
+    const regLoaded = loadShrunkRegressions();
+    const generatedList = [];
     for (let i = 0; i < opts.generatedCases; i++) {
-      traceCases.push(generateTypedBloodProgram(opts.seed, i));
+      generatedList.push(generateTypedBloodProgram(opts.seed, i));
     }
+    const traceCases = [...mandatoryCases, ...regLoaded.cases, ...generatedList];
 
     const traceRefRecords = [];
     const traceTargetMap = Object.fromEntries(TARGETS.map((t) => [t, []]));
@@ -933,9 +1140,31 @@ function main() {
     }
     const traceCmp = compareDifferentialResults(traceRefRecords, traceTargetMap);
 
+    const expectedCaseIds = new Set([
+      ...fxSuite.refRecords.map((r) => r.id),
+      ...mandatoryCases.map((c) => c.id),
+      ...regLoaded.expectedIds,
+      ...generatedList.map((c) => c.id),
+    ]);
+    const executedCaseIds = new Set([
+      ...fxSuite.refRecords.map((r) => r.id),
+      ...traceRefRecords.map((r) => r.id),
+    ]);
+    let unexecutedCount = 0;
+    for (const id of expectedCaseIds) {
+      if (!executedCaseIds.has(id)) unexecutedCount++;
+    }
+    const targetMissingIssues = [...fxCmp.issues, ...traceCmp.issues].filter((i) => i.kind === "MISSING_CASE");
+    const silentExclusionsCount = regLoaded.missingIds.length + targetMissingIssues.length;
+
     const totalCases = fxSuite.refRecords.length + traceCases.length;
-    const allIssues = [...fxCmp.issues, ...traceCmp.issues];
-    const ok = fxCmp.ok && traceCmp.ok;
+    const allIssues = [...regLoaded.issues, ...fxCmp.issues, ...traceCmp.issues];
+    const ok =
+      fxCmp.ok &&
+      traceCmp.ok &&
+      regLoaded.issues.length === 0 &&
+      unexecutedCount === 0 &&
+      silentExclusionsCount === 0;
 
     const summary = {
       schema_version: "1.0.0",
@@ -950,15 +1179,16 @@ function main() {
       fault_injection: faultTest,
       counts: {
         fixture_cases: fxSuite.fixtureCount,
-        mandatory_trace_cases: mandatoryTraceCases().length,
-        shrunk_regression_cases: loadShrunkRegressions().length,
+        mandatory_trace_cases: mandatoryCases.length,
+        shrunk_regression_expected: regLoaded.expectedIds.length,
+        shrunk_regression_cases: regLoaded.cases.length,
         generated_cases: opts.generatedCases,
         total_cases: totalCases,
         total_target_executions: totalCases * TARGETS.length,
-        matched_cases: ok ? totalCases : totalCases - new Set(allIssues.map((i) => i.id)).size,
+        matched_cases: ok ? totalCases : Math.max(0, totalCases - new Set(allIssues.filter((i) => i.id).map((i) => i.id)).size),
         unexplained_diffs: allIssues.length,
-        unexecuted: 0,
-        silent_exclusions: 0,
+        unexecuted: unexecutedCount,
+        silent_exclusions: silentExclusionsCount,
       },
       issues: allIssues,
     };
@@ -972,7 +1202,7 @@ function main() {
       console.log(JSON.stringify(summary));
     } else {
       console.log(
-        `PHASE7_DIFF_SUMMARY status=${summary.status} seed=${opts.seed} total_cases=${totalCases} targets=4/4 target_runs=${totalCases * TARGETS.length} unexplained_diffs=${allIssues.length} unexecuted=0 silent_exclusions=0`
+        `PHASE7_DIFF_SUMMARY status=${summary.status} seed=${opts.seed} total_cases=${totalCases} targets=4/4 target_runs=${totalCases * TARGETS.length} unexplained_diffs=${allIssues.length} unexecuted=${unexecutedCount} silent_exclusions=${silentExclusionsCount}`
       );
     }
     if (!ok) {

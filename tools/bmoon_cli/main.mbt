@@ -164,11 +164,39 @@ fn str_array_to_json(arr : Array[String]) -> String {
 }
 
 ///|
+fn split_csv(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let buf = StringBuilder()
+  for ch in s {
+    if ch == ',' {
+      let item = buf.to_string().trim().to_owned()
+      if item.length() > 0 {
+        out.push(item)
+      }
+      buf.reset()
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  let tail = buf.to_string().trim().to_owned()
+  if tail.length() > 0 {
+    out.push(tail)
+  }
+  out
+}
+
+///|
+fn is_valid_target(t : String) -> Bool {
+  t == "native" || t == "js" || t == "wasm" || t == "wasm-gc"
+}
+
+///|
 fn build_report_json(
   cmd : String,
   input_dir : String,
   out_dir : String,
   compat_str : String,
+  targets : Array[String],
   res : @pipeline.CompileResult,
   extra_diags : Array[@pipeline.Diagnostic],
   status_override : String,
@@ -203,6 +231,9 @@ fn build_report_json(
   buf.write_string(",\"compat_mode\":" + json_escape(compat_str))
   buf.write_string(",\"input\":" + json_escape(input_dir))
   buf.write_string(",\"output\":" + json_escape(out_dir))
+  if targets.length() > 0 {
+    buf.write_string(",\"targets\":" + str_array_to_json(targets))
+  }
   let st = res.stats
   buf.write_string(",\"summary\":{")
   buf.write_string("\"files\":" + st.files_count.to_string())
@@ -297,8 +328,50 @@ fn main {
   let compat_env = js_env("BMOON_CLI_COMPAT")
   let prod_mode = js_env("BMOON_CLI_PROD") == "1"
   let force = js_env("BMOON_CLI_FORCE") == "1"
+  let targets_env = js_env("BMOON_CLI_TARGETS")
+  let targets = split_csv(targets_env)
 
   let is_json = format == "json"
+  if targets_env.length() > 0 {
+    if targets.length() == 0 {
+      let d : @pipeline.Diagnostic = {
+        code: "BM4001",
+        severity: Error,
+        stage: "cli",
+        file: "",
+        line: 0,
+        col: 0,
+        message: "invalid --targets value (expected comma-separated list of native,js,wasm,wasm-gc)",
+      }
+      if is_json {
+        println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+      } else {
+        print_human_diags([d])
+      }
+      js_exit(2)
+      return
+    }
+    for t in targets {
+      if !is_valid_target(t) {
+        let d : @pipeline.Diagnostic = {
+          code: "BM4001",
+          severity: Error,
+          stage: "cli",
+          file: "",
+          line: 0,
+          col: 0,
+          message: "unsupported target '" + t + "' (expected one of native, js, wasm, wasm-gc)",
+        }
+        if is_json {
+          println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+        } else {
+          print_human_diags([d])
+        }
+        js_exit(2)
+        return
+      }
+    }
+  }
   if input_dir.length() == 0 {
     let d : @pipeline.Diagnostic = {
       code: "BM4001",
@@ -410,7 +483,7 @@ fn main {
         message: "transpile requires --out <dir>",
       }
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, res, [d], "error"))
+        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [d], "error"))
       } else {
         print_human_diags([d])
       }
@@ -419,7 +492,7 @@ fn main {
     }
     if res.has_errors() {
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, res, [], "error"))
+        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], "error"))
       } else {
         print_human_diags(res.diagnostics)
       }
@@ -443,7 +516,7 @@ fn main {
         message: reason,
       }
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, res, [d], "error"))
+        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [d], "error"))
       } else {
         print_human_diags([d])
       }
@@ -455,7 +528,7 @@ fn main {
     }
     js_write_file(out_dir + "/.bmoon-generated", "schema=1.0.0\nmodule=" + module_name + "\n")
     if is_json {
-      println(build_report_json(cmd, input_dir, out_dir, compat_str, res, [], "ok"))
+      println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], "ok"))
     } else {
       println("OK transpile: \{res.files.length()} files written to \{out_dir} (modules=\{res.module_reports.length()}, tests=\{res.stats.emitted_tests})")
       print_human_diags(res.diagnostics)
@@ -465,7 +538,7 @@ fn main {
 
   // check or report
   if is_json {
-    println(build_report_json(cmd, input_dir, out_dir, compat_str, res, [], ""))
+    println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], ""))
   } else {
     if res.has_errors() {
       print_human_diags(res.diagnostics)
