@@ -1,0 +1,24 @@
+namespace solo.calc
+
+pub struct Pair {
+  a: i32,
+  b: i32,
+}
+
+pub fn sum_pair(p: Pair) -> i32 {
+  p.a + p.b
+}
+
+pub fn factorial(n: i32) -> i32 {
+  if n <= 1 {
+    1
+  } else {
+    n * factorial(n - 1)
+  }
+}
+
+test "single file arithmetic" {
+  let p = Pair { a: 19, b: 23 }
+  assert sum_pair(p) == 42
+  assert factorial(5) == 120
+}

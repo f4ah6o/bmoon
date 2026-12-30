@@ -45,21 +45,22 @@ fn Lowerer::record_external_or_ns(self : Lowerer, parts : Array[String]) -> Unit
   if parts.length() < 2 {
     return
   }
-  // Check 3-segment prefix like `js.regexp.data`
-  if parts.length() >= 4 {
-    let three = parts[0] + "." + parts[1] + "." + parts[2]
-    if three != self.current_ns && self.symtab.namespaces.contains(three) {
-      self.imports_set[three] = true
+  // Longest-prefix match against all discovered namespaces (supports arbitrary depth).
+  let mut k = parts.length() - 1
+  while k >= 2 {
+    let buf = StringBuilder()
+    for i = 0; i < k; i = i + 1 {
+      if i > 0 {
+        buf.write_char('.')
+      }
+      buf.write_string(parts[i])
+    }
+    let candidate = buf.to_string()
+    if candidate != self.current_ns && self.symtab.namespaces.contains(candidate) {
+      self.imports_set[candidate] = true
       return
     }
-  }
-  // Check 2-segment prefix like `js.parse` or 1-segment prefix like `js`, `std`, `base`, `web`, `unorm`
-  if parts.length() >= 3 {
-    let two = parts[0] + "." + parts[1]
-    if two != self.current_ns && self.symtab.namespaces.contains(two) {
-      self.imports_set[two] = true
-      return
-    }
+    k = k - 1
   }
   let one = parts[0]
   if one != self.current_ns &&

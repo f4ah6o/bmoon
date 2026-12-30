@@ -1,0 +1,4 @@
+namespace bad.syntax
+pub fn broken( -> i32 {
+  1 +
+}

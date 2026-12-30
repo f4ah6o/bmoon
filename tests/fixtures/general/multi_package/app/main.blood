@@ -1,0 +1,9 @@
+namespace acme.app
+
+pub fn hypot_sq(x: i32, y: i32) -> i32 {
+  acme.stats.sum_squares(x, y)
+}
+
+test "multi package DAG" {
+  assert hypot_sq(3, 4) == 25
+}
