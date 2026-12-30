@@ -114,7 +114,7 @@ function runPipelineBench(pipeJs, inputDir, { compat = 'generic', warmup, iters,
     BMOON_PERF_WARMUP: String(warmup),
     BMOON_PERF_ITERS: String(iters),
   };
-  const res = runTimedCommand(process.execPath, [pipeJs], { cwd: REPO_ROOT, env });
+  const res = runTimedCommand(process.execPath, ['--expose-gc', pipeJs], { cwd: REPO_ROOT, env });
   if (res.exit_code !== 0) {
     return {
       status: 'FAIL',
@@ -159,6 +159,7 @@ function runPipelineBench(pipeJs, inputDir, { compat = 'generic', warmup, iters,
     lines_per_sec: linesPerSec,
     mib_per_sec: mibPerSec,
     peak_rss_mib: rssMib,
+    memory: parsed.memory || null,
     raw_samples_ms: parsed.samples_ms,
   };
   const v = validateRunResult(rec, {
@@ -391,6 +392,31 @@ function formatSummaryMarkdown(report) {
     );
   }
   lines.push('');
+  lines.push('## Memory / RSS & GC Diagnostics (`--expose-gc`)');
+  lines.push('');
+  lines.push('| Case | Before RSS | Peak RSS | After-GC RSS | Peak HeapUsed | After-GC HeapUsed | Peak HeapTotal | Peak External | GC |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---|');
+  for (const [k, r] of Object.entries(report.pipeline_in_memory)) {
+    const m = r.memory;
+    if (!m) continue;
+    lines.push(
+      `| ${k} | ${m.before_rss_mib.toFixed(1)} | ${m.peak_rss_mib.toFixed(1)} | ${m.after_gc_rss_mib.toFixed(1)} | ${m.peak_heap_used_mib.toFixed(1)} | ${m.after_gc_heap_used_mib.toFixed(1)} | ${m.peak_heap_total_mib.toFixed(1)} | ${m.peak_external_mib.toFixed(1)} | ${m.gc_exposed ? 'YES' : 'NO'} |`,
+    );
+  }
+  if (report.memory_sweep && Object.keys(report.memory_sweep).length > 0) {
+    lines.push('');
+    lines.push('### Iteration Memory Sweep (`warmup=0`, Fresh Process per Sweep Point)');
+    lines.push('');
+    lines.push('| Sweep Point | Status | Peak RSS (MiB) | After-GC RSS (MiB) | Peak HeapUsed (MiB) | After-GC HeapUsed (MiB) | Median (ms) |');
+    lines.push('|---|---|---:|---:|---:|---:|---:|');
+    for (const [k, r] of Object.entries(report.memory_sweep)) {
+      const m = r.memory;
+      lines.push(
+        `| ${k} | ${r.status} | ${m ? m.peak_rss_mib.toFixed(1) : '-'} | ${m ? m.after_gc_rss_mib.toFixed(1) : '-'} | ${m ? m.peak_heap_used_mib.toFixed(1) : '-'} | ${m ? m.after_gc_heap_used_mib.toFixed(1) : '-'} | ${r.median_ms ? r.median_ms.toFixed(2) : '-'} |`,
+      );
+    }
+  }
+  lines.push('');
   lines.push('## 10x Scale Time Ratios (In-Memory Pipeline)');
   lines.push('');
   for (const [k, v] of Object.entries(report.scale_ratios_10x || {})) {
@@ -558,6 +584,21 @@ function main() {
       scaleRatios[`${topo}_100k_over_10k`] = r10k?.median_ms && r100k?.median_ms ? r100k.median_ms / r10k.median_ms : null;
     }
 
+    // Iteration memory sweep (warmup=0, separate fresh processes) to separate live heap vs V8 RSS retention
+    const memorySweep = {};
+    const sweepScale = isFull ? 100000 : 10000;
+    const sweepKey = `single_file_${sweepScale}`;
+    const sweepSrc = path.join(workDir, 'corpus', sweepKey);
+    const sweepMeta = corpusMeta[sweepKey];
+    for (const n of isFull ? [1, 5, 20, 50] : [1, 5, 20]) {
+      memorySweep[`${sweepKey}_iters_${n}`] = runPipelineBench(tools.pipeJs, sweepSrc, {
+        compat: 'generic',
+        warmup: 0,
+        iters: n,
+        expectedMeta: sweepMeta,
+      });
+    }
+
     // Optional blood-browser-js compat series + check_heme_compat.mjs
     let compatSeries = { status: 'NOT_RUN', reason: '--blood-dir not provided' };
     if (opts.bloodDir && !fs.existsSync(opts.bloodDir)) {
@@ -607,6 +648,7 @@ function main() {
       failure_cases: failureCases,
       corpus_meta: corpusMeta,
       pipeline_in_memory: pipelineResults,
+      memory_sweep: memorySweep,
       scale_ratios_10x: scaleRatios,
       cli_prebuilt: cliPrebuiltResults,
       cli_wrapper: cliWrapperResults,

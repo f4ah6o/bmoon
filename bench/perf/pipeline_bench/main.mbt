@@ -14,6 +14,30 @@ extern "js" fn js_rss_mib() -> Double =
   #| () => process.memoryUsage().rss / (1024 * 1024)
 
 ///|
+extern "js" fn js_heap_used_mib() -> Double =
+  #| () => process.memoryUsage().heapUsed / (1024 * 1024)
+
+///|
+extern "js" fn js_heap_total_mib() -> Double =
+  #| () => process.memoryUsage().heapTotal / (1024 * 1024)
+
+///|
+extern "js" fn js_external_mib() -> Double =
+  #| () => (process.memoryUsage().external || 0) / (1024 * 1024)
+
+///|
+extern "js" fn js_array_buffers_mib() -> Double =
+  #| () => (process.memoryUsage().arrayBuffers || 0) / (1024 * 1024)
+
+///|
+extern "js" fn js_has_gc() -> Bool =
+  #| () => typeof globalThis.gc === 'function'
+
+///|
+extern "js" fn js_force_gc() -> Unit =
+  #| () => { if (typeof globalThis.gc === 'function') globalThis.gc(); }
+
+///|
 extern "js" fn js_list_blood_files(dir : String) -> String =
   #| (dir) => {
   #|   const fs = process.getBuiltinModule ? process.getBuiltinModule('node:fs') : require('fs');
@@ -313,7 +337,16 @@ fn main {
   }
 
   let samples_ms : Array[Double] = []
-  let mut peak_rss_mib = js_rss_mib()
+  let mem_before_rss = js_rss_mib()
+  let mem_before_heap = js_heap_used_mib()
+  let mut peak_rss_mib = mem_before_rss
+  let mut peak_heap_used_mib = mem_before_heap
+  let mut peak_heap_total_mib = js_heap_total_mib()
+  let mut peak_external_mib = js_external_mib()
+  let mut peak_array_buffers_mib = js_array_buffers_mib()
+  let sweep_iters : Array[Double] = []
+  let sweep_rss_mib : Array[Double] = []
+  let sweep_heap_used_mib : Array[Double] = []
   let mut first_hash = ""
   let mut deterministic = true
   let mut output_bytes = 0
@@ -327,8 +360,30 @@ fn main {
     let t1 = js_now_ms()
     samples_ms.push(t1 - t0)
     let cur_rss = js_rss_mib()
+    let cur_heap = js_heap_used_mib()
+    let cur_heap_total = js_heap_total_mib()
+    let cur_ext = js_external_mib()
+    let cur_ab = js_array_buffers_mib()
     if cur_rss > peak_rss_mib {
       peak_rss_mib = cur_rss
+    }
+    if cur_heap > peak_heap_used_mib {
+      peak_heap_used_mib = cur_heap
+    }
+    if cur_heap_total > peak_heap_total_mib {
+      peak_heap_total_mib = cur_heap_total
+    }
+    if cur_ext > peak_external_mib {
+      peak_external_mib = cur_ext
+    }
+    if cur_ab > peak_array_buffers_mib {
+      peak_array_buffers_mib = cur_ab
+    }
+    let iter_num = i + 1
+    if iter_num == 1 || iter_num == 5 || iter_num == 10 || iter_num == 20 || iter_num == 50 || iter_num == 100 || iter_num == iters {
+      sweep_iters.push(iter_num.to_double())
+      sweep_rss_mib.push(cur_rss)
+      sweep_heap_used_mib.push(cur_heap)
     }
     if res.has_errors() {
       err_count = err_count + 1
@@ -342,6 +397,16 @@ fn main {
     } else if h != first_hash {
       deterministic = false
     }
+  }
+  let post_iters_rss = js_rss_mib()
+  let post_iters_heap = js_heap_used_mib()
+  let has_gc = js_has_gc()
+  let mut post_gc_rss = post_iters_rss
+  let mut post_gc_heap = post_iters_heap
+  if has_gc {
+    js_force_gc()
+    post_gc_rss = js_rss_mib()
+    post_gc_heap = js_heap_used_mib()
   }
 
   let status_str = if err_count > 0 { "error" } else { "ok" }
@@ -360,6 +425,23 @@ fn main {
   buf.write_string(",\"warmup\":" + warmup.to_string())
   buf.write_string(",\"iters\":" + iters.to_string())
   buf.write_string(",\"peak_rss_mib\":" + peak_rss_mib.to_string())
+  buf.write_string(",\"memory\":{")
+  buf.write_string("\"before_rss_mib\":" + mem_before_rss.to_string())
+  buf.write_string(",\"before_heap_used_mib\":" + mem_before_heap.to_string())
+  buf.write_string(",\"peak_rss_mib\":" + peak_rss_mib.to_string())
+  buf.write_string(",\"peak_heap_used_mib\":" + peak_heap_used_mib.to_string())
+  buf.write_string(",\"peak_heap_total_mib\":" + peak_heap_total_mib.to_string())
+  buf.write_string(",\"peak_external_mib\":" + peak_external_mib.to_string())
+  buf.write_string(",\"peak_array_buffers_mib\":" + peak_array_buffers_mib.to_string())
+  buf.write_string(",\"after_iters_rss_mib\":" + post_iters_rss.to_string())
+  buf.write_string(",\"after_iters_heap_used_mib\":" + post_iters_heap.to_string())
+  buf.write_string(",\"gc_exposed\":" + (if has_gc { "true" } else { "false" }))
+  buf.write_string(",\"after_gc_rss_mib\":" + post_gc_rss.to_string())
+  buf.write_string(",\"after_gc_heap_used_mib\":" + post_gc_heap.to_string())
+  buf.write_string(",\"sweep_iters\":" + double_array_json(sweep_iters))
+  buf.write_string(",\"sweep_rss_mib\":" + double_array_json(sweep_rss_mib))
+  buf.write_string(",\"sweep_heap_used_mib\":" + double_array_json(sweep_heap_used_mib))
+  buf.write_string("}")
   buf.write_string(",\"samples_ms\":" + double_array_json(samples_ms))
   buf.write_string("}")
   println(buf.to_string())

@@ -88,6 +88,20 @@ jobs:
             --out /tmp/test262-out/summary.json \
             --jsonl /tmp/test262-out/results.jsonl
 
+      - name: Re-verify parallel TIMEOUT cases in isolation (diagnostic only)
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/test262-out/results.jsonl ]; then
+            node scripts/reverify_test262_timeouts.mjs \
+              --config docs/test262/config.json \
+              --test262-dir /tmp/test262 \
+              --cli-bin "${BMOON_JS_BIN}" \
+              --summary /tmp/test262-out/summary.json \
+              --jsonl /tmp/test262-out/results.jsonl \
+              --out /tmp/test262-out/timeout_reverify.json
+          fi
+
       - name: Upload Test262 report artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -96,6 +110,7 @@ jobs:
           path: |
             /tmp/test262-out/summary.json
             /tmp/test262-out/results.jsonl
+            /tmp/test262-out/timeout_reverify.json
           retention-days: 14
 
       - name: Enforce Test262 regression ratchet
