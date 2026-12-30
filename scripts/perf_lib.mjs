@@ -148,6 +148,110 @@ export function captureEnvironment(repoRoot) {
   };
 }
 
+export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+export function isValidSha256(val) {
+  return typeof val === 'string' && SHA256_HEX_RE.test(val);
+}
+
+export function isBalancedAbbaOrder(order) {
+  if (!Array.isArray(order) || order.length === 0 || order.length % 4 !== 0) {
+    return false;
+  }
+  for (let i = 0; i < order.length; i += 4) {
+    const blk = order.slice(i, i + 4).join('');
+    if (blk !== 'ABBA' && blk !== 'BAAB') {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function computeCorpusDigest(corpusMeta, seed) {
+  const h = crypto.createHash('sha256');
+  h.update(`seed=${seed}\0`, 'utf8');
+  for (const key of Object.keys(corpusMeta || {}).sort()) {
+    const m = corpusMeta[key] || {};
+    h.update(`${key}:${m.actual_lines ?? ''}:${m.actual_bytes ?? ''}:${m.input_sha256 ?? ''}\0`, 'utf8');
+  }
+  return h.digest('hex');
+}
+
+export function verifyAbbaCaseIntegrity(caseKey, expectedInputSha256, samplesA, samplesB, order) {
+  const errors = [];
+  if (!isValidSha256(expectedInputSha256)) {
+    errors.push(`invalid_expected_input_sha256:${caseKey}`);
+  }
+  if (!Array.isArray(samplesA) || !Array.isArray(samplesB) || samplesA.length === 0 || samplesB.length === 0) {
+    errors.push(`empty_samples:${caseKey}`);
+    return {
+      ok: false,
+      bit_identical_output: false,
+      output_sha256: null,
+      base_output_sha256: null,
+      cand_output_sha256: null,
+      errors,
+    };
+  }
+  if (samplesA.length !== samplesB.length) {
+    errors.push(`sample_count_mismatch:${caseKey}:${samplesA.length}!=${samplesB.length}`);
+  }
+  if (!isBalancedAbbaOrder(order) || order.length !== samplesA.length + samplesB.length) {
+    errors.push(`unbalanced_abba_order:${caseKey}`);
+  }
+  const checkSide = (side, samples) => {
+    const outHashes = new Set();
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      if (!s || typeof s !== 'object') {
+        errors.push(`invalid_sample:${caseKey}:${side}[${i}]`);
+        continue;
+      }
+      if (s.exit_code !== undefined && s.exit_code !== 0) {
+        errors.push(`nonzero_exit:${caseKey}:${side}[${i}]=${s.exit_code}`);
+      }
+      if (typeof s.elapsed_ms !== 'number' || !Number.isFinite(s.elapsed_ms) || s.elapsed_ms <= 0) {
+        errors.push(`invalid_elapsed_ms:${caseKey}:${side}[${i}]=${s.elapsed_ms}`);
+      }
+      if (!isValidSha256(s.input_sha256)) {
+        errors.push(`invalid_input_sha256:${caseKey}:${side}[${i}]=${String(s.input_sha256)}`);
+      } else if (isValidSha256(expectedInputSha256) && s.input_sha256 !== expectedInputSha256) {
+        errors.push(`input_sha256_mismatch:${caseKey}:${side}[${i}]`);
+      }
+      if (!isValidSha256(s.output_sha256)) {
+        errors.push(`invalid_output_sha256:${caseKey}:${side}[${i}]=${String(s.output_sha256)}`);
+      } else {
+        outHashes.add(s.output_sha256);
+      }
+      if (typeof s.output_bytes !== 'number' || !Number.isFinite(s.output_bytes) || s.output_bytes <= 0) {
+        errors.push(`empty_output_bytes:${caseKey}:${side}[${i}]=${s.output_bytes}`);
+      }
+      if (s.deterministic !== true) {
+        errors.push(`nondeterministic:${caseKey}:${side}[${i}]=${String(s.deterministic)}`);
+      }
+    }
+    if (outHashes.size > 1) {
+      errors.push(`unstable_output_sha256:${caseKey}:${side}`);
+    }
+    return outHashes.size === 1 ? [...outHashes][0] : null;
+  };
+  const baseHash = checkSide('base', samplesA);
+  const candHash = checkSide('cand', samplesB);
+  const hashesValid = isValidSha256(baseHash) && isValidSha256(candHash);
+  const bitIdentical = hashesValid && baseHash === candHash && errors.length === 0;
+  if (hashesValid && baseHash !== candHash) {
+    errors.push(`output_sha256_mismatch:${caseKey}:${baseHash}!=${candHash}`);
+  }
+  return {
+    ok: errors.length === 0,
+    bit_identical_output: bitIdentical,
+    output_sha256: bitIdentical ? candHash : null,
+    base_output_sha256: baseHash,
+    cand_output_sha256: candHash,
+    errors,
+  };
+}
+
 /**
  * Strict validator for benchmark records. Never coerces missing/invalid fields to PASS.
  */
@@ -170,8 +274,16 @@ export function validateRunResult(rec, expected = {}) {
       errors.push(`missing or invalid peak_rss_mib=${rec.peak_rss_mib}`);
     }
   }
+  if (expected.requireInputHash === true && !isValidSha256(rec.input_sha256)) {
+    errors.push(`missing or invalid input_sha256=${String(rec.input_sha256)}`);
+  }
   if (expected.input_sha256 && rec.input_sha256 !== expected.input_sha256) {
     errors.push(`input_sha256 mismatch: got=${rec.input_sha256} expected=${expected.input_sha256}`);
+  }
+  if (expected.requireOutputHash === true && !isValidSha256(rec.output_sha256)) {
+    errors.push(`missing or invalid output_sha256=${String(rec.output_sha256)}`);
+  } else if (rec.output_sha256 !== undefined && expected.validateOutputHash !== false && !isValidSha256(rec.output_sha256)) {
+    errors.push(`invalid output_sha256=${String(rec.output_sha256)}`);
   }
   if (expected.min_emitted_files !== undefined) {
     if (typeof rec.emitted_files !== 'number' || rec.emitted_files < expected.min_emitted_files) {

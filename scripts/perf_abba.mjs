@@ -7,8 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { generateCorpus } from '../bench/perf/gen_corpus.mjs';
 import {
   captureEnvironment,
+  computeCorpusDigest,
   computeStats,
   runTimedCommand,
+  validateRunResult,
+  verifyAbbaCaseIntegrity,
 } from './perf_lib.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +83,7 @@ function runPipeSample(pipeJs, repoDir, srcDir, { warmup = 1, iters = 1, mode = 
   }
   const parsed = JSON.parse(r.stdout.trim().split('\n').pop());
   return {
+    exit_code: r.exit_code,
     elapsed_ms: mode === 'normal' ? parsed.samples_ms[0] : null,
     samples_ms: parsed.samples_ms || null,
     stages: parsed.stages || null,
@@ -89,7 +93,9 @@ function runPipeSample(pipeJs, repoDir, srcDir, { warmup = 1, iters = 1, mode = 
     input_sha256: parsed.input_sha256 ?? null,
     output_sha256: parsed.output_sha256 ?? null,
     output_bytes: parsed.output_bytes ?? null,
+    emitted_files: parsed.emitted_files ?? null,
     deterministic: parsed.deterministic ?? null,
+    errors: parsed.errors ?? null,
   };
 }
 
@@ -123,11 +129,11 @@ function main() {
     const candPipeJs = buildPipeBench(REPO_ROOT);
 
     const cases = [
-      { key: 'single_file_1000', topo: 'single_file', lines: 1000, blocks: 10, warmup: 2, procWarmup: 1 },
-      { key: 'single_file_10000', topo: 'single_file', lines: 10000, blocks: 10, warmup: 2, procWarmup: 1 },
-      { key: 'many_files_10000', topo: 'many_files', lines: 10000, blocks: 10, warmup: 2, procWarmup: 1 },
-      { key: 'dep_dag_10000', topo: 'dep_dag', lines: 10000, blocks: 10, warmup: 2, procWarmup: 1 },
-      { key: 'single_file_100000', topo: 'single_file', lines: 100000, blocks: 2, warmup: 1, procWarmup: 0 },
+      { key: 'single_file_1000', topo: 'single_file', lines: 1000, blocks: 10, aaBlocks: 5, warmup: 2, procWarmup: 1 },
+      { key: 'single_file_10000', topo: 'single_file', lines: 10000, blocks: 10, aaBlocks: 10, warmup: 2, procWarmup: 1 },
+      { key: 'many_files_10000', topo: 'many_files', lines: 10000, blocks: 10, aaBlocks: 5, warmup: 2, procWarmup: 1 },
+      { key: 'dep_dag_10000', topo: 'dep_dag', lines: 10000, blocks: 10, aaBlocks: 5, warmup: 2, procWarmup: 1 },
+      { key: 'single_file_100000', topo: 'single_file', lines: 100000, blocks: 2, aaBlocks: 2, warmup: 1, procWarmup: 0 },
     ];
 
     const corpusMeta = {};
@@ -143,32 +149,51 @@ function main() {
       const dir = path.join(fixturesDir, extra.key);
       corpusMeta[extra.key] = generateCorpus({ outDir: dir, lines: extra.lines, topology: extra.topo, seed: opts.seed });
     }
+    const corpusSha256 = computeCorpusDigest(corpusMeta, opts.seed);
+    const failures = [];
 
-    // 1. A/A Noise Floor Check on single_file_10000 (base vs base)
-    const aaSrc = path.join(fixturesDir, 'single_file_10000');
-    const aaRaw = runAbbaObjects(
-      () => runPipeSample(basePipeJs, baseWorktree, aaSrc, { warmup: 1, iters: 1 }),
-      () => runPipeSample(basePipeJs, baseWorktree, aaSrc, { warmup: 1, iters: 1 }),
-      { warmup: 2, blocks: 10 },
-    );
-    const aaA = computeStats(aaRaw.samplesA.map((s) => s.elapsed_ms));
-    const aaB = computeStats(aaRaw.samplesB.map((s) => s.elapsed_ms));
-    const aaNoiseDeltaPct = Math.abs(((aaB.median - aaA.median) / aaA.median) * 100);
-    const aaNoiseFloor = {
-      case_key: 'single_file_10000',
-      order: aaRaw.order,
-      a1_median_ms: aaA.median,
-      a2_median_ms: aaB.median,
-      a1_cv_pct: aaA.cv_pct,
-      a2_cv_pct: aaB.cv_pct,
-      noise_delta_pct: aaNoiseDeltaPct,
-      raw_a1_ms: aaRaw.samplesA.map((s) => s.elapsed_ms),
-      raw_a2_ms: aaRaw.samplesB.map((s) => s.elapsed_ms),
-    };
+    // 1. Per-case A/A Noise Floor Check (base vs base, balanced ABBA)
+    const aaNoiseFloorByCase = {};
+    for (const c of cases) {
+      const aaSrc = path.join(fixturesDir, c.key);
+      const aaRaw = runAbbaObjects(
+        () => runPipeSample(basePipeJs, baseWorktree, aaSrc, { warmup: c.procWarmup, iters: 1 }),
+        () => runPipeSample(basePipeJs, baseWorktree, aaSrc, { warmup: c.procWarmup, iters: 1 }),
+        { warmup: c.warmup, blocks: c.aaBlocks },
+      );
+      const aaIntegrity = verifyAbbaCaseIntegrity(
+        `aa:${c.key}`,
+        corpusMeta[c.key].input_sha256,
+        aaRaw.samplesA,
+        aaRaw.samplesB,
+        aaRaw.order,
+      );
+      if (!aaIntegrity.ok) {
+        failures.push(...aaIntegrity.errors);
+      }
+      const aaA = computeStats(aaRaw.samplesA.map((s) => s.elapsed_ms));
+      const aaB = computeStats(aaRaw.samplesB.map((s) => s.elapsed_ms));
+      const noiseDeltaPct =
+        aaA && aaB && aaA.median > 0 ? Math.abs(((aaB.median - aaA.median) / aaA.median) * 100) : null;
+      aaNoiseFloorByCase[c.key] = {
+        case_key: c.key,
+        integrity_ok: aaIntegrity.ok,
+        bit_identical_output: aaIntegrity.bit_identical_output,
+        output_sha256: aaIntegrity.output_sha256,
+        order: aaRaw.order,
+        a1_median_ms: aaA ? aaA.median : null,
+        a2_median_ms: aaB ? aaB.median : null,
+        a1_cv_pct: aaA ? aaA.cv_pct : null,
+        a2_cv_pct: aaB ? aaB.cv_pct : null,
+        noise_delta_pct: noiseDeltaPct,
+        raw_a1_ms: aaRaw.samplesA.map((s) => s.elapsed_ms),
+        raw_a2_ms: aaRaw.samplesB.map((s) => s.elapsed_ms),
+      };
+    }
+    const aaNoiseFloor = aaNoiseFloorByCase.single_file_10000;
 
     // 2. A/B ABBA Interleaved Comparisons (base vs candidate)
     const abResults = {};
-    const failures = [];
     for (const c of cases) {
       const srcDir = path.join(fixturesDir, c.key);
       const abba = runAbbaObjects(
@@ -176,6 +201,17 @@ function main() {
         () => runPipeSample(candPipeJs, REPO_ROOT, srcDir, { warmup: c.procWarmup, iters: 1 }),
         { warmup: c.warmup, blocks: c.blocks },
       );
+      const integrity = verifyAbbaCaseIntegrity(
+        c.key,
+        corpusMeta[c.key].input_sha256,
+        abba.samplesA,
+        abba.samplesB,
+        abba.order,
+      );
+      if (!integrity.ok) {
+        failures.push(...integrity.errors);
+      }
+
       const baseMs = abba.samplesA.map((s) => s.elapsed_ms);
       const candMs = abba.samplesB.map((s) => s.elapsed_ms);
       const baseRss = abba.samplesA.map((s) => s.peak_rss_mib).filter((x) => x !== null);
@@ -185,37 +221,37 @@ function main() {
       const stBaseRss = computeStats(baseRss);
       const stCandRss = computeStats(candRss);
 
-      const baseHashes = new Set(abba.samplesA.map((s) => s.output_sha256));
-      const candHashes = new Set(abba.samplesB.map((s) => s.output_sha256));
-      const bitIdentical =
-        baseHashes.size === 1 && candHashes.size === 1 && [...baseHashes][0] === [...candHashes][0];
-      if (!bitIdentical) failures.push(`hash_mismatch:${c.key}`);
-
-      const speedupX = stBase.median / stCand.median;
-      const deltaPct = ((stCand.median - stBase.median) / stBase.median) * 100;
-      const exceedsNoise = Math.abs(deltaPct) > aaNoiseDeltaPct;
+      const caseNoisePct = aaNoiseFloorByCase[c.key]?.noise_delta_pct ?? aaNoiseFloor?.noise_delta_pct ?? null;
+      const speedupX = stBase && stCand && stCand.median > 0 ? stBase.median / stCand.median : null;
+      const deltaPct = stBase && stCand && stBase.median > 0 ? ((stCand.median - stBase.median) / stBase.median) * 100 : null;
+      const exceedsNoise = deltaPct !== null && caseNoisePct !== null ? Math.abs(deltaPct) > caseNoisePct : false;
 
       abResults[c.key] = {
         input_lines: corpusMeta[c.key].actual_lines,
         input_sha256: corpusMeta[c.key].input_sha256,
-        bit_identical_output: bitIdentical,
-        output_sha256: [...candHashes][0] ?? null,
+        integrity_ok: integrity.ok,
+        integrity_errors: integrity.errors,
+        bit_identical_output: integrity.bit_identical_output,
+        output_sha256: integrity.output_sha256,
+        base_output_sha256: integrity.base_output_sha256,
+        cand_output_sha256: integrity.cand_output_sha256,
+        case_aa_noise_pct: caseNoisePct,
         order: abba.order,
         base: {
-          count: stBase.count,
-          median_ms: stBase.median,
-          p95_ms: stBase.p95,
-          cv_pct: stBase.cv_pct,
-          lines_per_sec: corpusMeta[c.key].actual_lines / (stBase.median / 1000),
+          count: stBase ? stBase.count : 0,
+          median_ms: stBase ? stBase.median : null,
+          p95_ms: stBase ? stBase.p95 : null,
+          cv_pct: stBase ? stBase.cv_pct : null,
+          lines_per_sec: stBase ? corpusMeta[c.key].actual_lines / (stBase.median / 1000) : null,
           peak_rss_mib: stBaseRss ? stBaseRss.median : null,
           raw_samples_ms: baseMs,
         },
         candidate: {
-          count: stCand.count,
-          median_ms: stCand.median,
-          p95_ms: stCand.p95,
-          cv_pct: stCand.cv_pct,
-          lines_per_sec: corpusMeta[c.key].actual_lines / (stCand.median / 1000),
+          count: stCand ? stCand.count : 0,
+          median_ms: stCand ? stCand.median : null,
+          p95_ms: stCand ? stCand.p95 : null,
+          cv_pct: stCand ? stCand.cv_pct : null,
+          lines_per_sec: stCand ? corpusMeta[c.key].actual_lines / (stCand.median / 1000) : null,
           peak_rss_mib: stCandRss ? stCandRss.median : null,
           raw_samples_ms: candMs,
         },
@@ -231,19 +267,37 @@ function main() {
       const srcDir = path.join(fixturesDir, k);
       const r = runPipeSample(candPipeJs, REPO_ROOT, srcDir, { warmup: 3, iters: 20, mode: 'normal' });
       const st = computeStats(r.samples_ms);
-      candFull20[k] = {
+      const rec = {
+        exit_code: r.exit_code,
         input_lines: r.input_lines,
-        count: st.count,
-        median_ms: st.median,
-        p95_ms: st.p95,
-        cv_pct: st.cv_pct,
-        lines_per_sec: r.input_lines / (st.median / 1000),
-        mib_per_sec: (r.input_bytes / (1024 * 1024)) / (st.median / 1000),
-        peak_rss_mib: r.peak_rss_mib,
+        input_sha256: r.input_sha256,
+        emitted_files: r.emitted_files,
+        output_bytes: r.output_bytes,
         output_sha256: r.output_sha256,
+        errors: r.errors,
+        count: st ? st.count : 0,
+        median_ms: st ? st.median : null,
+        p95_ms: st ? st.p95 : null,
+        cv_pct: st ? st.cv_pct : null,
+        lines_per_sec: st ? r.input_lines / (st.median / 1000) : null,
+        mib_per_sec: st ? (r.input_bytes / (1024 * 1024)) / (st.median / 1000) : null,
+        peak_rss_mib: r.peak_rss_mib,
         deterministic: r.deterministic,
         raw_samples_ms: r.samples_ms,
       };
+      const v = validateRunResult(rec, {
+        input_sha256: corpusMeta[k].input_sha256,
+        requireInputHash: true,
+        requireOutputHash: true,
+        requireRss: true,
+        requireNonEmptyOutput: true,
+        requireDeterministic: true,
+        min_emitted_files: 1,
+      });
+      if (v.status !== 'PASS') {
+        failures.push(`cand_full20:${k}:${v.errors.join(';')}`);
+      }
+      candFull20[k] = { ...rec, validation_status: v.status, validation_errors: v.errors };
     }
     const candScaleRatios = {
       single_file_10k_over_1k: candFull20.single_file_10000.median_ms / candFull20.single_file_1000.median_ms,
@@ -272,13 +326,27 @@ function main() {
     }
 
     const report = {
-      schema_version: 1,
+      schema_version: 2,
       status: failures.length === 0 ? 'PASS' : 'FAIL',
       failures,
       environment: envInfo,
+      toolchain: {
+        node_version: envInfo.node_version,
+        moon_version: envInfo.moon_version,
+        os_platform: envInfo.os_platform,
+        os_release: envInfo.os_release,
+        arch: envInfo.arch,
+        cpu_model: envInfo.cpu_model,
+        cpu_cores: envInfo.cpu_cores,
+        total_mem_mib: envInfo.total_mem_mib,
+        ci_runner: envInfo.ci_runner,
+      },
       base_sha: baseSha,
       candidate_sha: candSha,
+      seed: opts.seed,
+      corpus_sha256: corpusSha256,
       aa_noise_floor: aaNoiseFloor,
+      aa_noise_floor_by_case: aaNoiseFloorByCase,
       abba_comparisons: abResults,
       candidate_full_20: candFull20,
       candidate_scale_ratios: candScaleRatios,
@@ -293,16 +361,17 @@ function main() {
     md.push('');
     md.push(`- Base SHA: \`${baseSha}\``);
     md.push(`- Candidate SHA: \`${candSha}\``);
-    md.push(`- CPU: \`${envInfo.cpu_model}\` (${envInfo.cpu_cores} cores), OS: \`${envInfo.os_platform} ${envInfo.os_release}\``);
-    md.push(`- A/A Noise Floor (\`single_file_10000\`, n=20+20): A1=${aaA.median.toFixed(2)}ms (CV ${aaA.cv_pct.toFixed(2)}%), A2=${aaB.median.toFixed(2)}ms (CV ${aaB.cv_pct.toFixed(2)}%), **|delta| = ${aaNoiseDeltaPct.toFixed(2)}%**`);
+    md.push(`- Corpus SHA-256: \`${corpusSha256}\` (seed=${opts.seed})`);
+    md.push(`- CPU: \`${envInfo.cpu_model}\` (${envInfo.cpu_cores} cores), OS: \`${envInfo.os_platform} ${envInfo.os_release}\`, Node: \`${envInfo.node_version}\``);
+    md.push(`- A/A Noise Floor (\`single_file_10000\`, n=20+20): A1=${aaNoiseFloor.a1_median_ms?.toFixed(2) ?? 'N/A'}ms (CV ${aaNoiseFloor.a1_cv_pct?.toFixed(2) ?? 'N/A'}%), A2=${aaNoiseFloor.a2_median_ms?.toFixed(2) ?? 'N/A'}ms (CV ${aaNoiseFloor.a2_cv_pct?.toFixed(2) ?? 'N/A'}%), **|delta| = ${aaNoiseFloor.noise_delta_pct?.toFixed(2) ?? 'N/A'}%**`);
     md.push('');
     md.push('## ABBA Interleaved Comparison (Same Runner, Fresh Process)');
     md.push('');
-    md.push('| Case | n | Base Median (ms) | Cand Median (ms) | Speedup | Delta (%) | Exceeds A/A Noise | Base RSS (MiB) | Cand RSS (MiB) | Bit-Identical |');
-    md.push('|---|---:|---:|---:|---:|---:|---|---:|---:|---|');
+    md.push('| Case | n | Base Median (ms) | Cand Median (ms) | Speedup | Delta (%) | Case A/A (%) | Exceeds Noise | Base RSS (MiB) | Cand RSS (MiB) | Bit-Identical |');
+    md.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|');
     for (const [k, r] of Object.entries(abResults)) {
       md.push(
-        `| ${k} | ${r.base.count} | ${r.base.median_ms.toFixed(2)} | ${r.candidate.median_ms.toFixed(2)} | **${r.speedup_x.toFixed(2)}x** | ${r.delta_pct.toFixed(1)}% | ${r.exceeds_aa_noise ? 'YES' : 'NO'} | ${r.base.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.candidate.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.bit_identical_output ? 'YES' : 'NO'} |`,
+        `| ${k} | ${r.base.count} | ${r.base.median_ms?.toFixed(2) ?? 'N/A'} | ${r.candidate.median_ms?.toFixed(2) ?? 'N/A'} | **${r.speedup_x?.toFixed(2) ?? 'N/A'}x** | ${r.delta_pct?.toFixed(1) ?? 'N/A'}% | ${r.case_aa_noise_pct?.toFixed(2) ?? 'N/A'}% | ${r.exceeds_aa_noise ? 'YES' : 'NO'} | ${r.base.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.candidate.peak_rss_mib?.toFixed(1) ?? 'N/A'} | ${r.bit_identical_output ? 'YES' : 'NO'} |`,
       );
     }
     md.push('');
