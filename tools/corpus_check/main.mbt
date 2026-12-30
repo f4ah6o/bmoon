@@ -1058,7 +1058,10 @@ fn rel_vfs_path(
 
 ///|
 fn is_valid_runtime_pkg_path(s : String) -> Bool {
-  if s.length() == 0 || s.has_prefix("/") || s.has_suffix("/") {
+  if s.length() == 0 ||
+    s.has_prefix("/") ||
+    s.has_suffix("/") ||
+    s.contains("//") {
     return false
   }
   if !(s == "runtime" || s.has_suffix("/runtime")) {
@@ -1187,7 +1190,7 @@ fn main {
   let runtime_pkg = if runtime_pkg_env.length() > 0 {
     if !is_valid_runtime_pkg_path(runtime_pkg_env) {
       println(
-        "BMOON_RUNTIME_PKG invalid (must use [A-Za-z0-9_/-] and end with /runtime): \\{runtime_pkg_env}",
+        "BMOON_RUNTIME_PKG invalid (must use [A-Za-z0-9_/-], no empty segments, and end with /runtime or equal runtime): \{runtime_pkg_env}",
       )
       js_exit(2)
       return
