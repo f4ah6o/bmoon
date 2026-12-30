@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Benchmark mode (smoke or full)"
+        description: "Benchmark mode (smoke, full, or exec_full)"
         required: true
         default: "full"
         type: choice
         options:
           - smoke
           - full
+          - exec_full
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -58,6 +59,7 @@ jobs:
           checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
 
       - name: Run transpilation performance harness
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full') }}
         env:
           PERF_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
         run: |
@@ -67,6 +69,14 @@ jobs:
             EXTRA_ARGS+=(--blood-dir /tmp/blood-browser-ref --heme-dir /tmp/heme-ref --pinned-bmoon-dir /tmp/bmoon-pinned)
           fi
           node scripts/perf_harness.mjs "${PERF_MODE}" --out /tmp/perf-out "${EXTRA_ARGS[@]}"
+
+      - name: Run native execution performance harness (PR B)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') }}
+        env:
+          EXEC_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full' && 'full' || 'smoke' }}
+        run: |
+          set -euo pipefail
+          node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
 
       - name: Upload performance artifacts
         if: always()
