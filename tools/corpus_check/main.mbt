@@ -1160,6 +1160,12 @@ fn main {
   } else {
     "f4ah6o/bmoon/" + out_dir
   }
+  let runtime_pkg_env = js_env("BMOON_RUNTIME_PKG")
+  let runtime_pkg = if runtime_pkg_env.length() > 0 {
+    runtime_pkg_env
+  } else {
+    "f4ah6o/bmoon/runtime"
+  }
   let emit_filter = split_csv(js_env("BMOON_EMIT_MODULES"))
   let sibling_pkgs : Map[String, Bool] = Map([
     ("js.regexp.data", true),
@@ -1416,7 +1422,7 @@ fn main {
           pkg_dir + "/moon.pkg",
           @moonbit.emit_moon_pkg_with_deps_and_runtime(
             emit_mod,
-            "f4ah6o/bmoon/runtime",
+            runtime_pkg,
             dep_pkgs,
             emitted.uses_runtime,
           ),
