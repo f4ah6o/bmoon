@@ -760,4 +760,52 @@ jobs:
           set -euo pipefail
           node scripts/check_phase6_compat.mjs
 
+  phase7-blood-differential:
+    name: phase7 Blood v0.0.28 vs bmoon 4-target semantic differential
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BLOOD_REF_VERSION: 0.0.28
+      BLOOD_REF_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Download and verify pinned Blood v0.0.28 reference compiler
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/blood-ref
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_REF_VERSION}/blood-${BLOOD_REF_VERSION}-linux-x86_64.tar.gz" -o /tmp/blood-ref.tar.gz
+          echo "${BLOOD_REF_SHA256}  /tmp/blood-ref.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/blood-ref.tar.gz -C /tmp/blood-ref
+          /tmp/blood-ref/blood --version
+
+      - name: Verify BLOCKED gate when Blood reference binary is absent
+        run: |
+          set -euo pipefail
+          set +e
+          OUT=$(node scripts/run_blood_differential.mjs)
+          RC=$?
+          set -e
+          test "${RC}" -eq 3
+          echo "${OUT}" | grep -q '"status": "BLOCKED"'
+          echo "${OUT}" | grep -q '"code": "BM5001"'
+          echo "PHASE7_BLOCKED_GATE_PASS"
+
+      - name: Run Phase 7 differential suite (6 fault-injections + 24 cases x 4 MoonBit targets = 96 runs)
+        env:
+          BLOOD_BIN: /tmp/blood-ref/blood
+        run: |
+          set -euo pipefail
+          node scripts/run_blood_differential.mjs --seed 20261230 --generated-cases 12 --out-json /tmp/phase7_diff_report.json
+          node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /tmp/blood-ref/blood --json
+
+
 

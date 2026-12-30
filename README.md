@@ -71,4 +71,22 @@ moon check --deny-warn && moon test --target all
 
 # General CLI E2E (4 positive fixtures x 4 targets, 3 negative fixtures, BM4002 guard, BM5001 BLOCKED)
 node scripts/check_general_cli.mjs
+
+# Phase 6 language compatibility matrix & semantic fixtures (requires pinned Blood v0.0.28)
+BLOOD_BIN=/path/to/blood-0.0.28 node scripts/check_phase6_compat.mjs
+
+# Phase 7 4-target semantic differential verification (6 fault-injections + 24 cases x 4 targets = 96 runs)
+BLOOD_BIN=/path/to/blood-0.0.28 node scripts/run_blood_differential.mjs --seed 20261230 --generated-cases 12
+
+# Single-project CLI differential check against pinned Blood v0.0.28
+node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /path/to/blood-0.0.28 --json
 ```
+
+### Language Compatibility Matrix
+
+Machine-readable and human-readable compatibility matrices live in:
+
+- [`docs/compatibility/blood-compat-matrix.json`](docs/compatibility/blood-compat-matrix.json) (schema `1.0.0`, fixed denominator `24`)
+- [`docs/compatibility/blood-compat-matrix.md`](docs/compatibility/blood-compat-matrix.md)
+- [`docs/compatibility/heme-semantic-diffs.json`](docs/compatibility/heme-semantic-diffs.json) (verbatim audited semantic diffs for `f4ah6o/heme`)
+
