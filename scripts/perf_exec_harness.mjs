@@ -503,7 +503,7 @@ function main() {
         const stA = computeStats(aMs);
         const rssA = computeStats(aRss);
         const aMatch = aExitOk && aAnsSet.size === 1 && [...aAnsSet][0] !== null && [...aAnsSet][0] === [...bAnsSet][0];
-        aOverBPct = stA && stB && stB.median > 0 ? (stA.median / stB.median) * 100 : null;
+        aOverBPct = aMatch && stA && stB && stB.median > 0 ? (stA.median / stB.median) * 100 : null;
         officialA = {
           status: aMatch ? 'PASS' : 'FAIL',
           answer: [...aAnsSet][0] ?? null,
