@@ -18,6 +18,7 @@ priv struct EmitCtx {
   fn_has_errors : Map[String, Bool]
   module_var_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
+  str_byte_locals : Map[String, String]
   type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
@@ -1188,6 +1189,7 @@ fn build_emit_ctx(
     fn_has_errors,
     module_var_types,
     var_types: Map([]),
+    str_byte_locals: Map([]),
     type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
