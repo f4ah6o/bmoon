@@ -198,8 +198,8 @@ function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir, isFull) {
   fs.writeFileSync(path.join(wsA, 'package.blood'), 'Package {\n    name: "perf_exec_a"\n    version: "0.1.0"\n}\n');
   const bEnv = {
     ...process.env,
-    XDG_CACHE_HOME: path.join(wsA, '.cache'),
-    HOME: path.join(wsA, '.home'),
+    XDG_CACHE_HOME: path.join(workDir, 'blood_cache'),
+    HOME: path.join(workDir, 'blood_home'),
   };
   fs.mkdirSync(bEnv.XDG_CACHE_HOME, { recursive: true });
   fs.mkdirSync(bEnv.HOME, { recursive: true });
