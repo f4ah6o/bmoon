@@ -213,19 +213,28 @@ function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir, isFull) {
     string_proc: (s, p1) => `run_string_proc(${s}u64, ${p1}u64)`,
   };
 
-  // Strip `namespace perf.exec` so main() can call workloads directly in a single-file package.
-  const bodyNoNs = bloodText.replace(/^namespace\s+[^\n]+\n+/m, '');
+  // Strip `namespace perf.exec` and migrate removed `let mut` syntax to `let` in the temp Blood v0.0.28 copy only.
+  // Each workload is placed in its own isolated package directory so Blood v0.0.28 does not compile siblings together.
+  const bodyNoNs = bloodText
+    .replace(/^namespace\s+[^\n]+\n+/m, '')
+    .replace(/\blet\s+mut\s+/g, 'let ');
   const bins = {};
   const attempts = [];
   for (const wl of WORKLOADS) {
     const cfg = isFull ? wl.full : wl.smoke;
     const callExpr = wlCalls[wl.name](42, cfg.p1, cfg.p2);
-    const outBin = path.join(wsA, `a_${wl.name}`);
-    const entryPath = path.join(wsA, `main_${wl.name}.blood`);
+    const wlDir = path.join(wsA, wl.name);
+    fs.mkdirSync(wlDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(wlDir, 'package.blood'),
+      `Package {\n    name: "perf_exec_a_${wl.name}"\n    version: "0.1.0"\n}\n`,
+    );
+    const outBin = path.join(wlDir, `a_${wl.name}`);
+    const entryPath = path.join(wlDir, `main.blood`);
     const entrySrc = `${bodyNoNs}\nfn main() {\n    let ans: u64 = ${callExpr}\n    println("RESULT wid=${wl.id} seed=42 answer=" + ans.to_string())\n}\n`;
     fs.writeFileSync(entryPath, entrySrc);
     const args = ['build', '--release', '-o', outBin, entryPath];
-    const r = spawnSync(bloodInfo.bin, args, { cwd: wsA, env: bEnv, encoding: 'utf8', timeout: 60000 });
+    const r = spawnSync(bloodInfo.bin, args, { cwd: wlDir, env: bEnv, encoding: 'utf8', timeout: 60000 });
     attempts.push({
       workload: wl.name,
       cmd: `${bloodInfo.bin} ${args.join(' ')}`,
