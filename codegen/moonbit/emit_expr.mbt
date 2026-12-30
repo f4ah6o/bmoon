@@ -499,7 +499,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
     BoolLit(_) => @ir.Bool
     StructLit(name, _, _) => @ir.Named(name, [])
     Var(name) =>
-      match ctx.var_types.get(name) {
+      match lookup_var_type(ctx, name) {
         Some(ty) => ty
         None => @ir.Infer
       }
@@ -545,7 +545,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
           }
           let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
           if q != dotted {
-            match ctx.var_types.get(q) {
+            match lookup_var_type(ctx, q) {
               Some(ty) => return ty
               None => ()
             }
@@ -1528,7 +1528,7 @@ fn expr_directly_mutates_var(
       // Check String.push(x) and String.push_scalar(x)
       match callee {
         Field(Var(v), "push") | Field(Var(v), "push_scalar") =>
-          if v == name && ctx.var_types.get(v) == Some(@ir.Str) {
+          if v == name && lookup_var_type(ctx, v) == Some(@ir.Str) {
             return true
           }
         _ => ()
@@ -5032,7 +5032,7 @@ fn emit_expr(
       }
       match recv {
         Var("sym") if ctx.pkg_imports.contains("js.sym") &&
-          (starts_with_upper(name) || !ctx.var_types.contains("sym")) => {
+          (starts_with_upper(name) || !has_var_type(ctx, "sym")) => {
           buf.write_string("sym_")
           buf.write_string(escape_ident(name))
           return
@@ -5735,7 +5735,7 @@ fn emit_expr(
       buf.write_string("raise ")
       match inner {
         Var(vname) if ctx.error_types.contains(vname) &&
-          !ctx.var_types.contains(vname) => {
+          !has_var_type(ctx, vname) => {
           let en = escape_type_name(vname)
           buf.write_string(en)
           buf.write_string("::")
@@ -5856,7 +5856,7 @@ fn emit_expr(
       match inner_opt {
         Some(e) => emit_expr(buf, e, indent, ctx)
         None =>
-          if ctx.var_types.contains("resume") {
+          if has_var_type(ctx, "resume") {
             buf.write_string("resume")
           } else {
             buf.write_string("()")

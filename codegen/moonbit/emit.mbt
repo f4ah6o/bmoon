@@ -16,6 +16,7 @@ priv struct EmitCtx {
   fn_param_defaults : Map[String, Array[@ir.Expr?]]
   fn_ret_types : Map[String, @ir.TypeRef]
   fn_has_errors : Map[String, Bool]
+  module_var_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
   type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
@@ -25,6 +26,19 @@ priv struct EmitCtx {
   loop_defer_depth : Int
   active_defers : Array[@ir.Expr]
   uses_runtime : Ref[Bool]
+}
+
+///|
+fn lookup_var_type(ctx : EmitCtx, name : String) -> @ir.TypeRef? {
+  match ctx.var_types.get(name) {
+    Some(ty) => Some(ty)
+    None => ctx.module_var_types.get(name)
+  }
+}
+
+///|
+fn has_var_type(ctx : EmitCtx, name : String) -> Bool {
+  ctx.var_types.contains(name) || ctx.module_var_types.contains(name)
 }
 
 ///|
@@ -1039,28 +1053,28 @@ fn build_emit_ctx(
     }
     fn_has_errors[key] = f.errors.length() > 0
   }
-  let var_types : Map[String, @ir.TypeRef] = Map([])
+  let module_var_types : Map[String, @ir.TypeRef] = Map([])
   for c in m.consts {
     if c.ty != @ir.Infer {
-      var_types[c.name] = c.ty
+      module_var_types[c.name] = c.ty
     } else {
       match c.value {
         Some(@ir.IntLit(s)) =>
           if s.has_suffix("u64") {
-            var_types[c.name] = @ir.U64
+            module_var_types[c.name] = @ir.U64
           } else if s.has_suffix("i64") {
-            var_types[c.name] = @ir.I64
+            module_var_types[c.name] = @ir.I64
           } else if s.has_suffix("u32") {
-            var_types[c.name] = @ir.U32
+            module_var_types[c.name] = @ir.U32
           } else if s.has_suffix("u16") {
-            var_types[c.name] = @ir.U16
+            module_var_types[c.name] = @ir.U16
           } else if s.has_suffix("u8") {
-            var_types[c.name] = @ir.U8
+            module_var_types[c.name] = @ir.U8
           }
         Some(@ir.FloatLit(s)) =>
-          var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
-        Some(@ir.StringLit(_)) => var_types[c.name] = @ir.Str
-        Some(@ir.BoolLit(_)) => var_types[c.name] = @ir.Bool
+          module_var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
+        Some(@ir.StringLit(_)) => module_var_types[c.name] = @ir.Str
+        Some(@ir.BoolLit(_)) => module_var_types[c.name] = @ir.Bool
         _ => ()
       }
     }
@@ -1150,8 +1164,8 @@ fn build_emit_ctx(
     }
     for c in em.consts {
       let ck = prefix + c.name
-      if !var_types.contains(ck) && c.ty != @ir.Infer {
-        var_types[ck] = c.ty
+      if !module_var_types.contains(ck) && c.ty != @ir.Infer {
+        module_var_types[ck] = c.ty
       }
     }
   }
@@ -1172,7 +1186,8 @@ fn build_emit_ctx(
     fn_param_defaults,
     fn_ret_types,
     fn_has_errors,
-    var_types,
+    module_var_types,
+    var_types: Map([]),
     type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
@@ -1198,7 +1213,6 @@ fn build_emit_ctx(
           match fn_ref_params.get(key) {
             Some(flags) => {
               let fn_vars : Map[String, @ir.TypeRef] = Map([])
-              var_types.each(fn(k, v) { fn_vars[k] = v })
               for p in f.params {
                 if p.ty != @ir.Infer {
                   fn_vars[p.name] = p.ty
@@ -1795,7 +1809,6 @@ pub fn emit_module_with_ext_info(
       buf.write_string(") {\n")
       let fn_refs : Map[String, Bool] = Map([])
       let fn_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
       for p in meth.params {
         if p.pass_by_ref {
           fn_refs[p.name] = true
@@ -1881,7 +1894,6 @@ pub fn emit_module_with_ext_info(
     for tp in f.type_params {
       fn_tps[tp] = true
     }
-    ctx.var_types.each(fn(k, v) { fn_vars[k] = v })
     for idx = 0; idx < f.params.length(); idx = idx + 1 {
       let p = f.params[idx]
       let by_ref = if idx < f_ref_flags.length() {
@@ -1972,7 +1984,6 @@ pub fn emit_module_with_ext_info(
           let pname = escape_ident(p.name)
           let pty_str = emit_type_with_imports(p.ty, pkg_imports)
           let test_vars : Map[String, @ir.TypeRef] = Map([])
-          ctx.var_types.each(fn(k, v) { test_vars[k] = v })
           if p.ty != @ir.Infer {
             test_vars[p.name] = p.ty
           }

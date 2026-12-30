@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Benchmark mode (smoke, full, or exec_full)"
+        description: "Benchmark mode (smoke, full, exec_full, or abba)"
         required: true
         default: "full"
         type: choice
@@ -16,6 +16,7 @@ on:
           - smoke
           - full
           - exec_full
+          - abba
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -59,7 +60,7 @@ jobs:
           checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
 
       - name: Run transpilation performance harness
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full') }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'exec_full' || inputs.mode == 'abba')) }}
         env:
           PERF_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
         run: |
@@ -71,12 +72,19 @@ jobs:
           node scripts/perf_harness.mjs "${PERF_MODE}" --out /tmp/perf-out "${EXTRA_ARGS[@]}"
 
       - name: Run native execution performance harness (PR B)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba')) }}
         env:
           EXEC_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full' && 'full' || 'smoke' }}
         run: |
           set -euo pipefail
           node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
+
+      - name: Run same-runner ABBA + A/A noise verification (PR C)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'abba' }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          node scripts/perf_abba.mjs --base-ref FETCH_HEAD --out /tmp/perf-out/abba
 
       - name: Upload performance artifacts
         if: always()
