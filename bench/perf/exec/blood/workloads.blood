@@ -30,7 +30,7 @@ pub fn run_array_scan(seed: u64, len: u64, rounds: u64) -> u64 {
     if len == 0u64 {
         return seed
     }
-    let buf: Vec[u64] = Vec.filled(len, 0u64)
+    let buf: Vec<u64> = Vec.filled(len, 0u64)
     let mut st: u64 = seed ^ 0xa0761d6478bd642fu64
     let mut i: u64 = 0u64
     while i < len {
@@ -146,14 +146,14 @@ pub fn run_high_alloc(seed: u64, rounds: u64, chunk: u64) -> u64 {
     let mut acc: u64 = seed ^ 0xcbf29ce484222325u64
     let mut r: u64 = 0u64
     while r < rounds {
-        let src: Vec[u64] = Vec.filled(chunk, 0u64)
+        let src: Vec<u64> = Vec.filled(chunk, 0u64)
         let mut i: u64 = 0u64
         while i < chunk {
             acc = acc * 6364136223846793005u64 + 1442695040888963407u64
             src[i] = acc ^ i
             i = i + 1u64
         }
-        let dst: Vec[u64] = Vec.with_capacity(chunk)
+        let dst: Vec<u64> = Vec.with_capacity(chunk)
         let mut j: u64 = 0u64
         while j < chunk {
             dst.push((src[j] >> 5) ^ (src[chunk - 1u64 - j] << 3))
