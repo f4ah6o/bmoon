@@ -101,8 +101,4 @@ jobs:
       - name: Enforce Test262 regression ratchet
         run: |
           set -euo pipefail
-          if [ -f docs/test262/baseline.json ]; then
-            node scripts/check_test262_ratchet.mjs /tmp/test262-out/summary.json docs/test262/baseline.json
-          else
-            echo "BOOTSTRAP_MODE: docs/test262/baseline.json not yet present"
-          fi
+          node scripts/check_test262_ratchet.mjs /tmp/test262-out/summary.json docs/test262/baseline.json
