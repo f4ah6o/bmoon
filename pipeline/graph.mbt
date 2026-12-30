@@ -26,6 +26,16 @@ pub fn build_dep_graph(modules : Array[@ir.Module]) -> DepGraph {
   for m in modules {
     let seen : Map[String, Bool] = Map([])
     let nbrs : Array[String] = []
+    match edges.get(m.name) {
+      Some(prev) =>
+        for p in prev {
+          if !seen.contains(p) {
+            seen[p] = true
+            nbrs.push(p)
+          }
+        }
+      None => ()
+    }
     for imp in m.imports {
       if local_set.contains(imp) && !seen.contains(imp) {
         seen[imp] = true

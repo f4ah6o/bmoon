@@ -295,14 +295,23 @@ fn main {
       "MODULE \{mr.name} structs=\{mr.structs} enums=\{mr.enums} fns=\{mr.fns} tests=\{mr.tests} emitted_tests=\{mr.emitted_tests} skipped_tests=\{mr.skipped_tests} gen_lines=\{mr.gen_lines} imports=[\{join_csv(mr.imports)}]",
     )
   }
-  for sk in res.skipped_tests {
-    println(
-      "SKIPPED_TEST module=\{sk.module_name} reason=\{sk.reason} name=\{sk.name}",
-    )
-  }
   let written_modules = if out_dir.length() > 0 { st.written_modules } else { 0 }
   let emitted_tests = if out_dir.length() > 0 { st.emitted_tests } else { 0 }
   let skipped_count = if out_dir.length() > 0 { st.skipped_tests } else { 0 }
+  let vfs_files = if out_dir.length() > 0 { st.vfs_files_written } else { 0 }
+  let prod_violations = if out_dir.length() > 0 { st.prod_violations } else { 0 }
+  if out_dir.length() > 0 {
+    for sk in res.skipped_tests {
+      println(
+        "SKIPPED_TEST module=\{sk.module_name} reason=\{sk.reason} name=\{sk.name}",
+      )
+    }
+    for d in res.diagnostics {
+      if d.code == "BM3002" {
+        println("PROD_MODE_AUDIT_FAIL \{d.message}")
+      }
+    }
+  }
   println(
     "TEST_AUDIT lowered=\{ls.tests_count} emitted=\{emitted_tests} skipped=\{skipped_count}",
   )
@@ -314,10 +323,10 @@ fn main {
   let mut audit_failed = false
   if prod_mode {
     println(
-      "PROD_MODE_AUDIT enabled=1 written_modules=\{written_modules} emitted_tests=\{emitted_tests} vfs_files=\{st.vfs_files_written} prod_violations=\{st.prod_violations}",
+      "PROD_MODE_AUDIT enabled=1 written_modules=\{written_modules} emitted_tests=\{emitted_tests} vfs_files=\{vfs_files} prod_violations=\{prod_violations}",
     )
     if out_dir.length() > 0 &&
-      (emitted_tests != 0 || st.vfs_files_written != 0 || st.prod_violations != 0) {
+      (emitted_tests != 0 || vfs_files != 0 || prod_violations != 0) {
       audit_failed = true
     }
   } else {

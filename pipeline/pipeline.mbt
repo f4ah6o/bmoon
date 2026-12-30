@@ -1,4 +1,22 @@
 ///|
+fn compare_str_lex(a : String, b : String) -> Int {
+  let la = a.length()
+  let lb = b.length()
+  let n = if la < lb { la } else { lb }
+  for i = 0; i < n; i = i + 1 {
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
+    if ca < cb {
+      return -1
+    }
+    if ca > cb {
+      return 1
+    }
+  }
+  if la < lb { -1 } else if la > lb { 1 } else { 0 }
+}
+
+///|
 /// Convert a Blood module namespace (e.g. "calc.math") to a MoonBit package
 /// directory name (e.g. "calc_math"). Empty namespace maps to "root".
 pub fn module_dir_name(mod_name : String) -> String {
@@ -87,7 +105,7 @@ pub fn compile_project(
   for inp in inputs {
     sorted_inputs.push(inp)
   }
-  sorted_inputs.sort_by(fn(a, b) { a.path.compare(b.path) })
+  sorted_inputs.sort_by(fn(a, b) { compare_str_lex(a.path, b.path) })
 
   let diagnostics : Array[Diagnostic] = []
   let mut ok_lex = 0
@@ -211,11 +229,13 @@ pub fn compile_project(
       }
       // Detect package directory name collisions (e.g. a.b vs a_b).
       let dir_owner : Map[String, String] = Map([])
+      let colliding_dirs : Map[String, Bool] = Map([])
       for m in lowered.modules {
         let dname = module_dir_name(m.name)
         match dir_owner.get(dname) {
           Some(prev) =>
             if prev != m.name {
+              colliding_dirs[dname] = true
               diagnostics.push({
                 code: "BM2004",
                 severity: Error,
@@ -284,8 +304,11 @@ pub fn compile_project(
         let lines = count_lines(mbt_code)
         total_gen_lines = total_gen_lines + lines
         total_gen_chars = total_gen_chars + mbt_code.length()
-        let should_emit = options.emit_modules.length() == 0 ||
-          options.emit_modules.contains(m.name)
+        let should_emit = !colliding_dirs.contains(dir_name) &&
+          (
+            options.emit_modules.length() == 0 ||
+            options.emit_modules.contains(m.name)
+          )
         if should_emit {
           let pkg_content = @moonbit.emit_moon_pkg_with_deps_and_runtime(
             emit_mod,
@@ -650,13 +673,40 @@ pub fn compile_project(
           if options.prod_mode {
             if emitted.emitted_tests != 0 {
               prod_violations = prod_violations + 1
+              diagnostics.push({
+                code: "BM3002",
+                severity: Error,
+                stage: "audit",
+                file: dir_name + "/module.mbt",
+                line: 0,
+                col: 0,
+                message: "module=" + m.name + " reason=emitted_tests=" + emitted.emitted_tests.to_string(),
+              })
             }
             if mbt_code.contains("@runtime.fs_read_text") ||
               mbt_code.contains("@runtime.fs_register_text") {
               prod_violations = prod_violations + 1
+              diagnostics.push({
+                code: "BM3002",
+                severity: Error,
+                stage: "audit",
+                file: dir_name + "/module.mbt",
+                line: 0,
+                col: 0,
+                message: "module=" + m.name + " reason=vfs_reference_present",
+              })
             }
             if mbt_code.contains("\ntest \"") || mbt_code.has_prefix("test \"") {
               prod_violations = prod_violations + 1
+              diagnostics.push({
+                code: "BM3002",
+                severity: Error,
+                stage: "audit",
+                file: dir_name + "/module.mbt",
+                line: 0,
+                col: 0,
+                message: "module=" + m.name + " reason=test_block_present",
+              })
             }
           }
           written_modules = written_modules + 1
@@ -681,7 +731,7 @@ pub fn compile_project(
     }
   }
 
-  files.sort_by(fn(a, b) { a.rel_path.compare(b.rel_path) })
+  files.sort_by(fn(a, b) { compare_str_lex(a.rel_path, b.rel_path) })
   {
     files,
     diagnostics,
