@@ -706,3 +706,23 @@ jobs:
             --out-json /tmp/heme_compat_report.json
           cat /tmp/heme_compat_report.json
 
+  phase5c-general-cli:
+    name: phase5c general Blood CLI & standalone project E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Run general CLI E2E across 4 MoonBit targets, negative fixtures, guard, and BLOCKED differential check
+        run: |
+          set -euo pipefail
+          node scripts/check_general_cli.mjs
+

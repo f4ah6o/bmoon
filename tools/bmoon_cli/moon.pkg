@@ -1,0 +1,8 @@
+import {
+  "f4ah6o/bmoon/frontend/blood",
+  "f4ah6o/bmoon/pipeline",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"
