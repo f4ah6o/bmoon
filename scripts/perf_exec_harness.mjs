@@ -231,7 +231,7 @@ function tryBuildOfficialBloodNative(bloodInfo, bloodSrc, workDir, isFull) {
     );
     const outBin = path.join(wlDir, `a_${wl.name}`);
     const entryPath = path.join(wlDir, `main.blood`);
-    const entrySrc = `${bodyNoNs}\nfn main() {\n    let ans: u64 = ${callExpr}\n    println("RESULT wid=${wl.id} seed=42 answer=" + ans.to_string())\n}\n`;
+    const entrySrc = `${bodyNoNs}\nfn main() {\n    let ans: u64 = ${callExpr}\n    try {\n        let _ = std.sys.Stdio.write_out("RESULT wid=${wl.id} seed=42 answer=$ans\\n")?\n    } catch {\n        _ => ()\n    }\n}\n`;
     fs.writeFileSync(entryPath, entrySrc);
     const args = ['build', '--release', '-o', outBin, entryPath];
     const r = spawnSync(bloodInfo.bin, args, { cwd: wlDir, env: bEnv, encoding: 'utf8', timeout: 60000 });
