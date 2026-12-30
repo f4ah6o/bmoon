@@ -726,3 +726,38 @@ jobs:
           set -euo pipefail
           node scripts/check_general_cli.mjs
 
+  phase6-compat:
+    name: phase6 language compatibility matrix & semantic fixes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BLOOD_REF_VERSION: 0.0.28
+      BLOOD_REF_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Download and verify pinned Blood v0.0.28 reference compiler
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/blood-ref
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_REF_VERSION}/blood-${BLOOD_REF_VERSION}-linux-x86_64.tar.gz" -o /tmp/blood-ref.tar.gz
+          echo "${BLOOD_REF_SHA256}  /tmp/blood-ref.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/blood-ref.tar.gz -C /tmp/blood-ref
+          /tmp/blood-ref/blood --version
+
+      - name: Verify Phase 6 compatibility matrix & fixtures on Blood v0.0.28 + all 4 MoonBit targets
+        env:
+          BLOOD_BIN: /tmp/blood-ref/blood
+        run: |
+          set -euo pipefail
+          node scripts/check_phase6_compat.mjs
+
+

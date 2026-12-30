@@ -21,6 +21,8 @@ priv struct EmitCtx {
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
   cur_fn_has_errors : Bool
+  in_try_catch : Bool
+  loop_defer_depth : Int
   active_defers : Array[@ir.Expr]
   uses_runtime : Ref[Bool]
 }
@@ -1175,6 +1177,8 @@ fn build_emit_ctx(
     pkg_imports,
     cur_fn_returns_option: false,
     cur_fn_has_errors: false,
+    in_try_catch: false,
+    loop_defer_depth: 0,
     active_defers: [],
     uses_runtime: Ref(false),
   }

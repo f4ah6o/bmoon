@@ -2597,7 +2597,7 @@ fn emit_stmt(
         push_i = push_i - 1
       }
       let body_ctx : EmitCtx = { ..ctx, active_defers: body_defers }
-      if !ctx.cur_fn_has_errors {
+      if !ctx.cur_fn_has_errors && !ctx.in_try_catch {
         emit_indent(buf, indent)
         buf.write_string("let _defer_res = {\n")
         emit_block_stmts(buf, body, indent + 1, body_ctx)
@@ -2697,26 +2697,67 @@ fn emit_stmt(
       }
       match desugar_binop {
         Some(bop) => {
-          emit_expr(buf, lhs, indent, ctx)
-          buf.write_string(" = (")
-          emit_operand_expr(buf, lhs, indent, ctx)
-          buf.write_char(' ')
-          buf.write_string(bop)
-          buf.write_char(' ')
-          if bop == "<<" || bop == ">>" {
-            match rhs {
-              IntLit(_) => emit_expr(buf, rhs, indent, ctx)
-              _ => {
-                buf.write_string("@runtime.to_i32(")
-                emit_expr(buf, rhs, indent, ctx)
-                buf.write_char(')')
+          let mut handled_single_eval = false
+          match lhs {
+            Index(arr_expr, idx_expr) =>
+              if expr_may_have_side_effect(arr_expr) ||
+                expr_may_have_side_effect(idx_expr) {
+                handled_single_eval = true
+                buf.write_string("{\n")
+                emit_indent(buf, indent + 1)
+                buf.write_string("let _bmoon_lhs_arr = ")
+                emit_expr(buf, arr_expr, indent + 1, ctx)
+                buf.write_char('\n')
+                emit_indent(buf, indent + 1)
+                buf.write_string("let _bmoon_lhs_idx = (")
+                emit_expr(buf, idx_expr, indent + 1, ctx)
+                buf.write_string(").to_int()\n")
+                emit_indent(buf, indent + 1)
+                buf.write_string("_bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] ")
+                buf.write_string(bop)
+                buf.write_char(' ')
+                if bop == "<<" || bop == ">>" {
+                  match rhs {
+                    IntLit(_) => emit_expr(buf, rhs, indent + 1, ctx)
+                    _ => {
+                      ctx.uses_runtime.val = true
+                      buf.write_string("@runtime.to_i32(")
+                      emit_expr(buf, rhs, indent + 1, ctx)
+                      buf.write_char(')')
+                    }
+                  }
+                } else {
+                  let lt = infer_expr_type(lhs, ctx)
+                  emit_expr_with_hint(buf, rhs, lt, indent + 1, ctx, true)
+                }
+                buf.write_string(")\n")
+                emit_indent(buf, indent)
+                buf.write_string("}\n")
               }
-            }
-          } else {
-            let lt = infer_expr_type(lhs, ctx)
-            emit_expr_with_hint(buf, rhs, lt, indent, ctx, true)
+            _ => ()
           }
-          buf.write_string(")\n")
+          if !handled_single_eval {
+            emit_expr(buf, lhs, indent, ctx)
+            buf.write_string(" = (")
+            emit_operand_expr(buf, lhs, indent, ctx)
+            buf.write_char(' ')
+            buf.write_string(bop)
+            buf.write_char(' ')
+            if bop == "<<" || bop == ">>" {
+              match rhs {
+                IntLit(_) => emit_expr(buf, rhs, indent, ctx)
+                _ => {
+                  buf.write_string("@runtime.to_i32(")
+                  emit_expr(buf, rhs, indent, ctx)
+                  buf.write_char(')')
+                }
+              }
+            } else {
+              let lt = infer_expr_type(lhs, ctx)
+              emit_expr_with_hint(buf, rhs, lt, indent, ctx, true)
+            }
+            buf.write_string(")\n")
+          }
         }
         None => {
           emit_expr(buf, lhs, indent, ctx)
@@ -2740,12 +2781,11 @@ fn emit_stmt(
       emit_early_return(buf, e_opt, indent, ctx)
       buf.write_char('\n')
     }
-    Break(_, e_opt) => {
-      emit_indent(buf, indent)
-      buf.write_string("break")
+    Break(_, e_opt) =>
       match e_opt {
-        Some(e) => {
-          buf.write_char(' ')
+        Some(e) if ctx.active_defers.length() > ctx.loop_defer_depth => {
+          emit_indent(buf, indent)
+          buf.write_string("let _bmoon_break_val = ")
           if needs_value_copy(e, ctx) {
             buf.write_char('(')
             emit_expr(buf, e, indent, ctx)
@@ -2753,12 +2793,33 @@ fn emit_stmt(
           } else {
             emit_expr(buf, e, indent, ctx)
           }
+          buf.write_char('\n')
+          emit_loop_defers(buf, indent, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("break _bmoon_break_val\n")
         }
-        None => ()
+        _ => {
+          emit_loop_defers(buf, indent, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("break")
+          match e_opt {
+            Some(e) => {
+              buf.write_char(' ')
+              if needs_value_copy(e, ctx) {
+                buf.write_char('(')
+                emit_expr(buf, e, indent, ctx)
+                buf.write_string(")._bmoon_copy()")
+              } else {
+                emit_expr(buf, e, indent, ctx)
+              }
+            }
+            None => ()
+          }
+          buf.write_char('\n')
+        }
       }
-      buf.write_char('\n')
-    }
     Continue(_) => {
+      emit_loop_defers(buf, indent, ctx)
       emit_indent(buf, indent)
       buf.write_string("continue\n")
     }
@@ -2767,7 +2828,8 @@ fn emit_stmt(
       buf.write_string("while ")
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_unit_block_stmts(buf, body, indent + 1, ctx)
+      let w_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      emit_unit_block_stmts(buf, body, indent + 1, w_ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
@@ -2784,7 +2846,7 @@ fn emit_stmt(
       let wl_vars : Map[String, @ir.TypeRef] = Map([])
       ctx.var_types.each(fn(k, v) { wl_vars[k] = v })
       bind_pat_var_types(pat, infer_expr_type(expr, ctx), ctx, wl_vars)
-      let wl_ctx : EmitCtx = { ..ctx, var_types: wl_vars }
+      let wl_ctx : EmitCtx = { ..ctx, var_types: wl_vars, loop_defer_depth: ctx.active_defers.length() }
       emit_unit_block_stmts(buf, body, indent + 3, wl_ctx)
       emit_indent(buf, indent + 2)
       buf.write_string("}\n")
@@ -2867,7 +2929,7 @@ fn emit_stmt(
         _ => emit_expr(buf, iter, indent, ctx)
       }
       buf.write_string(" {\n")
-      let loop_ctx : EmitCtx = { ..ctx, var_types: loop_vars }
+      let loop_ctx : EmitCtx = { ..ctx, var_types: loop_vars, loop_defer_depth: ctx.active_defers.length() }
       emit_unit_block_stmts(buf, body, indent + 1, loop_ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
@@ -2875,7 +2937,8 @@ fn emit_stmt(
     Loop(_, body) => {
       emit_indent(buf, indent)
       buf.write_string("while true {\n")
-      emit_block_stmts(buf, body, indent + 1, ctx)
+      let lp_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      emit_block_stmts(buf, body, indent + 1, lp_ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
@@ -5572,10 +5635,14 @@ fn emit_expr(
             emit_expr(buf, v, indent + 1, ctx)
             buf.write_string(")\n")
           }
-          _ => emit_block_stmts(buf, body, indent + 1, ctx)
+          _ => {
+            let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true }
+            emit_block_stmts(buf, body, indent + 1, tc_body_ctx)
+          }
         }
       } else {
-        emit_block_stmts(buf, body, indent + 1, ctx)
+        let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true }
+        emit_block_stmts(buf, body, indent + 1, tc_body_ctx)
       }
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
@@ -5584,35 +5651,61 @@ fn emit_expr(
         emit_indent(buf, indent + 1)
         let arm_vars : Map[String, @ir.TypeRef] = Map([])
         ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
-        match arm.pat {
-          Some(PatWildcard) => {
-            has_catch_all = true
-            emit_pattern(buf, arm.pat.unwrap(), ctx)
-          }
-          Some(PatIdent(ename, _)) => {
-            if !starts_with_upper(ename) {
-              has_catch_all = true
-              arm_vars[ename] = @ir.Named("__bmoon_catch_err__", [])
-            }
-            emit_pattern(buf, arm.pat.unwrap(), ctx)
-          }
-          Some(p) => {
-            bind_pat_var_types(p, @ir.Infer, ctx, arm_vars)
-            emit_pattern(buf, p, ctx)
-          }
-          None => {
-            has_catch_all = true
-            buf.write_char('_')
-          }
+        let is_reraise = match arm.body {
+          Raise(Var("__bmoon_reraise__")) => true
+          _ => false
         }
-        buf.write_string(" => ")
-        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
-        emit_expr(buf, arm.body, indent + 1, arm_ctx)
-        buf.write_char('\n')
+        if is_reraise {
+          match arm.pat {
+            Some(PatWildcard) | None => {
+              has_catch_all = true
+              buf.write_string("_bmoon_err => raise _bmoon_err\n")
+            }
+            Some(PatIdent(ename, _)) if !starts_with_upper(ename) => {
+              has_catch_all = true
+              let safe_e = escape_ident(ename)
+              buf.write_string(safe_e + " => raise " + safe_e + "\n")
+            }
+            Some(p) => {
+              emit_pattern(buf, p, ctx)
+              buf.write_string(" as _bmoon_err => raise _bmoon_err\n")
+            }
+          }
+        } else {
+          match arm.pat {
+            Some(PatWildcard) => {
+              has_catch_all = true
+              emit_pattern(buf, arm.pat.unwrap(), ctx)
+            }
+            Some(PatIdent(ename, _)) => {
+              if !starts_with_upper(ename) {
+                has_catch_all = true
+                arm_vars[ename] = @ir.Named("__bmoon_catch_err__", [])
+              }
+              emit_pattern(buf, arm.pat.unwrap(), ctx)
+            }
+            Some(p) => {
+              bind_pat_var_types(p, @ir.Infer, ctx, arm_vars)
+              emit_pattern(buf, p, ctx)
+            }
+            None => {
+              has_catch_all = true
+              buf.write_char('_')
+            }
+          }
+          buf.write_string(" => ")
+          let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+          emit_expr(buf, arm.body, indent + 1, arm_ctx)
+          buf.write_char('\n')
+        }
       }
       if !has_catch_all {
         emit_indent(buf, indent + 1)
-        buf.write_string("_ => abort(\"uncaught error\")\n")
+        if ctx.in_try_catch {
+          buf.write_string("_bmoon_err => raise _bmoon_err\n")
+        } else {
+          buf.write_string("_ => abort(\"uncaught error\")\n")
+        }
       }
       emit_indent(buf, indent)
       buf.write_char('}')
@@ -5784,6 +5877,8 @@ fn emit_expr(
       let closure_ctx : EmitCtx = {
         ..ctx,
         var_types: c_vars,
+        in_try_catch: false,
+        loop_defer_depth: 0,
         active_defers: [],
       }
       match body {
@@ -5824,28 +5919,66 @@ fn emit_expr(
       }
     }
     ReturnExpr(e_opt) => emit_early_return(buf, e_opt, indent, ctx)
-    BreakExpr(_, e_opt) => {
-      buf.write_string("break")
-      match e_opt {
-        Some(e) => {
-          buf.write_char(' ')
-          if needs_value_copy(e, ctx) {
-            buf.write_char('(')
-            emit_expr(buf, e, indent, ctx)
-            buf.write_string(")._bmoon_copy()")
-          } else {
-            emit_expr(buf, e, indent, ctx)
+    BreakExpr(_, e_opt) =>
+      if ctx.active_defers.length() > ctx.loop_defer_depth {
+        buf.write_string("{\n")
+        match e_opt {
+          Some(e) => {
+            emit_indent(buf, indent + 1)
+            buf.write_string("let _bmoon_break_val = ")
+            if needs_value_copy(e, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, e, indent + 1, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr(buf, e, indent + 1, ctx)
+            }
+            buf.write_char('\n')
+            emit_loop_defers(buf, indent + 1, ctx)
+            emit_indent(buf, indent + 1)
+            buf.write_string("break _bmoon_break_val\n")
+          }
+          None => {
+            emit_loop_defers(buf, indent + 1, ctx)
+            emit_indent(buf, indent + 1)
+            buf.write_string("break\n")
           }
         }
-        None => ()
+        emit_indent(buf, indent)
+        buf.write_char('}')
+      } else {
+        buf.write_string("break")
+        match e_opt {
+          Some(e) => {
+            buf.write_char(' ')
+            if needs_value_copy(e, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, e, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr(buf, e, indent, ctx)
+            }
+          }
+          None => ()
+        }
       }
-    }
-    ContinueExpr(_) => buf.write_string("continue")
+    ContinueExpr(_) =>
+      if ctx.active_defers.length() > ctx.loop_defer_depth {
+        buf.write_string("{\n")
+        emit_loop_defers(buf, indent + 1, ctx)
+        emit_indent(buf, indent + 1)
+        buf.write_string("continue\n")
+        emit_indent(buf, indent)
+        buf.write_char('}')
+      } else {
+        buf.write_string("continue")
+      }
     WhileExpr(_, cond, body) => {
       buf.write_string("while ")
       emit_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1, ctx)
+      let we_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      emit_block_stmts(buf, body, indent + 1, we_ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
@@ -5855,15 +5988,55 @@ fn emit_expr(
       buf.write_string(" in ")
       emit_expr(buf, iter, indent, ctx)
       buf.write_string(" {\n")
-      emit_block_stmts(buf, body, indent + 1, ctx)
+      let fe_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      emit_block_stmts(buf, body, indent + 1, fe_ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     LoopExpr(_, body) => {
       buf.write_string("while true {\n")
-      emit_block_stmts(buf, body, indent + 1, ctx)
+      let le_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      emit_block_stmts(buf, body, indent + 1, le_ctx)
       emit_indent(buf, indent)
       buf.write_string("} nobreak { abort(\"unreachable\") }")
+    }
+  }
+}
+
+///|
+fn expr_may_have_side_effect(e : @ir.Expr) -> Bool {
+  match e {
+    IntLit(_)
+    | FloatLit(_)
+    | BoolLit(_)
+    | CharLit(_)
+    | StringLit(_)
+    | BytesLit(_)
+    | UnitLit
+    | Var(_)
+    | EnumCtor(_, _) => false
+    Field(recv, _) => expr_may_have_side_effect(recv)
+    Unary(_, x) | Cast(x, _) => expr_may_have_side_effect(x)
+    Binary(_, a, b) =>
+      expr_may_have_side_effect(a) || expr_may_have_side_effect(b)
+    _ => true
+  }
+}
+
+///|
+fn emit_loop_defers(buf : StringBuilder, indent : Int, ctx : EmitCtx) -> Unit {
+  if ctx.active_defers.length() > ctx.loop_defer_depth {
+    let defer_ctx : EmitCtx = {
+      ..ctx,
+      active_defers: [],
+      loop_defer_depth: 0,
+    }
+    let mut di = ctx.active_defers.length() - 1
+    while di >= ctx.loop_defer_depth {
+      emit_indent(buf, indent)
+      emit_unit_expr(buf, ctx.active_defers[di], indent, defer_ctx)
+      buf.write_char('\n')
+      di = di - 1
     }
   }
 }

@@ -1,0 +1,44 @@
+namespace adt_generics_num
+
+pub enum Expr {
+    Num(i64)
+    Add(i64, i64)
+    Neg(i64)
+}
+
+fn eval_expr(e: Expr) -> i64 {
+    match e {
+        Expr.Num(n) => n
+        Expr.Add(a, b) => a + b
+        Expr.Neg(x) => -x
+    }
+}
+
+pub struct Counter {
+    pub value: i32
+}
+
+fn bump(mut c: Counter, d: i32) {
+    c.value = c.value + d
+}
+
+test "adt matching and mut struct update" {
+    assert eval_expr(Expr.Num(7)) == 7
+    assert eval_expr(Expr.Add(19, 23)) == 42
+    assert eval_expr(Expr.Neg(9)) == -9
+
+    let c = Counter { value: 10 }
+    bump(mut c, 89)
+    assert c.value == 99
+}
+
+test "numeric boundaries and unicode strings" {
+    let max32: u32 = 0xFFFF_FFFF
+    assert (max32 & 0xFF) == 255
+    let shift64: u64 = 1
+    assert (shift64 << 40) == 1099511627776
+
+    let s = "こんにちは世界"
+    assert s.len() == 21
+    assert s == "こんにちは世界"
+}

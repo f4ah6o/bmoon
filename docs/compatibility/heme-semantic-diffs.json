@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0.0",
+  "purpose": "Explicit, audited classification of intentional semantic-fix diffs between pinned heme/generated and candidate bmoon output. Never auto-updated; every hunk must match verbatim and produce an exact SHA-256 match after transformation.",
+  "baseline": {
+    "heme_commit": "3eb6d71c209ac5b61f1ae6e5dd8d6cf382ca66ec",
+    "pinned_bmoon_commit": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+    "blood_browser_commit": "b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb"
+  },
+  "runtime_diffs_allowed": false,
+  "files": {
+    "js/module.mbt": {
+      "bug_group": "phase6_eval_order",
+      "reason": "Blood compound index assignment (`arr[idx_expr] |= rhs`) evaluates `arr` and `idx_expr` exactly once before reading and writing back. Previously bmoon duplicated `idx_expr` on both LHS and RHS, double-evaluating side-effecting index expressions.",
+      "minimal_counterexample": "tests/fixtures/phase6/eval_order/main.blood (compound assign index evaluates lhs once)",
+      "hunks": [
+        {
+          "id": "heme-js-module-01",
+          "line_hint": 8373,
+          "expected_occurrences": 1,
+          "old_block": "    rt.heap[(o.ix()).to_int()] = (rt.heap[(o.ix()).to_int()] | HF_FIXED_LENGTH)",
+          "new_block": "    {\n      let _bmoon_lhs_arr = rt.heap\n      let _bmoon_lhs_idx = (o.ix()).to_int()\n      _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | HF_FIXED_LENGTH)\n    }"
+        },
+        {
+          "id": "heme-js-module-02",
+          "line_hint": 13780,
+          "expected_occurrences": 1,
+          "old_block": "  rt.heap[(f.ix()).to_int()] = (rt.heap[(f.ix()).to_int()] | HF_LAZY)",
+          "new_block": "  {\n    let _bmoon_lhs_arr = rt.heap\n    let _bmoon_lhs_idx = (f.ix()).to_int()\n    _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | HF_LAZY)\n  }"
+        },
+        {
+          "id": "heme-js-module-03",
+          "line_hint": 30225,
+          "expected_occurrences": 1,
+          "old_block": "    rt.heap[(v.ix()).to_int()] = (rt.heap[(v.ix()).to_int()] | c_HF_HOST_FIXED_PROTO)",
+          "new_block": "    {\n      let _bmoon_lhs_arr = rt.heap\n      let _bmoon_lhs_idx = (v.ix()).to_int()\n      _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | c_HF_HOST_FIXED_PROTO)\n    }"
+        },
+        {
+          "id": "heme-js-module-04",
+          "line_hint": 33589,
+          "expected_occurrences": 1,
+          "old_block": "  rt.heap[(s.ix()).to_int()] = (rt.heap[(s.ix()).to_int()] | HF_PRIVATE)",
+          "new_block": "  {\n    let _bmoon_lhs_arr = rt.heap\n    let _bmoon_lhs_idx = (s.ix()).to_int()\n    _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | HF_PRIVATE)\n  }"
+        },
+        {
+          "id": "heme-js-module-05",
+          "line_hint": 35733,
+          "expected_occurrences": 1,
+          "old_block": "  rt.heap[(ns.ix()).to_int()] = (rt.heap[(ns.ix()).to_int()] | HF_LAZY)",
+          "new_block": "  {\n    let _bmoon_lhs_arr = rt.heap\n    let _bmoon_lhs_idx = (ns.ix()).to_int()\n    _bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] | HF_LAZY)\n  }"
+        }
+      ]
+    }
+  }
+}

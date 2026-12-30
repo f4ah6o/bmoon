@@ -8,8 +8,12 @@ import { spawnSync } from "node:child_process";
 
 const HEX40 = /^[0-9a-f]{40}$/;
 
+function sha256Buf(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
 function sha256File(filePath) {
-  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+  return sha256Buf(fs.readFileSync(filePath));
 }
 
 function collectTreeHashes(rootDir) {
@@ -74,6 +78,77 @@ export function compareTrees(dirA, dirB, label) {
   };
 }
 
+function countOccurrences(haystack, needle) {
+  if (!needle) return 0;
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx === -1) break;
+    count++;
+    pos = idx + needle.length;
+  }
+  return count;
+}
+
+export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
+  if (!manifest || !manifest.files) {
+    return { ok: diffResult.ok, classified_files: 0, classified_hunks: 0, unclassified: diffResult.contentDiffs.map((d) => d.file) };
+  }
+  if (diffResult.missingInB.length > 0 || diffResult.extraInB.length > 0) {
+    return {
+      ok: false,
+      classified_files: 0,
+      classified_hunks: 0,
+      unclassified: [...diffResult.missingInB, ...diffResult.extraInB],
+      reason: "missing or extra files are never permitted by semantic diff manifest",
+    };
+  }
+  const declaredFiles = Object.keys(manifest.files).sort();
+  const actualFiles = diffResult.contentDiffs.map((d) => d.file).sort();
+  const unclassified = [];
+  let totalHunks = 0;
+
+  for (const rel of actualFiles) {
+    const spec = manifest.files[rel];
+    if (!spec || !Array.isArray(spec.hunks) || spec.hunks.length === 0) {
+      unclassified.push(`${rel}: not declared in semantic diff manifest`);
+      continue;
+    }
+    let transformed = fs.readFileSync(path.join(dirA, rel), "utf8");
+    for (const h of spec.hunks) {
+      const expected = typeof h.expected_occurrences === "number" ? h.expected_occurrences : 1;
+      const found = countOccurrences(transformed, h.old_block);
+      if (found !== expected) {
+        unclassified.push(`${rel} [${h.id}]: expected ${expected} occurrence(s) of old_block, found ${found}`);
+        continue;
+      }
+      transformed = transformed.split(h.old_block).join(h.new_block);
+      totalHunks += expected;
+    }
+    const shaTransformed = sha256Buf(Buffer.from(transformed, "utf8"));
+    const shaActual = sha256File(path.join(dirB, rel));
+    if (shaTransformed !== shaActual) {
+      unclassified.push(
+        `${rel}: SHA-256 mismatch after applying ${spec.hunks.length} declared hunk(s) (expected ${shaTransformed}, got ${shaActual})`
+      );
+    }
+  }
+
+  for (const rel of declaredFiles) {
+    if (!actualFiles.includes(rel)) {
+      unclassified.push(`${rel}: declared in manifest but has 0 diffs in actual output (stale manifest entry)`);
+    }
+  }
+
+  return {
+    ok: unclassified.length === 0,
+    classified_files: actualFiles.length,
+    classified_hunks: totalHunks,
+    unclassified,
+  };
+}
+
 export function runComparatorSelfTest() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bmoon-compat-selftest-"));
   try {
@@ -83,8 +158,10 @@ export function runComparatorSelfTest() {
     const extra = path.join(tmp, "extra");
     const missing = path.join(tmp, "missing");
     const symlinked = path.join(tmp, "symlinked");
+    const classified = path.join(tmp, "classified");
+    const classifiedPlusDrift = path.join(tmp, "classified_drift");
 
-    for (const d of [base, same, mutated, extra, missing, symlinked]) {
+    for (const d of [base, same, mutated, extra, missing, symlinked, classified, classifiedPlusDrift]) {
       fs.mkdirSync(path.join(d, "sub"), { recursive: true });
       fs.writeFileSync(path.join(d, "a.mbt"), "pub fn f() -> Int { 1 }\n");
       fs.writeFileSync(path.join(d, "sub", "b.mbt"), "pub fn g() -> Int { 2 }\n");
@@ -131,10 +208,48 @@ export function runComparatorSelfTest() {
       throw new Error("Self-test failed: symlink was not rejected");
     }
 
+    // 6. Classified manifest exact match PASSES; 1-byte drift alongside classified hunk FAILS
+    const testManifest = {
+      files: {
+        "sub/b.mbt": {
+          hunks: [
+            {
+              id: "st-1",
+              expected_occurrences: 1,
+              old_block: "pub fn g() -> Int { 2 }",
+              new_block: "pub fn g() -> Int { 42 }",
+            },
+          ],
+        },
+      },
+    };
+    fs.writeFileSync(path.join(classified, "sub", "b.mbt"), "pub fn g() -> Int { 42 }\n");
+    const rCls = verifyClassifiedDiffs(base, classified, compareTrees(base, classified, "st-cls"), testManifest);
+    if (!rCls.ok || rCls.classified_hunks !== 1) {
+      throw new Error(`Self-test failed: exact classified manifest did not pass: ${JSON.stringify(rCls)}`);
+    }
+    fs.writeFileSync(path.join(classifiedPlusDrift, "sub", "b.mbt"), "pub fn g() -> Int { 42 } // drift\n");
+    const rDrift = verifyClassifiedDiffs(
+      base,
+      classifiedPlusDrift,
+      compareTrees(base, classifiedPlusDrift, "st-drift"),
+      testManifest
+    );
+    if (rDrift.ok || rDrift.unclassified.length === 0) {
+      throw new Error(`Self-test failed: unclassified drift alongside manifest hunk was not caught: ${JSON.stringify(rDrift)}`);
+    }
+
     return {
       ok: true,
-      cases: 5,
-      details: ["identical=PASS", "byte_mutation=CAUGHT", "extra_file=CAUGHT", "missing_file=CAUGHT", "symlink=CAUGHT"],
+      cases: 6,
+      details: [
+        "identical=PASS",
+        "byte_mutation=CAUGHT",
+        "extra_file=CAUGHT",
+        "missing_file=CAUGHT",
+        "symlink=CAUGHT",
+        "manifest_exact_and_drift=CAUGHT",
+      ],
     };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -207,6 +322,7 @@ function parseArgs(argv) {
     hemeDir: "",
     bloodDir: "",
     outJson: "",
+    semanticDiffManifest: "",
     skipHemeTests: false,
   };
   for (let i = 2; i < argv.length; i++) {
@@ -217,6 +333,7 @@ function parseArgs(argv) {
     else if (a === "--heme-dir") opts.hemeDir = path.resolve(argv[++i]);
     else if (a === "--blood-dir") opts.bloodDir = path.resolve(argv[++i]);
     else if (a === "--out-json") opts.outJson = path.resolve(argv[++i]);
+    else if (a === "--semantic-diff-manifest") opts.semanticDiffManifest = path.resolve(argv[++i]);
     else if (a === "--skip-heme-tests") opts.skipHemeTests = true;
     else throw new Error(`Unknown argument: ${a}`);
   }
@@ -235,10 +352,19 @@ function main() {
 
   if (!opts.hemeDir || !opts.bloodDir || !opts.pinnedBmoonDir) {
     console.error(
-      "Usage: check_heme_compat.mjs [--self-test] --candidate-dir <dir> --pinned-bmoon-dir <dir> --heme-dir <dir> --blood-dir <dir> [--out-json <path>]"
+      "Usage: check_heme_compat.mjs [--self-test] --candidate-dir <dir> --pinned-bmoon-dir <dir> --heme-dir <dir> --blood-dir <dir> [--semantic-diff-manifest <path>] [--out-json <path>]"
     );
     process.exit(2);
   }
+
+  let manifestPath = opts.semanticDiffManifest;
+  if (!manifestPath) {
+    const defaultManifest = path.join(opts.candidateDir, "docs", "compatibility", "heme-semantic-diffs.json");
+    if (fs.existsSync(defaultManifest)) {
+      manifestPath = defaultManifest;
+    }
+  }
+  const semanticManifest = manifestPath ? JSON.parse(fs.readFileSync(manifestPath, "utf8")) : null;
 
   const lockPath = path.join(opts.hemeDir, "upstream.lock");
   const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
@@ -251,10 +377,11 @@ function main() {
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "bmoon-heme-compat-"));
   const report = {
-    schema_version: 1,
+    schema_version: 2,
     self_test: selfTest,
     pinned_bmoon_commit: lock.upstream.bmoon.commit,
     pinned_blood_commit: lock.upstream.blood_browser.commit,
+    semantic_diff_manifest: manifestPath || null,
     options: lockOptions,
     checks: {},
     status: "FAIL",
@@ -294,12 +421,39 @@ function main() {
     report.checks.heme_vs_candidate_generated = hemeGenDiff;
     report.checks.heme_vs_candidate_runtime = hemeRtDiff;
 
-    for (const d of [genDiff, rtDiff, hemeGenDiff, hemeRtDiff]) {
+    // Runtime must always have 0 byte diffs.
+    for (const d of [rtDiff, hemeRtDiff]) {
       console.log(
         `TREE_COMPARE label=${d.label} status=${d.ok ? "PASS" : "FAIL"} files=${d.filesA}/${d.filesB} diff=${d.contentDiffs.length} missing=${d.missingInB.length} extra=${d.extraInB.length}`
       );
       if (!d.ok) {
-        throw new Error(`Tree mismatch for ${d.label}: ${JSON.stringify(d, null, 2)}`);
+        throw new Error(`Runtime tree mismatch for ${d.label}: ${JSON.stringify(d, null, 2)}`);
+      }
+    }
+
+    // Generated trees: require 0 diffs unless every hunk is verbatim-classified in semanticManifest.
+    let totalClassifiedHunks = 0;
+    for (const [label, dirA, d] of [
+      ["pinned_vs_candidate_generated", pinnedGen, genDiff],
+      ["heme_vs_candidate_generated", path.join(opts.hemeDir, "generated"), hemeGenDiff],
+    ]) {
+      if (d.ok) {
+        if (semanticManifest && Object.keys(semanticManifest.files || {}).length > 0) {
+          throw new Error(`Stale semantic diff manifest: ${label} had 0 diffs but manifest declares diffs`);
+        }
+        console.log(
+          `TREE_COMPARE label=${label} status=PASS files=${d.filesA}/${d.filesB} diff=0 missing=0 extra=0 classified_hunks=0`
+        );
+      } else {
+        const cls = verifyClassifiedDiffs(dirA, candA, d, semanticManifest);
+        report.checks[`${label}_classification`] = cls;
+        console.log(
+          `TREE_COMPARE label=${label} status=${cls.ok ? "PASS_CLASSIFIED" : "FAIL"} files=${d.filesA}/${d.filesB} diff=${d.contentDiffs.length} classified_hunks=${cls.classified_hunks} unclassified=${cls.unclassified.length}`
+        );
+        if (!cls.ok) {
+          throw new Error(`Unclassified tree mismatch for ${label}: ${JSON.stringify(cls, null, 2)}`);
+        }
+        totalClassifiedHunks = cls.classified_hunks;
       }
     }
 
@@ -350,7 +504,7 @@ function main() {
 
     report.status = "PASS";
     console.log(
-      `HEME_COMPAT_SUMMARY status=PASS generated_files=${genDiff.filesA} runtime_files=${rtDiff.filesA} diffs=0`
+      `HEME_COMPAT_SUMMARY status=PASS generated_files=${genDiff.filesA} runtime_files=${rtDiff.filesA} classified_hunks=${totalClassifiedHunks} unclassified=0`
     );
   } finally {
     if (opts.outJson) {
