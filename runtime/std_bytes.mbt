@@ -237,54 +237,13 @@ pub impl BloodLen for BytesBuf with blood_len(self) {
 }
 
 ///|
-pub fn utf8_byte_len(s : String) -> Int {
-  let n = s.length()
-  let mut u = 0
-  let mut bytes = 0
-  while u < n {
-    let cu = s.code_unit_at(u).to_int()
-    if cu <= 0x7f {
-      bytes = bytes + 1
-      u = u + 1
-    } else if cu <= 0x7ff {
-      bytes = bytes + 2
-      u = u + 1
-    } else if cu >= 0xd800 && cu <= 0xdbff && u + 1 < n {
-      let lo = s.code_unit_at(u + 1).to_int()
-      if lo >= 0xdc00 && lo <= 0xdfff {
-        bytes = bytes + 4
-        u = u + 2
-      } else {
-        bytes = bytes + 3
-        u = u + 1
-      }
-    } else {
-      bytes = bytes + 3
-      u = u + 1
-    }
-  }
-  bytes
-}
-
-///|
-pub fn str_is_ascii(s : String) -> Bool {
-  let n = s.length()
-  for u = 0; u < n; u = u + 1 {
-    if s.code_unit_at(u).to_int() > 0x7f {
-      return false
-    }
-  }
-  true
-}
-
-///|
 pub impl BloodLen for String with blood_len(self) {
-  utf8_byte_len(self).to_uint64()
+  bytes_of_str(self).length().to_uint64()
 }
 
 ///|
 pub impl BloodLen for StringView with blood_len(self) {
-  utf8_byte_len(self.to_owned()).to_uint64()
+  bytes_of_str(self.to_owned()).length().to_uint64()
 }
 
 ///|
@@ -522,82 +481,7 @@ pub(all) enum Base64Mode {
 
 ///|
 pub fn str_byte(s : String, i : Int) -> Byte {
-  if i < 0 {
-    abort("str_byte: index out of bounds")
-  }
-  let n = s.length()
-  if i >= n * 3 {
-    abort("str_byte: index out of bounds")
-  }
-  let mut u = 0
-  let mut bp = 0
-  while u < n {
-    let cu = s.code_unit_at(u).to_int()
-    if cu <= 0x7f {
-      if bp == i {
-        return cu.to_byte()
-      }
-      bp = bp + 1
-      u = u + 1
-    } else if cu <= 0x7ff {
-      if i < bp + 2 {
-        if i == bp {
-          return (0xc0 | (cu >> 6)).to_byte()
-        }
-        return (0x80 | (cu & 0x3f)).to_byte()
-      }
-      bp = bp + 2
-      u = u + 1
-    } else if cu >= 0xd800 && cu <= 0xdbff && u + 1 < n {
-      let lo = s.code_unit_at(u + 1).to_int()
-      if lo >= 0xdc00 && lo <= 0xdfff {
-        if i < bp + 4 {
-          let cp = 0x10000 + ((cu - 0xd800) << 10) + (lo - 0xdc00)
-          let off = i - bp
-          if off == 0 {
-            return (0xf0 | (cp >> 18)).to_byte()
-          } else if off == 1 {
-            return (0x80 | ((cp >> 12) & 0x3f)).to_byte()
-          } else if off == 2 {
-            return (0x80 | ((cp >> 6) & 0x3f)).to_byte()
-          } else {
-            return (0x80 | (cp & 0x3f)).to_byte()
-          }
-        }
-        bp = bp + 4
-        u = u + 2
-      } else {
-        if i < bp + 3 {
-          let off = i - bp
-          let cp = 0xfffd
-          if off == 0 {
-            return (0xe0 | (cp >> 12)).to_byte()
-          } else if off == 1 {
-            return (0x80 | ((cp >> 6) & 0x3f)).to_byte()
-          } else {
-            return (0x80 | (cp & 0x3f)).to_byte()
-          }
-        }
-        bp = bp + 3
-        u = u + 1
-      }
-    } else {
-      if i < bp + 3 {
-        let off = i - bp
-        let cp = if cu >= 0xd800 && cu <= 0xdfff { 0xfffd } else { cu }
-        if off == 0 {
-          return (0xe0 | (cp >> 12)).to_byte()
-        } else if off == 1 {
-          return (0x80 | ((cp >> 6) & 0x3f)).to_byte()
-        } else {
-          return (0x80 | (cp & 0x3f)).to_byte()
-        }
-      }
-      bp = bp + 3
-      u = u + 1
-    }
-  }
-  abort("str_byte: index out of bounds")
+  bytes_of_str(s)[i]
 }
 
 ///|
