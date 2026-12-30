@@ -70,7 +70,7 @@ function parseArgs(argv) {
     prod: false,
     force: false,
     differential: false,
-    bloodBin: process.env.BMOON_BLOOD_BIN || '',
+    bloodBin: process.env.BMOON_BLOOD_BIN || process.env.BLOOD_BIN || '',
     targets: 'native,js,wasm,wasm-gc',
   };
   for (let i = 1; i < args.length; i++) {

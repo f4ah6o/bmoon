@@ -1,0 +1,22 @@
+namespace reg_02_loop_break_defer_order
+
+pub fn run_case() -> str {
+    let x: i32 = 10
+    let log: Vec<i32> = []
+    let res: i32 = loop {
+        defer {
+            x = x + 100
+            log.push(x)
+        }
+        log.push(x)
+        break x
+    }
+    let l0 = log[0]
+    let l1 = log[1]
+    "RET=$res:$x;ERR=NONE;LOG=$l0,$l1"
+}
+
+test "probe" {
+    let actual = run_case()
+    assert actual == "__BMOON_DIFF_PROBE__"
+}
