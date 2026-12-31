@@ -193,11 +193,21 @@ export function buildBenchSite({
       byRunId.set(String(item.run_id), enrichHistoryEntry(item, existingDir));
     }
   }
-  byRunId.set(effectiveRunId, historyEntry);
+  if (hasBloodInput) {
+    byRunId.set(effectiveRunId, historyEntry);
+  }
 
-  const mergedHistory = [...byRunId.values()].sort((a, b) =>
-    String(a.timestamp_utc || '').localeCompare(String(b.timestamp_utc || '')),
-  );
+  const mergedHistory = [...byRunId.values()].sort((a, b) => {
+    const ta = String(a.timestamp_utc || '');
+    const tb = String(b.timestamp_utc || '');
+    const pa = Date.parse(ta);
+    const pb = Date.parse(tb);
+    if (Number.isFinite(pa) && Number.isFinite(pb) && pa !== pb) {
+      return pa - pb;
+    }
+    if (ta !== tb) return ta.localeCompare(tb);
+    return String(a.run_id || '').localeCompare(String(b.run_id || ''));
+  });
   const cappedHistory = mergedHistory.length > maxHistory
     ? mergedHistory.slice(mergedHistory.length - maxHistory)
     : mergedHistory;
@@ -221,7 +231,9 @@ export function buildBenchSite({
   if (existingDir) {
     copyDirFilesIfExists(path.join(existingDir, 'data', 'runs'), runsDir);
   }
-  fs.writeFileSync(path.join(runsDir, `${gitSha}.json`), JSON.stringify(latestPayload, null, 2) + '\n', 'utf8');
+  if (hasBloodInput) {
+    fs.writeFileSync(path.join(runsDir, `${gitSha}.json`), JSON.stringify(latestPayload, null, 2) + '\n', 'utf8');
+  }
 
   const retainedShas = new Set(cappedHistory.map((h) => sanitizeSha(h.git_sha)));
   retainedShas.add(gitSha);
@@ -307,11 +319,13 @@ export function buildBenchSite({
     mooncakes: {
       status: mooncakesFailed
         ? 'FAILED_PRESERVED_LAST_GOOD'
-        : hasMcInput
-          ? 'OK'
-          : existingMcLatest
-            ? 'PRESERVED_EXISTING'
-            : 'NOT_MEASURED',
+        : mcPreservedNewer
+          ? 'PRESERVED_NEWER'
+          : hasMcInput
+            ? 'OK'
+            : existingMcLatest
+              ? 'PRESERVED_EXISTING'
+              : 'NOT_MEASURED',
       last_success_utc: mcUpdated
         ? mcSuccessUtc
         : (prevStatus?.mooncakes?.last_success_utc || existingMcLatest?.timestamp_utc || null),

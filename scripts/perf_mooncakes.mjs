@@ -621,7 +621,17 @@ function main() {
       throw new Error(`PROD_MODE_AUDIT verification failed:\n${codegenRes.stdout.slice(-1500)}`);
     }
 
-    // 5. Build 4 separate Native release binaries
+    // 5. Update Mooncakes registry index (required on fresh CI runners) & build 4 separate Native release binaries
+    console.log('Updating Mooncakes registry index (moon update)...');
+    const updateRes = spawnSync('moon', ['update'], {
+      cwd: workDir,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    if (updateRes.status !== 0) {
+      throw new Error(`moon update failed (rc=${updateRes.status}):\n${updateRes.stdout.slice(-1500)}\n${updateRes.stderr.slice(-1500)}`);
+    }
+
     console.log('Building 4 separate Native release binaries...');
     const buildRes = spawnSync(
       'moon',

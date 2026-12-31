@@ -752,7 +752,7 @@ function renderMooncakesView() {
     const titleBox = el('div');
     titleBox.append(
       el('h2', {}, `${pair.domain_label || pair.id}: ${pair.bmoon_module} vs ${pair.mooncakes_package}`),
-      el('p', { class: 'hint' }, `Compat mode: ${pair.compat_mode || 'blood-browser-js'} · Target: ${pair.target || 'native --release'} · ${pair.description || ''}`),
+      el('p', { class: 'hint' }, [`Compat mode: ${pair.compat_mode || 'blood-browser-js'}`, `Target: ${pair.target || 'native --release'}`, pair.description || pair.workload_label || ''].filter(Boolean).join(' · ')),
     );
     head.append(titleBox, statusBadge(pair.status || 'PASS'));
     card.append(head);
@@ -761,7 +761,6 @@ function renderMooncakesView() {
     if (pair.mooncakes_version) meta.append(el('span', {}, `Mooncakes: ${pair.mooncakes_package}@${pair.mooncakes_version}`));
     if (pair.blood_browser_sha) meta.append(el('span', {}, `blood-browser: ${String(pair.blood_browser_sha).slice(0, 8)}`));
     if (pair.input_sha256) meta.append(el('span', {}, `Input SHA-256: ${String(pair.input_sha256).slice(0, 12)}`));
-    if (pair.compat_mode) meta.append(el('span', {}, `Compat: ${pair.compat_mode}`));
     if (pair.binary_sizes_bytes) {
       meta.append(
         el('span', {}, `Binary (separate): bmoon ${fmtNum(pair.binary_sizes_bytes.bmoon / 1024, 1, ' KiB')} / Mooncakes ${fmtNum(pair.binary_sizes_bytes.mooncakes / 1024, 1, ' KiB')}`),

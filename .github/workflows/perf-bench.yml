@@ -225,14 +225,14 @@ jobs:
             source /tmp/perf-in/status.env
           fi
           ARGS=(--existing-dir _gh_pages_repo --out /tmp/gh-pages-out --run-id "${GITHUB_RUN_ID}" --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --branch "${GITHUB_REF_NAME}")
-          if [ "${BLOOD_FAILED}" = "1" ] || [ ! -f /tmp/perf-in/blood_vs_bmoon/results.json ]; then
+          if [ "${BLOOD_FAILED}" = "1" ]; then
             ARGS+=(--blood-failed)
-          else
+          elif [ -f /tmp/perf-in/blood_vs_bmoon/results.json ]; then
             ARGS+=(--input /tmp/perf-in/blood_vs_bmoon/results.json)
           fi
-          if [ "${MOONCAKES_FAILED}" = "1" ] || [ ! -f /tmp/perf-in/mooncakes/results.json ]; then
+          if [ "${MOONCAKES_FAILED}" = "1" ]; then
             ARGS+=(--mooncakes-failed)
-          else
+          elif [ -f /tmp/perf-in/mooncakes/results.json ]; then
             ARGS+=(--mooncakes-input /tmp/perf-in/mooncakes/results.json)
           fi
           node scripts/build_bench_site.mjs "${ARGS[@]}"

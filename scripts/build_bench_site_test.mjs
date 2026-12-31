@@ -424,3 +424,39 @@ test('late-arrival guard compares timestamps chronologically even with mixed fra
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('bloodFailed preserves existing latest.json without inserting a phantom duplicate into history.json', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-site-blood-fail-'));
+  try {
+    const bloodPath = path.join(tmp, 'blood.json');
+    const mcPath = path.join(tmp, 'mc.json');
+    fs.writeFileSync(bloodPath, JSON.stringify(makeSampleResult('aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111', '2026-12-31T10:00:00.000Z')));
+    fs.writeFileSync(mcPath, JSON.stringify({
+      schema_version: 1,
+      timestamp_utc: '2026-12-31T10:00:00.000Z',
+      generator_sha: 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111',
+      pairs: [{ id: 'js_json_vs_core_json', verified: true, speed_ratio_pct: 86.2 }],
+      excluded_candidates: [],
+    }));
+    const out1 = path.join(tmp, 'site1');
+    buildBenchSite({ inputPath: bloodPath, mooncakesInputPath: mcPath, outDir: out1, runId: 'run-1' });
+
+    const out2 = path.join(tmp, 'site2');
+    const r2 = buildBenchSite({
+      existingDir: out1,
+      mooncakesInputPath: mcPath,
+      outDir: out2,
+      bloodFailed: true,
+      failureUtc: '2026-12-31T11:00:00.000Z',
+      runId: 'run-2-failed',
+    });
+    const hist = JSON.parse(fs.readFileSync(path.join(out2, 'data', 'history.json'), 'utf8'));
+    assert.equal(hist.length, 1);
+    assert.equal(hist[0].run_id, 'run-1');
+    assert.equal(r2.publish_status.official_blood.status, 'FAILED_PRESERVED_LAST_GOOD');
+    assert.equal(r2.publish_status.official_blood.last_success_utc, '2026-12-31T10:00:00.000Z');
+    assert.equal(r2.publish_status.official_blood.last_failure_utc, '2026-12-31T11:00:00.000Z');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
