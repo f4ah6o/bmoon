@@ -62,5 +62,21 @@
     "geomean_handwritten_over_bmoon_native_pct": 95.3221350237236,
     "geomean_wasm_gc_over_bmoon_native_x": 5.069995798677041,
     "geomean_js_over_bmoon_native_x": 12.539461092098687
+  },
+  {
+    "run_id": "52915047133",
+    "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/52915047133",
+    "branch": "main",
+    "git_sha": "6a18f7ec804fc99e4000faaaa04bb66c297712f8",
+    "short_sha": "6a18f7ec",
+    "timestamp_utc": "2026-12-31T06:24:28.414Z",
+    "mode": "full",
+    "overall_status": "PASS",
+    "workloads_passed": 6,
+    "workloads_total": 6,
+    "geomean_blood_over_bmoon_native_pct": 73.48518227277884,
+    "geomean_handwritten_over_bmoon_native_pct": 99.49082375033387,
+    "geomean_wasm_gc_over_bmoon_native_x": 4.363784941630193,
+    "geomean_js_over_bmoon_native_x": 10.565318127488888
   }
 ]
