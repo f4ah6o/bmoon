@@ -308,24 +308,46 @@ function runProject(proj, repoDir, bloodBin, targets, workRoot) {
       };
       continue;
     }
-    const tst = runCmd("moon", ["test", "--target", target], { cwd: out1, timeoutMs: 120_000 });
-    const combined = `${tst.stdout}\n${tst.stderr}`;
-    const counts = parseMoonTestOutput(combined);
+    const genPkgs = fs.readdirSync(out1, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && e.name !== "runtime" && e.name !== "_build" && !e.name.startsWith(".") && fs.existsSync(path.join(out1, e.name, "moon.pkg")))
+      .map((e) => e.name)
+      .sort();
+    let totalExec = 0;
+    let totalPass = 0;
+    let totalFail = 0;
+    let testRc = 0;
+    let anyNull = false;
+    let lastCombined = "";
+    for (const pkg of genPkgs) {
+      const tst = runCmd("moon", ["test", pkg, "--target", target], { cwd: out1, timeoutMs: 120_000 });
+      const combined = `${tst.stdout}\n${tst.stderr}`;
+      lastCombined = combined;
+      const counts = parseMoonTestOutput(combined);
+      if (tst.status !== 0) testRc = tst.status;
+      if (counts === null) {
+        if (!combined.includes("Total tests: 0")) anyNull = true;
+      } else {
+        totalExec += counts.executed;
+        totalPass += counts.passed;
+        totalFail += counts.failed;
+      }
+    }
     const ok =
-      tst.status === 0 &&
-      counts !== null &&
-      counts.executed > 0 &&
-      counts.passed === counts.executed &&
-      counts.failed === 0;
+      genPkgs.length > 0 &&
+      testRc === 0 &&
+      !anyNull &&
+      totalExec > 0 &&
+      totalPass === totalExec &&
+      totalFail === 0;
     targetResults[target] = {
       status: ok ? "PASS" : "FAIL",
       stage: ok ? "moon_test" : "moon_test_fail",
       check_rc: 0,
-      test_rc: tst.status,
-      executed: counts ? counts.executed : 0,
-      passed: counts ? counts.passed : 0,
-      failed: counts ? counts.failed : 0,
-      tail: ok ? undefined : combined.trim().split(/\r?\n/).slice(-8),
+      test_rc: testRc,
+      executed: totalExec,
+      passed: totalPass,
+      failed: totalFail,
+      tail: ok ? undefined : lastCombined.trim().split(/\r?\n/).slice(-8),
     };
   }
 
