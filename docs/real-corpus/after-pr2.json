@@ -1,0 +1,669 @@
+{
+  "schema_version": "1.0.0",
+  "corpus_version": "2026-12-31-real-v1",
+  "timestamp_utc": "2026-12-31T12:06:14.538Z",
+  "bmoon_commit": "f3ed5354776a1b539176e2fdc3683f5465f840af",
+  "toolchain": {
+    "blood_version": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+    "blood_bin_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "moon_version": "moon 0.1.20261207 (454d7df 2026-12-07)",
+    "node_version": "v18.20.4",
+    "platform": "linux-x64"
+  },
+  "targets": [
+    "native",
+    "js",
+    "wasm",
+    "wasm-gc"
+  ],
+  "summary": {
+    "fixed_denominator": 7,
+    "evaluated": 7,
+    "reference_blood_pass": 7,
+    "all_input_hashes_intact": true,
+    "full_4_target_semantic_match": 5,
+    "partial_target_semantic_match": 0,
+    "failed_or_unmatched": 2
+  },
+  "projects": [
+    {
+      "id": "blood_lab_01_hello",
+      "name": "ocrosby/blood-lab 01-hello",
+      "origin": "third_party",
+      "repo": "ocrosby/blood-lab",
+      "commit_sha": "3ef945f2a1a939b66825c733c65a46202a0cfc2a",
+      "license": "MIT",
+      "subpath": "projects/01-hello",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "input_files": 3,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 3,
+        "passed": 3,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 3,
+        "tail": [
+          "ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "8e1dabacb4fa7711e7609d168556e48a2dedcbda9b9f7c0b146fd34e3cb7752e",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "js": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "PASS",
+        "reason": "ALL_TARGETS_SEMANTIC_MATCH",
+        "full_4_target_match": true,
+        "partial_targets": [
+          "native",
+          "js",
+          "wasm",
+          "wasm-gc"
+        ]
+      }
+    },
+    {
+      "id": "blood_lab_05_failures",
+      "name": "ocrosby/blood-lab 05-failures",
+      "origin": "third_party",
+      "repo": "ocrosby/blood-lab",
+      "commit_sha": "3ef945f2a1a939b66825c733c65a46202a0cfc2a",
+      "license": "MIT",
+      "subpath": "projects/05-failures",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "input_files": 3,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 6,
+        "passed": 6,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 6,
+        "tail": [
+          "ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "ed5353895bbb18c5e00c4a396750453dfd4dd69bf1b1d85aace20fb0f16cd9b8",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 6,
+          "passed": 6,
+          "failed": 0
+        },
+        "js": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 6,
+          "passed": 6,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 6,
+          "passed": 6,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 6,
+          "passed": 6,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "PASS",
+        "reason": "ALL_TARGETS_SEMANTIC_MATCH",
+        "full_4_target_match": true,
+        "partial_targets": [
+          "native",
+          "js",
+          "wasm",
+          "wasm-gc"
+        ]
+      }
+    },
+    {
+      "id": "html_parser_htmltokens",
+      "name": "Citation-Media/html-parser pkg/htmltokens",
+      "origin": "third_party",
+      "repo": "Citation-Media/html-parser",
+      "commit_sha": "9a377d69b3220510bed21cc422b42ea86aed8b8c",
+      "license": "MIT",
+      "subpath": "pkg/htmltokens",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "input_files": 5,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 13,
+        "passed": 13,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 13,
+        "tail": [
+          "ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "427cffce9c5e65dd9296bd2228235750c100e0a45eb06d63761cfa5167d2dc3e",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "FAIL",
+          "stage": "moon_check",
+          "check_rc": 1,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0,
+          "errors_sample": [
+            "   │         ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                                                ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                             ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │                                               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │                    ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name."
+          ]
+        },
+        "js": {
+          "status": "FAIL",
+          "stage": "moon_check",
+          "check_rc": 1,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0,
+          "errors_sample": [
+            "   │         ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                                                ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                             ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │                                               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │                    ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name."
+          ]
+        },
+        "wasm": {
+          "status": "FAIL",
+          "stage": "moon_check",
+          "check_rc": 1,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0,
+          "errors_sample": [
+            "   │         ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                                                ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                             ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │                                               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │                    ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name."
+          ]
+        },
+        "wasm-gc": {
+          "status": "FAIL",
+          "stage": "moon_check",
+          "check_rc": 1,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0,
+          "errors_sample": [
+            "   │         ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                                                ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "    │                                             ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │               ╰─── Warning (deprecated_syntax): `derive(Show)` is deprecated. Use `derive(Debug)` or manually implement the `Show` trait instead.",
+            "     │                                               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │               ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name.",
+            "     │                    ╰──── Warning (reserved_keyword): The word `final` is reserved for possible future use. Please consider using another name."
+          ]
+        }
+      },
+      "verdict": {
+        "status": "FAIL",
+        "reason": "TARGET_MISMATCH_OR_FAIL",
+        "full_4_target_match": false,
+        "partial_targets": []
+      }
+    },
+    {
+      "id": "blood_ex_filter",
+      "name": "anomalyco/blood examples/filter.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/filter.blood",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "input_files": 1,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 3,
+        "passed": 3,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 3,
+        "tail": [
+          "ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "b26596fa0c05fe962d19e5976cf99a1b037387837e6727af57c594b08c6570d3",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "js": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 3,
+          "passed": 3,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "PASS",
+        "reason": "ALL_TARGETS_SEMANTIC_MATCH",
+        "full_4_target_match": true,
+        "partial_targets": [
+          "native",
+          "js",
+          "wasm",
+          "wasm-gc"
+        ]
+      }
+    },
+    {
+      "id": "blood_ex_ints",
+      "name": "anomalyco/blood examples/ints.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/ints.blood",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "input_files": 1,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 9,
+        "passed": 9,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 9,
+        "tail": [
+          "ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "25e829e1fd78ac739cfb2d658cf08967c153b248e19491c202fca308f788a499",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 9,
+          "passed": 9,
+          "failed": 0
+        },
+        "js": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 9,
+          "passed": 9,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 9,
+          "passed": 9,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 9,
+          "passed": 9,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "PASS",
+        "reason": "ALL_TARGETS_SEMANTIC_MATCH",
+        "full_4_target_match": true,
+        "partial_targets": [
+          "native",
+          "js",
+          "wasm",
+          "wasm-gc"
+        ]
+      }
+    },
+    {
+      "id": "blood_ex_tour",
+      "name": "anomalyco/blood examples/tour.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/tour.blood",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "input_files": 1,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 8,
+        "passed": 8,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 8,
+        "tail": [
+          "ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "PASS",
+        "exit_code": 0,
+        "determinism_ok": true,
+        "output_sha256": "131b37b9d71939a1761af246afc9dceef9e9847471fa2be3c1bab1ecdedb1cd8",
+        "diagnostics_count": 0,
+        "diagnostics_sample": []
+      },
+      "targets": {
+        "native": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 8,
+          "passed": 8,
+          "failed": 0
+        },
+        "js": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 8,
+          "passed": 8,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 8,
+          "passed": 8,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "PASS",
+          "stage": "moon_test",
+          "check_rc": 0,
+          "test_rc": 0,
+          "executed": 8,
+          "passed": 8,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "PASS",
+        "reason": "ALL_TARGETS_SEMANTIC_MATCH",
+        "full_4_target_match": true,
+        "partial_targets": [
+          "native",
+          "js",
+          "wasm",
+          "wasm-gc"
+        ]
+      }
+    },
+    {
+      "id": "blood_pkg_semver",
+      "name": "anomalyco/blood pkg/semver",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "pkg/semver",
+      "multi_file": true,
+      "has_internal_deps": true,
+      "input_files": 7,
+      "input_hash_before_ok": true,
+      "input_hash_after_ok": true,
+      "reference_blood": {
+        "status": "PASS",
+        "exit_code": 0,
+        "executed": 13,
+        "passed": 13,
+        "failed": 0,
+        "refused": 0,
+        "expected_tests": 13,
+        "tail": [
+          "ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0"
+        ]
+      },
+      "transpile": {
+        "status": "FAIL",
+        "exit_code": 1,
+        "determinism_ok": false,
+        "output_sha256": null,
+        "diagnostics_count": 3,
+        "diagnostics_sample": [
+          {
+            "code": "BM1002",
+            "severity": "error",
+            "stage": "parse",
+            "file": "/tmp/bmoon-work.TitoNb/ext/blood/pkg/semver/ident.blood",
+            "line": 41,
+            "col": 21,
+            "message": "unexpected top-level token"
+          },
+          {
+            "code": "BM1002",
+            "severity": "error",
+            "stage": "parse",
+            "file": "/tmp/bmoon-work.TitoNb/ext/blood/pkg/semver/ident.blood",
+            "line": 55,
+            "col": 24,
+            "message": "unexpected top-level token"
+          },
+          {
+            "code": "BM1002",
+            "severity": "error",
+            "stage": "parse",
+            "file": "/tmp/bmoon-work.TitoNb/ext/blood/pkg/semver/req.blood",
+            "line": 70,
+            "col": 21,
+            "message": "unexpected top-level token"
+          }
+        ]
+      },
+      "targets": {
+        "native": {
+          "status": "NOT_RUN",
+          "reason": "TRANSPILE_FAILED",
+          "check_rc": null,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0
+        },
+        "js": {
+          "status": "NOT_RUN",
+          "reason": "TRANSPILE_FAILED",
+          "check_rc": null,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0
+        },
+        "wasm": {
+          "status": "NOT_RUN",
+          "reason": "TRANSPILE_FAILED",
+          "check_rc": null,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0
+        },
+        "wasm-gc": {
+          "status": "NOT_RUN",
+          "reason": "TRANSPILE_FAILED",
+          "check_rc": null,
+          "test_rc": null,
+          "executed": 0,
+          "passed": 0,
+          "failed": 0
+        }
+      },
+      "verdict": {
+        "status": "FAIL",
+        "reason": "TRANSPILE_FAILED",
+        "full_4_target_match": false,
+        "partial_targets": []
+      }
+    }
+  ]
+}
