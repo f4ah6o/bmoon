@@ -259,8 +259,11 @@ fn walk_expr(
     | CharLit(_, _)
     | BoolLit(_, _)
     | Ident(_, _)
-    | ShorthandVariant(_, _)
-    | ContinueExpr(_, _, _) => ()
+    | ShorthandVariant(_, _) => ()
+    ContinueExpr(_, args, _) =>
+      for a in args {
+        walk_expr(a, stmt_count, expr_count, fn_count, seen, refs)
+      }
   }
 }
 

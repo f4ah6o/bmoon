@@ -491,6 +491,10 @@ fn collect_mutated_vars_expr(expr : @blood.Expr, out : Map[String, Bool]) -> Uni
         Some(x) => collect_mutated_vars_expr(x, out)
         None => ()
       }
+    ContinueExpr(_, args, _) =>
+      for a in args {
+        collect_mutated_vars_expr(a, out)
+      }
     Closure(_, _, body, _) => collect_mutated_vars_expr(body, out)
     WhileExpr(_, c, b, _) => {
       collect_mutated_vars_expr(c, out)
@@ -756,22 +760,29 @@ fn Lowerer::lower_stmt(
       } else {
         @ir.ExprStmt(@ir.BlockExpr(self.lower_continue_with_args(lbl, args)))
       }
-    While(lbl, cond, body, _) =>
-      @ir.While(lbl, self.lower_expr(cond, None), self.lower_block(body, None))
-    WhileLet(lbl, pat, expr, body, _) =>
-      @ir.WhileLet(
-        lbl,
-        self.lower_pattern(pat, None),
-        self.lower_expr(expr, None),
-        self.lower_block(body, None),
-      )
-    For(lbl, pat, iter, body, _) =>
-      @ir.For(
-        lbl,
-        self.lower_pattern(pat, None),
-        self.lower_expr(iter, None),
-        self.lower_block(body, None),
-      )
+    While(lbl, cond, body, _) => {
+      let lc = self.lower_expr(cond, None)
+      self.loop_param_stack.push((lbl, []))
+      let lb = self.lower_block(body, None)
+      let _ = self.loop_param_stack.pop()
+      @ir.While(lbl, lc, lb)
+    }
+    WhileLet(lbl, pat, expr, body, _) => {
+      let lp = self.lower_pattern(pat, None)
+      let le = self.lower_expr(expr, None)
+      self.loop_param_stack.push((lbl, []))
+      let lb = self.lower_block(body, None)
+      let _ = self.loop_param_stack.pop()
+      @ir.WhileLet(lbl, lp, le, lb)
+    }
+    For(lbl, pat, iter, body, _) => {
+      let lp = self.lower_pattern(pat, None)
+      let li = self.lower_expr(iter, None)
+      self.loop_param_stack.push((lbl, []))
+      let lb = self.lower_block(body, None)
+      let _ = self.loop_param_stack.pop()
+      @ir.For(lbl, lp, li, lb)
+    }
     Loop(lbl, bindings, body, _) =>
       if bindings.length() == 0 {
         self.loop_param_stack.push((lbl, []))
@@ -1182,15 +1193,21 @@ fn Lowerer::lower_expr(
       } else {
         @ir.BlockExpr(self.lower_continue_with_args(lbl, args))
       }
-    WhileExpr(lbl, c, b, _) =>
-      @ir.WhileExpr(lbl, self.lower_expr(c, None), self.lower_block(b, None))
-    ForExpr(lbl, pat, iter, b, _) =>
-      @ir.ForExpr(
-        lbl,
-        self.lower_pattern(pat, None),
-        self.lower_expr(iter, None),
-        self.lower_block(b, None),
-      )
+    WhileExpr(lbl, c, b, _) => {
+      let lc = self.lower_expr(c, None)
+      self.loop_param_stack.push((lbl, []))
+      let lb = self.lower_block(b, None)
+      let _ = self.loop_param_stack.pop()
+      @ir.WhileExpr(lbl, lc, lb)
+    }
+    ForExpr(lbl, pat, iter, b, _) => {
+      let lp = self.lower_pattern(pat, None)
+      let li = self.lower_expr(iter, None)
+      self.loop_param_stack.push((lbl, []))
+      let lb = self.lower_block(b, None)
+      let _ = self.loop_param_stack.pop()
+      @ir.ForExpr(lbl, lp, li, lb)
+    }
     LoopExpr(lbl, bindings, b, _) =>
       if bindings.length() == 0 {
         self.loop_param_stack.push((lbl, []))

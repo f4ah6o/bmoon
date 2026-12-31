@@ -245,6 +245,69 @@
           "expected_occurrences": 1,
           "old_block": "        for j in 0UL..<@runtime.len(name) {\n          let c = @runtime.str_byte(name, (j).to_int())\n          if (((j == 0UL) || (@runtime.str_byte(name, ((j - 1UL)).to_int()) == (47 : Byte))) && ((c == (47 : Byte)) || ((c >= (48 : Byte)) && (c <= (57 : Byte))))) {",
           "new_block": "        for j in 0UL..<@runtime.len(name) {\n          let c = (if _bmoon_sb_name_4.length() == 0 { name.code_unit_at((j).to_int()).to_byte() } else { _bmoon_sb_name_4[(j).to_int()] })\n          if (((j == 0UL) || ((if _bmoon_sb_name_4.length() == 0 { name.code_unit_at(((j - 1UL)).to_int()).to_byte() } else { _bmoon_sb_name_4[((j - 1UL)).to_int()] }) == (47 : Byte))) && ((c == (47 : Byte)) || ((c >= (48 : Byte)) && (c <= (57 : Byte))))) {"
+        },
+        {
+          "id": "heme-js-26",
+          "line_hint": 18693,
+          "expected_occurrences": 1,
+          "old_block": "          @runtime.blood_clone(periods[(idx).to_int()])",
+          "new_block": "          periods[(idx).to_int()]"
+        },
+        {
+          "id": "heme-js-27",
+          "line_hint": 20490,
+          "expected_occurrences": 1,
+          "old_block": "    for i in [3UL, 4, 8, 7, 5, 1, 9, 6, 2, 0] {",
+          "new_block": "    for i in [3UL, 4UL, 8UL, 7UL, 5UL, 1UL, 9UL, 6UL, 2UL, 0UL] {"
+        },
+        {
+          "id": "heme-js-28",
+          "line_hint": 31630,
+          "expected_occurrences": 1,
+          "old_block": "heap: [(@runtime.to_u64(KIND_LIST) << 32), 0],",
+          "new_block": "heap: [(@runtime.to_u64(KIND_LIST) << 32), 0UL],"
+        },
+        {
+          "id": "heme-js-29",
+          "line_hint": 35773,
+          "expected_occurrences": 1,
+          "old_block": "        for sh in [12U, 8, 4, 0] {",
+          "new_block": "        for sh in [12U, 8U, 4U, 0U] {"
+        },
+        {
+          "id": "heme-js-30",
+          "line_hint": 36977,
+          "expected_occurrences": 1,
+          "old_block": "    let start = [18730101L, 19120730, 19261225, 19890108, 20190501]",
+          "new_block": "    let start = [18730101L, 19120730L, 19261225L, 19890108L, 20190501L]"
+        },
+        {
+          "id": "heme-js-31",
+          "line_hint": 37288,
+          "expected_occurrences": 1,
+          "old_block": "  for i in [3U, 4, 8, 7, 5, 1, 9, 6, 2, 0] {",
+          "new_block": "  for i in [3U, 4U, 8U, 7U, 5U, 1U, 9U, 6U, 2U, 0U] {"
+        },
+        {
+          "id": "heme-js-32",
+          "line_hint": 38593,
+          "expected_occurrences": 1,
+          "old_block": "    for k in [1U, 3, 4, 5, 6] {",
+          "new_block": "    for k in [1U, 3U, 4U, 5U, 6U] {"
+        },
+        {
+          "id": "heme-js-33",
+          "line_hint": 38604,
+          "expected_occurrences": 1,
+          "old_block": "  for kind in [1U, 4, 5, 0, 2] {",
+          "new_block": "  for kind in [1U, 4U, 5U, 0U, 2U] {"
+        },
+        {
+          "id": "heme-js-34",
+          "line_hint": 38805,
+          "expected_occurrences": 1,
+          "old_block": "  for field in [6U, 12, 0, 4, 3, 1, 7, 8, 5, 9, 2, 10, 11] {",
+          "new_block": "  for field in [6U, 12U, 0U, 4U, 3U, 1U, 7U, 8U, 5U, 9U, 2U, 10U, 11U] {"
         }
       ]
     },
@@ -294,6 +357,27 @@
           "expected_occurrences": 1,
           "old_block": "        Decoded::{ ch: 0U, len: 0UL }\n      })._bmoon_copy()\n    }",
           "new_block": "        Decoded::{ ch: 0U, len: 0UL }\n      }\n    }"
+        },
+        {
+          "id": "heme-js-parse-07",
+          "line_hint": 2839,
+          "expected_occurrences": 1,
+          "old_block": "  let x = ((h ^ w) * 0x9E37_79B9_7F4A_7C15)",
+          "new_block": "  let x = ((h ^ w) * 0x9E37_79B9_7F4A_7C15UL)"
+        },
+        {
+          "id": "heme-js-parse-08",
+          "line_hint": 3981,
+          "expected_occurrences": 1,
+          "old_block": "  let kind = if block_ {",
+          "new_block": "  let kind : FuncKind = if block_ {"
+        },
+        {
+          "id": "heme-js-parse-09",
+          "line_hint": 4199,
+          "expected_occurrences": 1,
+          "old_block": "  let op = if (kind == T_ASSIGN) {",
+          "new_block": "  let op : Op = if (kind == T_ASSIGN) {"
         }
       ]
     },
@@ -343,6 +427,111 @@
           "expected_occurrences": 1,
           "old_block": "  for i in p.from..<p.to {\n    let l : Live = (r.live[(@runtime.to_u64(i)).to_int()])._bmoon_copy()\n    let v : UInt = s.regs[(@runtime.to_u64(l.reg)).to_int()]",
           "new_block": "  for i in p.from..<p.to {\n    let l : Live = r.live[(@runtime.to_u64(i)).to_int()]\n    let v : UInt = s.regs[(@runtime.to_u64(l.reg)).to_int()]"
+        },
+        {
+          "id": "heme-js-regexp-07",
+          "line_hint": 3122,
+          "expected_occurrences": 1,
+          "old_block": "      set_node(p, [0, END])",
+          "new_block": "      set_node(p, [0U, END])"
+        },
+        {
+          "id": "heme-js-regexp-08",
+          "line_hint": 3124,
+          "expected_occurrences": 1,
+          "old_block": "      set_node(p, [0, 10, 11, 13, 14, 0x2028, 0x202A, END])",
+          "new_block": "      set_node(p, [0U, 10U, 11U, 13U, 14U, 0x2028U, 0x202AU, END])"
+        },
+        {
+          "id": "heme-js-regexp-09",
+          "line_hint": 4369,
+          "expected_occurrences": 1,
+          "old_block": "  let whole : FixedArray[UInt] = [0, END]",
+          "new_block": "  let whole : FixedArray[UInt] = [0U, END]"
+        },
+        {
+          "id": "heme-js-regexp-10",
+          "line_hint": 4625,
+          "expected_occurrences": 1,
+          "old_block": "      out.strs.push([c, 0xFE0F])",
+          "new_block": "      out.strs.push([c, 0xFE0FU])"
+        },
+        {
+          "id": "heme-js-regexp-11",
+          "line_hint": 4635,
+          "expected_occurrences": 1,
+          "old_block": "    out.strs.push([@runtime.to_u32(k), 0xFE0F, 0x20E3])",
+          "new_block": "    out.strs.push([@runtime.to_u32(k), 0xFE0FU, 0x20E3U])"
+        }
+      ]
+    },
+    "js_num/module.mbt": {
+      "bug_group": "typed-integer-literal-propagation",
+      "reason": "Explicit MoonBit integer type suffixes/annotations (Byte, UInt64) propagated from binary/shift operand types; semantically identical to untyped literals under MoonBit type inference.",
+      "minimal_counterexample": "let d : Byte = t[i] - (48 : Byte); let x : UInt64 = (52UL << 52)",
+      "hunks": [
+        {
+          "id": "heme-js-num-01",
+          "line_hint": 1017,
+          "expected_occurrences": 1,
+          "old_block": "      let d = (t[(i).to_int()] - 48)",
+          "new_block": "      let d = (t[(i).to_int()] - (48 : Byte))"
+        },
+        {
+          "id": "heme-js-num-02",
+          "line_hint": 1706,
+          "expected_occurrences": 1,
+          "old_block": "  t = @runtime.f64_from_bits(((t.reinterpret_as_uint64() + 0x8000_0000) & 0xFFFF_FFFF_C000_0000UL))",
+          "new_block": "  t = @runtime.f64_from_bits(((t.reinterpret_as_uint64() + 0x8000_0000UL) & 0xFFFF_FFFF_C000_0000UL))"
+        },
+        {
+          "id": "heme-js-num-03",
+          "line_hint": 2503,
+          "expected_occurrences": 1,
+          "old_block": "  if (((topx - 1) >= 0x7FEUL) || ((topy - 0x3BE) >= 0x80UL)) {",
+          "new_block": "  if (((topx - 1UL) >= 0x7FEUL) || ((topy - 0x3BEUL) >= 0x80UL)) {"
+        },
+        {
+          "id": "heme-js-num-04",
+          "line_hint": 2541,
+          "expected_occurrences": 1,
+          "old_block": "    if ((topy - 0x3BE) >= 0x80UL) {",
+          "new_block": "    if ((topy - 0x3BEUL) >= 0x80UL) {"
+        },
+        {
+          "id": "heme-js-num-05",
+          "line_hint": 2563,
+          "expected_occurrences": 1,
+          "old_block": "      ix = ((ax * 4503599627370496.0).reinterpret_as_uint64() - (52 << 52))",
+          "new_block": "      ix = ((ax * 4503599627370496.0).reinterpret_as_uint64() - (52UL << 52))"
+        },
+        {
+          "id": "heme-js-num-06",
+          "line_hint": 2566,
+          "expected_occurrences": 1,
+          "old_block": "  let tmp = (ix - 0x3FE6_9555_0000_0000)",
+          "new_block": "  let tmp = (ix - 0x3FE6_9555_0000_0000UL)"
+        },
+        {
+          "id": "heme-js-num-07",
+          "line_hint": 2589,
+          "expected_occurrences": 1,
+          "old_block": "  if ((abstop - 0x3C9) >= 0x3FUL) {",
+          "new_block": "  if ((abstop - 0x3C9UL) >= 0x3FUL) {"
+        },
+        {
+          "id": "heme-js-num-08",
+          "line_hint": 2632,
+          "expected_occurrences": 1,
+          "old_block": "    let scale = @runtime.f64_from_bits((sbits - (1009 << 52)))",
+          "new_block": "    let scale = @runtime.f64_from_bits((sbits - (1009UL << 52)))"
+        },
+        {
+          "id": "heme-js-num-09",
+          "line_hint": 2635,
+          "expected_occurrences": 1,
+          "old_block": "  let b = (sbits + (1022 << 52))",
+          "new_block": "  let b = (sbits + (1022UL << 52))"
         }
       ]
     }

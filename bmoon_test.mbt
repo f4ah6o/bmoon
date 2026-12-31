@@ -387,3 +387,38 @@ test "p1_regression: outer var mutated in loop init and continue args keeps mut"
   assert_true(out.contains("let mut k : Int = 0"))
   assert_true(out.contains("let mut m : Int = 0"))
 }
+
+///|
+test "p1_regression: unlabeled continue args inside nested while emits lower error" {
+  let src =
+    #|namespace demo.nestedwhile
+    #|
+    #|pub fn f() -> i32 {
+    #|    loop (a: i32 = 0) {
+    #|        while a < 5 {
+    #|            continue(a + 1)
+    #|        }
+    #|        break a
+    #|    }
+    #|}
+  let (_out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 1)
+}
+
+///|
+test "p1_regression: outer var mutated in value-position ContinueExpr keeps mut" {
+  let src =
+    #|namespace demo.contexprmut
+    #|
+    #|pub fn f() -> i32 {
+    #|    let mut m: i32 = 0
+    #|    loop (i: i32 = 0) {
+    #|        if i >= 2 { break m } else { continue({ m = m + 1; i + 1 }) }
+    #|    }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("let mut m : Int = 0"))
+}
