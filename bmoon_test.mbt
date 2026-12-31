@@ -177,3 +177,155 @@ test "emit_module_with_ext_info audits emitted and skipped tests" {
   assert_eq(emitted.skipped_tests[1].reason, "parameterized(x: Int, y: String)")
 }
 
+
+///|
+test "real_corpus_regression: parameterized loop simultaneous continue" {
+  let src =
+    #|namespace demo.fib
+    #|
+    #|pub fn fib(n: u64) -> u64 {
+    #|    loop (i: u64 = 0, a: u64 = 0, b: u64 = 1) {
+    #|        if i >= n { break a }
+    #|        continue(i + 1, b, a + b)
+    #|    }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  // Simultaneous evaluation via temporary variables before assigning loop state
+  assert_true(out.contains("_lp_0"))
+  assert_true(out.contains("_lp_1"))
+  assert_true(out.contains("_lp_2"))
+}
+
+///|
+test "real_corpus_regression: non-main pub fn main mangled to main_" {
+  let src =
+    #|namespace demo.app
+    #|
+    #|pub fn main() -> i32 {
+    #|    42
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("pub fn main_("))
+  assert_false(out.contains("pub fn main("))
+}
+
+///|
+test "real_corpus_regression: trailing closure appends to existing call args" {
+  let src =
+    #|namespace demo.closure
+    #|
+    #|pub fn apply_with(a: i32, b: i32, f: fn(i32) -> i32) -> i32 {
+    #|    f(a + b)
+    #|}
+    #|
+    #|pub fn run() -> i32 {
+    #|    apply_with(10, 20) { x => x * 2 }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("apply_with(10, 20, fn("))
+  assert_false(out.contains("apply_with(10, 20)(fn("))
+}
+
+///|
+test "real_corpus_regression: try expression with Result return type and 0 catch arms" {
+  let src =
+    #|namespace demo.res
+    #|
+    #|pub error BadInput
+    #|
+    #|pub fn parse_pos(x: i32) -> i32 fails { BadInput } {
+    #|    if x < 0 { fail BadInput }
+    #|    x
+    #|}
+    #|
+    #|pub fn wrap(x: i32) -> Result<i32, BadInput> {
+    #|    try { parse_pos(x) }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("Result[Int, BadInput]"))
+  assert_true(out.contains("Ok("))
+  assert_true(out.contains("Err("))
+}
+
+///|
+test "real_corpus_regression: checked arithmetic and integer limits" {
+  let src =
+    #|namespace demo.ints
+    #|
+    #|pub fn max_u8_add() -> u8 fails { std.Overflow } {
+    #|    let m: u8 = std.u8.MAX
+    #|    m.checked_add(1u8)
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("@runtime.u8_max"))
+  assert_true(out.contains("checked_add"))
+}
+
+///|
+test "real_corpus_regression: generic enum record shorthand and contract clauses" {
+  let src =
+    #|namespace demo.shapes
+    #|
+    #|pub enum Shape {
+    #|    Circle { r: i32 }
+    #|    Rect { w: i32, h: i32 }
+    #|}
+    #|
+    #|pub fn make_circle(r: i32) -> Shape
+    #|    requires r >= 0
+    #|{
+    #|    .Circle(r)
+    #|}
+    #|
+    #|pub fn make_rect(w: i32, h: i32) -> Shape {
+    #|    .Rect { w: w, h: h }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("Shape::Circle(r=r)"))
+  assert_true(out.contains("Shape::Rect(w=w, h=h)"))
+}
+
+///|
+test "pbt_regression: typed u64 literal array index converts to int" {
+  let src =
+    #|namespace demo.idx
+    #|
+    #|pub fn first(arr: Vec<i32>) -> i32 {
+    #|    arr[0u64]
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("arr[(0UL).to_int()]"))
+}
+
+///|
+test "pbt_regression: type-hinted block preserves mut for vars mutated in tail expr" {
+  let src =
+    #|namespace demo.tailmut
+    #|
+    #|pub fn sum_loop(n: i32) -> i64 {
+    #|    let res: i64 = loop (i: i32 = 0, a: i64 = 1i64) {
+    #|        if i >= n { break a }
+    #|        continue(i + 1, a * 2i64)
+    #|    }
+    #|    res
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("let mut i : Int = 0"))
+  assert_true(out.contains("let mut a : Int64 = 1L"))
+}

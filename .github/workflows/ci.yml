@@ -739,6 +739,7 @@ jobs:
           set -euo pipefail
           node scripts/check_general_cli.mjs
           node scripts/run_real_corpus.mjs --self-test
+          node scripts/run_blood_pbt.mjs --self-test
 
   phase6-compat:
     name: phase6 language compatibility matrix & semantic fixes
@@ -820,6 +821,7 @@ jobs:
           set -euo pipefail
           node scripts/run_blood_differential.mjs --seed 20261230 --generated-cases 12 --out-json /tmp/phase7_diff_report.json
           node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /tmp/blood-ref/blood --json
+          node scripts/run_blood_pbt.mjs --blood-bin /tmp/blood-ref/blood --seed 20261231 --cases 40 --batch-size 40 --out-json /tmp/phase7_pbt_report.json
 
   track5-blood-browser-drift:
     name: track5 blood-browser upstream drift gate (f0302b6f)
