@@ -820,5 +820,54 @@ jobs:
           node scripts/run_blood_differential.mjs --seed 20261230 --generated-cases 12 --out-json /tmp/phase7_diff_report.json
           node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /tmp/blood-ref/blood --json
 
+  track5-blood-browser-drift:
+    name: track5 blood-browser upstream drift gate (f0302b6f)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      TARGET_BLOOD_BROWSER_COMMIT: f0302b6f00984a7d9acc06bffe0abf56ca9d5ffa
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned tc39/test262
+        run: |
+          set -euo pipefail
+          TEST262_COMMIT=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("docs/test262/config.json","utf8")).test262_commit)')
+          TEST262_REPO=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("docs/test262/config.json","utf8")).test262_repo)')
+          git init /tmp/test262
+          git -C /tmp/test262 remote add origin "${TEST262_REPO}"
+          git -C /tmp/test262 fetch --depth 1 origin "${TEST262_COMMIT}"
+          git -C /tmp/test262 checkout FETCH_HEAD
+
+      - name: Run blood-browser upstream drift verification (8 JS pkgs + warning ratchet + test262)
+        run: |
+          set -euo pipefail
+          node scripts/check_blood_browser_drift.mjs \
+            --pinned "${BLOOD_BROWSER_COMMIT}" \
+            --target "${TARGET_BLOOD_BROWSER_COMMIT}" \
+            --test262-dir /tmp/test262 \
+            --allow-external-blocker \
+            --max-non-external-js-errors 80 \
+            --out-json /tmp/blood_browser_drift_report.json
+
+      - name: Upload drift verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-browser-drift-report
+          path: |
+            /tmp/blood_browser_drift_report.json
+            /tmp/blood-browser-drift-test262/summary.json
+            /tmp/blood-browser-drift-test262/timeout_reverify.json
+          retention-days: 14
+
 
 
