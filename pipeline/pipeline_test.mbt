@@ -190,3 +190,75 @@ test "generic pipeline detects package directory name collisions" {
   }
   assert_eq(has_bm2004, true)
 }
+
+///|
+test "generic pipeline optimizes in-loop helpers, match-over-if, and non-escaping structs without affecting blood-browser-js mode" {
+  let src =
+    #|namespace demo.opt
+    #|
+    #|pub struct Acc {
+    #|  a: u64,
+    #|  b: u64,
+    #|}
+    #|
+    #|pub enum Step {
+    #|  Inc(u64),
+    #|  Flip,
+    #|}
+    #|
+    #|fn apply_step(s: Acc, st: Step) -> Acc {
+    #|  match st {
+    #|    Step.Inc(v) => Acc { a: s.a + v, b: s.b ^ v },
+    #|    Step.Flip => Acc { a: s.b, b: s.a },
+    #|  }
+    #|}
+    #|
+    #|pub fn run(n: u64) -> u64 {
+    #|  let mut s: Acc = Acc { a: 1u64, b: 2u64 }
+    #|  let mut i: u64 = 0u64
+    #|  while i < n {
+    #|    let st: Step = if (i & 1u64) == 0u64 {
+    #|      Step.Inc(i + 3u64)
+    #|    } else {
+    #|      Step.Flip
+    #|    }
+    #|    let prev: Acc = s
+    #|    s = apply_step(prev, st)
+    #|    i = i + 1u64
+    #|  }
+    #|  s.a ^ s.b
+    #|}
+    #|
+  let inputs : Array[@pipeline.SourceInput] = [{ path: "opt.blood", content: src }]
+  let gen_res = @pipeline.compile_project(
+    inputs,
+    @pipeline.CompileOptions::generic(module_name="demo/opt"),
+  )
+  let bb_res = @pipeline.compile_project(
+    inputs,
+    @pipeline.CompileOptions::blood_browser_js(),
+  )
+  assert_eq(gen_res.has_errors(), false)
+  assert_eq(bb_res.has_errors(), false)
+  let mut gen_code = ""
+  for f in gen_res.files {
+    if f.rel_path == "demo_opt/module.mbt" {
+      gen_code = f.content
+    }
+  }
+  let mut bb_code = ""
+  for f in bb_res.files {
+    if f.rel_path == "demo_opt/module.mbt" {
+      bb_code = f.content
+    }
+  }
+  assert_eq(gen_code.length() > 0, true)
+  assert_eq(bb_code.length() > 0, true)
+  // Generic mode must apply SRA (`__bmoon_sra_s_a`) and inline/fuse inside `run`
+  assert_eq(gen_code.contains("__bmoon_sra_s_a"), true)
+  // BloodBrowserJs mode must NOT run generic IR optimizations
+  assert_eq(bb_code.contains("__bmoon_sra_"), false)
+  assert_eq(bb_code.contains("__bmoon_opt_"), false)
+  assert_eq(bb_code.contains("apply_step(prev, st)"), true)
+}
+
