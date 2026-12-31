@@ -104,7 +104,7 @@ jobs:
       - name: Run Blood v0.0.28 vs bmoon multi-target benchmark
         if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
         env:
-          BVB_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'exec_full' || inputs.publish_pages == true)) && 'full' || 'smoke' }}
+          BVB_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'exec_full' || inputs.publish_pages == true))) && 'full' || 'smoke' }}
           BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
         run: |
           set -euo pipefail
