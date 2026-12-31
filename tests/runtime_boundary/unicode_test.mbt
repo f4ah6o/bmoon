@@ -132,3 +132,30 @@ test "letters and numbers exclude punctuation and join controls" {
     assert_false(@runtime.unorm_is_letter_or_number(cp), msg=cp.to_string())
   }
 }
+
+///|
+test "Unicode 16.0.0 ID_Start and ID_Continue tables cover Other_ID and new scripts" {
+  // Other_ID_Start & Unicode 16.0.0 additions (Todhri, Garay, Kirat Rai, Cyrillic Ext-C, Arabic Ext-C)
+  for
+    cp in [
+      0x0024, 0x005F, 0x1885, 0x1886, 0x2118, 0x212E, 0x309B, 0x309C, 0x1C89,
+      0x105C0, 0x10D4A, 0x10EC2, 0x16D40, 0x31350,
+    ] {
+    assert_true(@runtime.unorm_id_start(cp), msg=cp.to_string())
+    assert_true(@runtime.unorm_id_continue(cp), msg=cp.to_string())
+  }
+  // ID_Continue-only code points (Other_ID_Continue, ZWNJ/ZWJ, combining marks, Katakana middle dots)
+  for
+    cp in [
+      0x0030, 0x00B7, 0x0300, 0x0387, 0x1369, 0x19DA, 0x200C, 0x200D, 0x30FB,
+      0xFF65, 0xE0100,
+    ] {
+    assert_false(@runtime.unorm_id_start(cp), msg=cp.to_string())
+    assert_true(@runtime.unorm_id_continue(cp), msg=cp.to_string())
+  }
+  // Non-identifier punctuation, whitespace, emoji, and out-of-range values
+  for cp in [-1, 0x0000, 0x00A0, 0x200B, 0x2100, 0x1F600, 0x110000] {
+    assert_false(@runtime.unorm_id_start(cp), msg=cp.to_string())
+    assert_false(@runtime.unorm_id_continue(cp), msg=cp.to_string())
+  }
+}
