@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Benchmark mode (smoke, full, exec_full, or abba)"
+        description: "Benchmark mode (smoke, full, exec_full, blood_vs_bmoon, or abba)"
         required: true
         default: "full"
         type: choice
@@ -16,7 +16,13 @@ on:
           - smoke
           - full
           - exec_full
+          - blood_vs_bmoon
           - abba
+      publish_pages:
+        description: "Publish updated benchmark dashboard to gh-pages"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,7 +68,7 @@ jobs:
           checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
 
       - name: Run transpilation performance harness
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'exec_full' || inputs.mode == 'abba')) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'exec_full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'abba')) }}
         env:
           PERF_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
         run: |
@@ -74,7 +80,7 @@ jobs:
           node scripts/perf_harness.mjs "${PERF_MODE}" --out /tmp/perf-out "${EXTRA_ARGS[@]}"
 
       - name: Download and verify pinned Blood v0.0.28 reference compiler (exec modes)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba')) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/blood-ref
@@ -84,13 +90,36 @@ jobs:
           /tmp/blood-ref/blood --version
 
       - name: Run native execution performance harness (PR B / Round 2 PR D)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba')) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'abba')) }}
         env:
           EXEC_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full' && 'full' || 'smoke' }}
           BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
         run: |
           set -euo pipefail
           node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
+
+      - name: Run benchmark site builder unit tests
+        run: node --test scripts/build_bench_site_test.mjs
+
+      - name: Run Blood v0.0.28 vs bmoon multi-target benchmark
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
+        env:
+          BVB_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'exec_full' || inputs.publish_pages == true)) && 'full' || 'smoke' }}
+          BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
+        run: |
+          set -euo pipefail
+          node scripts/perf_blood_vs_bmoon.mjs "${BVB_MODE}" --out /tmp/perf-out/blood_vs_bmoon
+
+      - name: Build static benchmark dashboard preview
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
+        run: |
+          set -euo pipefail
+          node scripts/build_bench_site.mjs \
+            --input /tmp/perf-out/blood_vs_bmoon/results.json \
+            --out /tmp/perf-out/site-preview \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --branch "${GITHUB_REF_NAME}"
 
       - name: Run same-runner ABBA + A/A noise verification (PR C)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'abba' }}
@@ -106,3 +135,64 @@ jobs:
           name: perf-transpile-${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}-${{ github.run_id }}
           path: /tmp/perf-out/
           retention-days: 30
+
+  publish-gh-pages:
+    name: publish-gh-pages
+    needs: perf-transpile
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_pages == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gh-pages-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download performance artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: perf-transpile-${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}-${{ github.run_id }}
+          path: /tmp/perf-in
+
+      - name: Checkout existing gh-pages branch
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: /tmp/gh-pages-repo
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Build updated static benchmark dashboard with history append
+        run: |
+          set -euo pipefail
+          node scripts/build_bench_site.mjs \
+            --input /tmp/perf-in/blood_vs_bmoon/results.json \
+            --existing-dir /tmp/gh-pages-repo \
+            --out /tmp/gh-pages-out \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --branch "${GITHUB_REF_NAME}"
+
+      - name: Publish static site to gh-pages
+        run: |
+          set -euo pipefail
+          cd /tmp/gh-pages-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -rf --ignore-unmatch .
+          cp -a /tmp/gh-pages-out/. .
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(pages): publish benchmark dashboard (${GITHUB_SHA:0:8})"
+            git push origin gh-pages
+          else
+            echo "No changes to publish to gh-pages."
+          fi

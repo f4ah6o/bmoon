@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bmoon — Blood v0.0.28 vs bmoon Multi-Target Benchmarks</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <p class="eyebrow">f4ah6o/bmoon · Zero-CDN Static Benchmark Dashboard</p>
+        <h1>Blood v0.0.28 vs bmoon Multi-Target Performance</h1>
+        <p class="subtitle">Overflow-safe 6-category ABBA interleaved comparison across Official Blood native, bmoon (native / wasm-gc / js), and handwritten MoonBit.</p>
+      </div>
+      <div class="run-meta" id="run-meta">
+        <span class="badge" id="status-badge">Loading…</span>
+        <div class="meta-line" id="meta-commit">Commit: —</div>
+        <div class="meta-line" id="meta-env">Runner: —</div>
+        <div class="meta-line" id="meta-updated">Updated: —</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="controls-bar" aria-label="Dashboard controls">
+      <label class="control">
+        <span>Run Snapshot</span>
+        <select id="run-selector"></select>
+      </label>
+      <label class="control">
+        <span>Metric</span>
+        <select id="metric-selector">
+          <option value="median_ms">Execution Median (ms)</option>
+          <option value="p95_ms">Execution p95 (ms)</option>
+          <option value="peak_rss_mib">Peak RSS (MiB)</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="kpi-grid" id="kpi-grid" aria-label="Key metrics"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Workload Comparison by Target</h2>
+        <div class="legend" id="chart-legend"></div>
+      </div>
+      <div class="chart-wrap" id="bar-chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Detailed Workload Breakdown</h2>
+        <span class="hint">ABBA interleaved · dynamic seed · seed=1 &amp; seed=42 cross-target match + negative control (answer(1) ≠ answer(42))</span>
+      </div>
+      <div class="table-wrap">
+        <table id="workload-table">
+          <thead>
+            <tr>
+              <th>Workload</th>
+              <th>Status</th>
+              <th class="num">Blood v0.0.28 (ms)</th>
+              <th class="num">bmoon native (ms)</th>
+              <th class="num">Blood / bmoon</th>
+              <th class="num">Handwritten (ms)</th>
+              <th class="num">bmoon wasm-gc (ms)</th>
+              <th class="num">bmoon js (ms)</th>
+              <th>Seed 1≠42</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Build Time &amp; Artifact Size</h2>
+        <span class="hint">Single unified binary / module containing all 6 workloads</span>
+      </div>
+      <div class="table-wrap">
+        <table id="build-table">
+          <thead>
+            <tr>
+              <th>Target</th>
+              <th>Status</th>
+              <th class="num">Transpile (ms)</th>
+              <th class="num">Compile/Build (ms)</th>
+              <th class="num">Artifact Size (KiB)</th>
+              <th>Flags</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>History Trend (Geomean Relative Speed)</h2>
+        <span class="hint" id="history-count">0 runs recorded (max 200)</span>
+      </div>
+      <div class="chart-wrap" id="trend-chart"></div>
+      <div class="table-wrap">
+        <table id="history-table">
+          <thead>
+            <tr>
+              <th>Timestamp (UTC)</th>
+              <th>Commit</th>
+              <th>Mode</th>
+              <th>Status</th>
+              <th class="num">Blood / bmoon</th>
+              <th class="num">Handwritten / bmoon</th>
+              <th class="num">wasm-gc / native</th>
+              <th class="num">js / native</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>Generated automatically by <code>scripts/build_bench_site.mjs</code> in <code>f4ah6o/bmoon</code>. Zero external CDN dependencies.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
