@@ -93,3 +93,22 @@ Machine-readable and human-readable compatibility matrices live in:
 - [`docs/compatibility/blood-compat-matrix.md`](docs/compatibility/blood-compat-matrix.md)
 - [`docs/compatibility/heme-semantic-diffs.json`](docs/compatibility/heme-semantic-diffs.json) (verbatim audited semantic diffs for `f4ah6o/heme`)
 
+## Benchmarks & Dashboard
+
+Live Zero-CDN benchmark dashboard (auto-published to `gh-pages` on `main` pushes):
+
+- **Dashboard**: <https://f4ah6o.github.io/bmoon/>
+
+Reproduce the overflow-safe official Blood `v0.0.28` vs `bmoon` (`native` / `wasm-gc` / `js`) vs hand-written MoonBit benchmark suite and static dashboard build locally:
+
+```bash
+# Run overflow-safe 6-category multi-target ABBA benchmark (smoke or full)
+BLOOD_NATIVE_BIN=/path/to/blood-0.0.28 node scripts/perf_blood_vs_bmoon.mjs full --out /tmp/bvb-out
+
+# Run static site builder unit tests (Zero-CDN, run_id idempotency, 200-run history cap)
+node --test scripts/build_bench_site_test.mjs
+
+# Build static dashboard preview from benchmark results
+node scripts/build_bench_site.mjs --input /tmp/bvb-out/results.json --out /tmp/bvb-site
+```
+
