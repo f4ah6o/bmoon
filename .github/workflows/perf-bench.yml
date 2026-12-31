@@ -166,7 +166,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: gh-pages
-          path: /tmp/gh-pages-repo
+          path: _gh_pages_repo
           fetch-depth: 1
           persist-credentials: true
 
@@ -175,7 +175,7 @@ jobs:
           set -euo pipefail
           node scripts/build_bench_site.mjs \
             --input /tmp/perf-in/blood_vs_bmoon/results.json \
-            --existing-dir /tmp/gh-pages-repo \
+            --existing-dir _gh_pages_repo \
             --out /tmp/gh-pages-out \
             --run-id "${GITHUB_RUN_ID}" \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
@@ -184,7 +184,7 @@ jobs:
       - name: Publish static site to gh-pages
         run: |
           set -euo pipefail
-          cd /tmp/gh-pages-repo
+          cd _gh_pages_repo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -rf --ignore-unmatch .
