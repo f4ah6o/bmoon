@@ -1,5 +1,0 @@
-import {
-  "f4ah6o/bmoon_js/engine",
-}
-
-pkgtype(kind: "executable")

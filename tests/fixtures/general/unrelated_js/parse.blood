@@ -1,5 +1,0 @@
-namespace js.parse
-
-pub fn read_code(t: js.ast.Token) -> i32 {
-  t.code * 10
-}

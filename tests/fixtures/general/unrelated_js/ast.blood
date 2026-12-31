@@ -1,5 +1,0 @@
-namespace js.ast
-
-pub struct Token {
-  code: i32,
-}

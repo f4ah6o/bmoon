@@ -1,5 +1,0 @@
-namespace acme.stats
-
-pub fn sum_squares(a: i32, b: i32) -> i32 {
-  acme.math.add(acme.math.square(a), acme.math.square(b))
-}

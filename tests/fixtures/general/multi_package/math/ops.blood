@@ -1,9 +1,0 @@
-namespace acme.math
-
-pub fn square(x: i32) -> i32 {
-  x * x
-}
-
-pub fn add(a: i32, b: i32) -> i32 {
-  a + b
-}

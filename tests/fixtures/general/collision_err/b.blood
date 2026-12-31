@@ -1,2 +1,0 @@
-namespace foo_bar
-pub fn b() -> i32 { 2 }

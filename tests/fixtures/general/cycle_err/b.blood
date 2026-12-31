@@ -1,2 +1,0 @@
-namespace cyc.b
-pub fn fb(x: i32) -> i32 { cyc.a.fa(x) }

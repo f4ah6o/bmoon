@@ -1,5 +1,0 @@
-members = [
-  ".",
-  "../../packages/bmoon_js",
-  "../..",
-]

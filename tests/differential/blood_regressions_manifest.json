@@ -1,8 +1,0 @@
-{
-  "schema_version": "1.0.0",
-  "expected_cases": [
-    "reg_01_compound_index_lhs",
-    "reg_02_loop_break_defer_order",
-    "reg_03_nested_catch_reraise"
-  ]
-}

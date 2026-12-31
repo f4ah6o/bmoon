@@ -1,4 +1,0 @@
-Package {
-    name: "adt_generics_num"
-    version: "0.1.0"
-}

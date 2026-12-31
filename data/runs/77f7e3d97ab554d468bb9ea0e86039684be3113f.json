@@ -1,0 +1,1298 @@
+{
+  "schema_version": "1.0.0",
+  "suite": "blood_vs_bmoon_overflow_safe",
+  "mode": "true",
+  "overall_status": "PASS",
+  "failures": [],
+  "environment": {
+    "timestamp_utc": "2026-12-31T02:44:57.894Z",
+    "git_sha": "77f7e3d97ab554d468bb9ea0e86039684be3113f",
+    "os_platform": "linux",
+    "os_release": "7.0.0-1024-azure",
+    "arch": "x64",
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_cores": 4,
+    "total_mem_mib": 15983,
+    "node_version": "v24.24.0",
+    "moon_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon\nmoonc v1.0.0-rc3+59b6157b9 (2026-12-22) ~/.moon/bin/moonc\nmoonrun 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moonrun",
+    "has_usr_bin_time": true,
+    "ci_runner": "GitHub Actions 1000052917"
+  },
+  "inputs": {
+    "blood_workloads_sha256": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+    "handwritten_workloads_sha256": "406ddc6657b1465e9c67c1de76038cf1b86b680bd4eac74b048a65e1c5cc6cb7"
+  },
+  "targets": {
+    "blood_native": {
+      "status": "READY",
+      "label": "Blood v0.0.28 (native)",
+      "version": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+      "build_ms": 639.114301,
+      "artifact_bytes": 129040,
+      "flags": "blood build --release"
+    },
+    "bmoon_native": {
+      "status": "READY",
+      "label": "bmoon (native)",
+      "transpile_ms": 147.509814,
+      "build_ms": 1230.39672,
+      "total_build_ms": 1377.906534,
+      "artifact_bytes": 506344,
+      "flags": "moon build --target native --release"
+    },
+    "bmoon_wasm_gc": {
+      "status": "READY",
+      "label": "bmoon (wasm-gc)",
+      "transpile_ms": 147.509814,
+      "build_ms": 198.972416,
+      "total_build_ms": 346.48223,
+      "artifact_bytes": 8648,
+      "flags": "moon build --target wasm-gc --release"
+    },
+    "bmoon_js": {
+      "status": "READY",
+      "label": "bmoon (js)",
+      "transpile_ms": 147.509814,
+      "build_ms": 676.064825,
+      "total_build_ms": 823.574639,
+      "artifact_bytes": 36759,
+      "flags": "moon build --target js --release"
+    },
+    "handwritten_native": {
+      "status": "READY",
+      "label": "Handwritten MoonBit (native)",
+      "build_ms": 1097.711794,
+      "artifact_bytes": 502096,
+      "flags": "moon build --target native --release"
+    }
+  },
+  "summary": {
+    "workloads_total": 6,
+    "workloads_passed": 6,
+    "targets_active": [
+      "blood_native",
+      "bmoon_native",
+      "bmoon_wasm_gc",
+      "bmoon_js",
+      "handwritten_native"
+    ],
+    "geomean_blood_over_bmoon_native_pct": 88.05260451092543,
+    "geomean_handwritten_over_bmoon_native_pct": 100.54552637621052,
+    "geomean_wasm_gc_over_bmoon_native_x": 7.919379425667497,
+    "geomean_js_over_bmoon_native_x": 11.335997186468084
+  },
+  "workloads": {
+    "int_bitmix": {
+      "id": 0,
+      "fn": "run_int_bitmix",
+      "category": "integer_bitmix",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 400000,
+        "p2": 0
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "210939391511",
+        "answer_seed42": "198069967424",
+        "timed_answer": "429155703329831",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "210939391511",
+            "bmoon_native": "210939391511",
+            "bmoon_wasm_gc": "210939391511",
+            "bmoon_js": "210939391511",
+            "handwritten_native": "210939391511"
+          },
+          "42": {
+            "blood_native": "198069967424",
+            "bmoon_native": "198069967424",
+            "bmoon_wasm_gc": "198069967424",
+            "bmoon_js": "198069967424",
+            "handwritten_native": "198069967424"
+          },
+          "boundary": {
+            "blood_native": "1943554712",
+            "bmoon_native": "1943554712",
+            "bmoon_wasm_gc": "1943554712",
+            "bmoon_js": "1943554712",
+            "handwritten_native": "1943554712"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 3.5443155,
+        "bmoon_native_paired_median_ms": 3.724869,
+        "blood_over_bmoon_pct": 95.1527557076504
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 95.1527557076504,
+        "handwritten_over_bmoon_native_pct": 98.51381637046764,
+        "bmoon_wasm_gc_over_bmoon_native_x": 9.153324285379647,
+        "bmoon_js_over_bmoon_native_x": 17.694658645425847
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "429155703329831",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.5284269999999998,
+          "p95_ms": 3.535247,
+          "iqr_ms": 0.008802999999999894,
+          "stddev_ms": 0.01745748655126212,
+          "cv_pct": 0.4958409908153852,
+          "peak_rss_mib": 1.876953125,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            3.53041,
+            3.491032,
+            3.526444,
+            3.535247
+          ],
+          "raw_rss_mib": [
+            1.87890625,
+            1.875,
+            1.87890625,
+            1.8359375
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "429155703329831",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.581657,
+          "p95_ms": 3.829842,
+          "iqr_ms": 0.24979700000000005,
+          "stddev_ms": 0.1077824604408691,
+          "cv_pct": 2.9584770817167065,
+          "peak_rss_mib": 1.8828125,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            3.583269,
+            3.580045,
+            3.829842,
+            3.579539
+          ],
+          "raw_rss_mib": [
+            1.8828125,
+            1.8828125,
+            1.83203125,
+            1.8828125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "429155703329831",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.5443155,
+          "p95_ms": 3.659854,
+          "iqr_ms": 0.142579,
+          "stddev_ms": 0.07008230962589643,
+          "cv_pct": 1.9713657763247683,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            3.571356,
+            3.659854,
+            3.471567,
+            3.517275
+          ],
+          "raw_rss_mib": [
+            1.6640625,
+            1.6640625,
+            1.6640625,
+            1.6640625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "429155703329831",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 32.784068000000005,
+          "p95_ms": 34.084877,
+          "iqr_ms": 1.800309999999996,
+          "stddev_ms": 0.7646483429897681,
+          "cv_pct": 2.318933250756815,
+          "peak_rss_mib": 51.93359375,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            32.243555,
+            33.283569,
+            34.084877,
+            32.284567
+          ],
+          "raw_rss_mib": [
+            52.11328125,
+            52.1328125,
+            51.75390625,
+            51.703125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "429155703329831",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 63.376198,
+          "p95_ms": 64.104223,
+          "iqr_ms": 1.3110690000000034,
+          "stddev_ms": 1.1135704174744643,
+          "cv_pct": 1.7662594380543972,
+          "peak_rss_mib": 53.2890625,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            64.104223,
+            62.793154,
+            63.959242,
+            61.330663
+          ],
+          "raw_rss_mib": [
+            53.48046875,
+            53.36328125,
+            53.0859375,
+            53.21484375
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    },
+    "array_stencil": {
+      "id": 1,
+      "fn": "run_array_stencil",
+      "category": "array_stencil",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 1024,
+        "p2": 20
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "22004850179246",
+        "answer_seed42": "19973473068997",
+        "timed_answer": "4786256402885",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "22004850179246",
+            "bmoon_native": "22004850179246",
+            "bmoon_wasm_gc": "22004850179246",
+            "bmoon_js": "22004850179246",
+            "handwritten_native": "22004850179246"
+          },
+          "42": {
+            "blood_native": "19973473068997",
+            "bmoon_native": "19973473068997",
+            "bmoon_wasm_gc": "19973473068997",
+            "bmoon_js": "19973473068997",
+            "handwritten_native": "19973473068997"
+          },
+          "boundary": {
+            "blood_native": "252778113",
+            "bmoon_native": "252778113",
+            "bmoon_wasm_gc": "252778113",
+            "bmoon_js": "252778113",
+            "handwritten_native": "252778113"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 2.8609099999999996,
+        "bmoon_native_paired_median_ms": 3.038879,
+        "blood_over_bmoon_pct": 94.1435970303523
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 94.1435970303523,
+        "handwritten_over_bmoon_native_pct": 100.39509757428429,
+        "bmoon_wasm_gc_over_bmoon_native_x": 10.562522040069531,
+        "bmoon_js_over_bmoon_native_x": 13.482332647042456
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "4786256402885",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.0220355000000003,
+          "p95_ms": 3.11489,
+          "iqr_ms": 0.15273799999999982,
+          "stddev_ms": 0.07573028651858849,
+          "cv_pct": 2.5042336788258384,
+          "peak_rss_mib": 1.87890625,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            2.962152,
+            3.081919,
+            3.11489,
+            2.9374
+          ],
+          "raw_rss_mib": [
+            1.8359375,
+            1.94140625,
+            1.87890625,
+            1.87890625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "4786256402885",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.0101425,
+          "p95_ms": 3.101359,
+          "iqr_ms": 0.13702999999999976,
+          "stddev_ms": 0.07394748654408408,
+          "cv_pct": 2.4577422732523684,
+          "peak_rss_mib": 1.880859375,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            2.913383,
+            2.964329,
+            3.055956,
+            3.101359
+          ],
+          "raw_rss_mib": [
+            1.8828125,
+            1.8828125,
+            1.87890625,
+            1.83203125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "4786256402885",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 2.8609099999999996,
+          "p95_ms": 2.99106,
+          "iqr_ms": 0.16128100000000023,
+          "stddev_ms": 0.06924696525615763,
+          "cv_pct": 2.4027176450099783,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            2.815227,
+            2.892041,
+            2.829779,
+            2.99106
+          ],
+          "raw_rss_mib": [
+            1.78515625,
+            1.6640625,
+            1.6640625,
+            1.6640625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "4786256402885",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 31.7946965,
+          "p95_ms": 32.436808,
+          "iqr_ms": 0.6810019999999994,
+          "stddev_ms": 0.6614582045278825,
+          "cv_pct": 2.0893561630776905,
+          "peak_rss_mib": 48.544921875,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            31.833587,
+            30.607681,
+            32.436808,
+            31.755806
+          ],
+          "raw_rss_mib": [
+            47.796875,
+            48.55859375,
+            48.55859375,
+            48.53125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "4786256402885",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 40.5837425,
+          "p95_ms": 44.163852,
+          "iqr_ms": 4.310645999999998,
+          "stddev_ms": 1.8602926314705663,
+          "cv_pct": 4.517098498944028,
+          "peak_rss_mib": 55.171875,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            39.402076,
+            39.853206,
+            44.163852,
+            41.314279
+          ],
+          "raw_rss_mib": [
+            55.171875,
+            55.12109375,
+            55.41796875,
+            55.171875
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    },
+    "branch_dispatch": {
+      "id": 2,
+      "fn": "run_branch_dispatch",
+      "category": "branch_dispatch",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 250000,
+        "p2": 0
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "99478950045",
+        "answer_seed42": "143792971543",
+        "timed_answer": "134083931691243",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "99478950045",
+            "bmoon_native": "99478950045",
+            "bmoon_wasm_gc": "99478950045",
+            "bmoon_js": "99478950045",
+            "handwritten_native": "99478950045"
+          },
+          "42": {
+            "blood_native": "143792971543",
+            "bmoon_native": "143792971543",
+            "bmoon_wasm_gc": "143792971543",
+            "bmoon_js": "143792971543",
+            "handwritten_native": "143792971543"
+          },
+          "boundary": {
+            "blood_native": "0",
+            "bmoon_native": "0",
+            "bmoon_wasm_gc": "0",
+            "bmoon_js": "0",
+            "handwritten_native": "0"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 5.254944999999999,
+        "bmoon_native_paired_median_ms": 5.063724,
+        "blood_over_bmoon_pct": 103.7762919148042
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 103.7762919148042,
+        "handwritten_over_bmoon_native_pct": 100.96462337398631,
+        "bmoon_wasm_gc_over_bmoon_native_x": 6.894119520726265,
+        "bmoon_js_over_bmoon_native_x": 11.556996798957003
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "134083931691243",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 5.141367499999999,
+          "p95_ms": 5.239288,
+          "iqr_ms": 0.15535100000000046,
+          "stddev_ms": 0.13862926442584197,
+          "cv_pct": 2.7176642827923176,
+          "peak_rss_mib": 1.833984375,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            5.083937,
+            5.198798,
+            4.882155,
+            5.239288
+          ],
+          "raw_rss_mib": [
+            1.8359375,
+            1.94140625,
+            1.828125,
+            1.83203125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "134083931691243",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 5.0922465,
+          "p95_ms": 5.218232,
+          "iqr_ms": 0.1634290000000007,
+          "stddev_ms": 0.12174215008035436,
+          "cv_pct": 2.4000917136710864,
+          "peak_rss_mib": 1.861328125,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            5.054803,
+            5.12969,
+            4.886858,
+            5.218232
+          ],
+          "raw_rss_mib": [
+            1.8828125,
+            1.83984375,
+            1.8828125,
+            1.83203125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "134083931691243",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 5.254944999999999,
+          "p95_ms": 5.27664,
+          "iqr_ms": 0.027316000000000784,
+          "stddev_ms": 0.03014645149412276,
+          "cv_pct": 0.5746889581511474,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            5.249324,
+            5.260566,
+            5.27664,
+            5.196265
+          ],
+          "raw_rss_mib": [
+            1.6640625,
+            1.6640625,
+            1.66015625,
+            1.7265625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "134083931691243",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 35.106556,
+          "p95_ms": 39.153079,
+          "iqr_ms": 4.7384289999999964,
+          "stddev_ms": 2.031529478677625,
+          "cv_pct": 5.669291180197996,
+          "peak_rss_mib": 52.068359375,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            33.969504,
+            34.41465,
+            39.153079,
+            35.798462
+          ],
+          "raw_rss_mib": [
+            52.0703125,
+            52.1171875,
+            51.94921875,
+            52.06640625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "134083931691243",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 58.851076500000005,
+          "p95_ms": 60.566952,
+          "iqr_ms": 2.385838999999997,
+          "stddev_ms": 1.3337550953369164,
+          "cv_pct": 2.2672283212239077,
+          "peak_rss_mib": 53.74609375,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            59.52104,
+            58.181113,
+            60.566952,
+            57.041134
+          ],
+          "raw_rss_mib": [
+            53.89453125,
+            53.640625,
+            53.69140625,
+            53.80078125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    },
+    "adt_pattern": {
+      "id": 3,
+      "fn": "run_adt_pattern",
+      "category": "adt_pattern",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 200000,
+        "p2": 0
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "109309477",
+        "answer_seed42": "1445690078",
+        "timed_answer": "1341644833",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "109309477",
+            "bmoon_native": "109309477",
+            "bmoon_wasm_gc": "109309477",
+            "bmoon_js": "109309477",
+            "handwritten_native": "109309477"
+          },
+          "42": {
+            "blood_native": "1445690078",
+            "bmoon_native": "1445690078",
+            "bmoon_wasm_gc": "1445690078",
+            "bmoon_js": "1445690078",
+            "handwritten_native": "1445690078"
+          },
+          "boundary": {
+            "blood_native": "40664",
+            "bmoon_native": "40664",
+            "bmoon_wasm_gc": "40664",
+            "bmoon_js": "40664",
+            "handwritten_native": "40664"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 4.302394,
+        "bmoon_native_paired_median_ms": 7.289244500000001,
+        "blood_over_bmoon_pct": 59.02386728830401
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 59.02386728830401,
+        "handwritten_over_bmoon_native_pct": 111.57163795084179,
+        "bmoon_wasm_gc_over_bmoon_native_x": 4.907071429349393,
+        "bmoon_js_over_bmoon_native_x": 6.65074012916007
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "1341644833",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 8.553677,
+          "p95_ms": 9.624272,
+          "iqr_ms": 2.131055,
+          "stddev_ms": 1.1085848533825398,
+          "cv_pct": 13.023235513912661,
+          "peak_rss_mib": 1.857421875,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            7.317819,
+            9.614137,
+            7.493217,
+            9.624272
+          ],
+          "raw_rss_mib": [
+            1.87890625,
+            1.8359375,
+            1.83203125,
+            1.87890625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "1341644833",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 7.6665335,
+          "p95_ms": 9.793018,
+          "iqr_ms": 2.1498369999999998,
+          "stddev_ms": 0.9436886446384208,
+          "cv_pct": 11.56203324958819,
+          "peak_rss_mib": 1.8828125,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            9.793018,
+            7.643181,
+            7.521759,
+            7.689886
+          ],
+          "raw_rss_mib": [
+            1.8828125,
+            1.8828125,
+            1.83203125,
+            1.9453125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "1341644833",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 4.302394,
+          "p95_ms": 4.385673,
+          "iqr_ms": 0.12723999999999958,
+          "stddev_ms": 0.2109157056853519,
+          "cv_pct": 5.008302160862139,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            4.258433,
+            4.346355,
+            3.854825,
+            4.385673
+          ],
+          "raw_rss_mib": [
+            1.7265625,
+            1.6640625,
+            1.6640625,
+            1.65234375
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "1341644833",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 37.6202275,
+          "p95_ms": 45.669482,
+          "iqr_ms": 8.731251,
+          "stddev_ms": 4.3162527182801975,
+          "cv_pct": 11.149718011197146,
+          "peak_rss_mib": 55.2109375,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            33.937126,
+            36.938231,
+            38.302224,
+            45.669482
+          ],
+          "raw_rss_mib": [
+            55.2890625,
+            55.26953125,
+            55.15234375,
+            55.02734375
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "1341644833",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 50.988122000000004,
+          "p95_ms": 52.011599,
+          "iqr_ms": 1.5252149999999958,
+          "stddev_ms": 0.8088356343031008,
+          "cv_pct": 1.586391250125772,
+          "peak_rss_mib": 53.978515625,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            50.486384,
+            49.955701,
+            52.011599,
+            51.48986
+          ],
+          "raw_rss_mib": [
+            54.21875,
+            53.78515625,
+            53.84375,
+            54.11328125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    },
+    "alloc_churn": {
+      "id": 4,
+      "fn": "run_alloc_churn",
+      "category": "alloc_churn",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 60,
+        "p2": 256
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "15333305638",
+        "answer_seed42": "21295849189",
+        "timed_answer": "280096090654",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "15333305638",
+            "bmoon_native": "15333305638",
+            "bmoon_wasm_gc": "15333305638",
+            "bmoon_js": "15333305638",
+            "handwritten_native": "15333305638"
+          },
+          "42": {
+            "blood_native": "21295849189",
+            "bmoon_native": "21295849189",
+            "bmoon_wasm_gc": "21295849189",
+            "bmoon_js": "21295849189",
+            "handwritten_native": "21295849189"
+          },
+          "boundary": {
+            "blood_native": "2966597391",
+            "bmoon_native": "2966597391",
+            "bmoon_wasm_gc": "2966597391",
+            "bmoon_js": "2966597391",
+            "handwritten_native": "2966597391"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 2.9266805,
+        "bmoon_native_paired_median_ms": 3.2735015,
+        "blood_over_bmoon_pct": 89.40519807307251
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 89.40519807307251,
+        "handwritten_over_bmoon_native_pct": 104.78524053182225,
+        "bmoon_wasm_gc_over_bmoon_native_x": 8.49097289460267,
+        "bmoon_js_over_bmoon_native_x": 11.514108779208069
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "280096090654",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.7856665,
+          "p95_ms": 4.321097,
+          "iqr_ms": 0.7266909999999998,
+          "stddev_ms": 0.3539840750905151,
+          "cv_pct": 9.257805726550824,
+          "peak_rss_mib": 1.85546875,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            3.594406,
+            4.321097,
+            3.976927,
+            3.402083
+          ],
+          "raw_rss_mib": [
+            1.875,
+            1.94140625,
+            1.83203125,
+            1.8359375
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "280096090654",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.612786,
+          "p95_ms": 3.731806,
+          "iqr_ms": 0.1271150000000003,
+          "stddev_ms": 0.056713829878610816,
+          "cv_pct": 1.5598296288926294,
+          "peak_rss_mib": 1.859375,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            3.620881,
+            3.731806,
+            3.604691,
+            3.586218
+          ],
+          "raw_rss_mib": [
+            1.828125,
+            1.87890625,
+            1.83984375,
+            1.8828125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "280096090654",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 2.9266805,
+          "p95_ms": 2.982913,
+          "iqr_ms": 0.062284000000000006,
+          "stddev_ms": 0.054813840553732326,
+          "cv_pct": 1.879249955601325,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            2.982913,
+            2.920629,
+            2.8309,
+            2.932732
+          ],
+          "raw_rss_mib": [
+            1.6640625,
+            1.6640625,
+            1.66015625,
+            1.6640625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "280096090654",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 30.676068,
+          "p95_ms": 32.674128,
+          "iqr_ms": 2.317778000000004,
+          "stddev_ms": 1.4440214952382129,
+          "cv_pct": 4.708770761206504,
+          "peak_rss_mib": 48.5,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            32.674128,
+            30.995786,
+            30.35635,
+            28.640272
+          ],
+          "raw_rss_mib": [
+            48.6796875,
+            48.67578125,
+            47.97265625,
+            48.32421875
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "280096090654",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 41.598011,
+          "p95_ms": 43.559068,
+          "iqr_ms": 3.371052000000006,
+          "stddev_ms": 1.5746898712015513,
+          "cv_pct": 3.7743263150351507,
+          "peak_rss_mib": 54.392578125,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            43.008006,
+            40.188016,
+            43.559068,
+            40.129248
+          ],
+          "raw_rss_mib": [
+            56.1015625,
+            54.29296875,
+            54.3671875,
+            54.41796875
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    },
+    "ascii_scan": {
+      "id": 5,
+      "fn": "run_ascii_scan",
+      "category": "ascii_scan",
+      "status": "PASS",
+      "params": {
+        "seed": 42,
+        "p1": 2000,
+        "p2": 0
+      },
+      "verification": {
+        "seed1_all_match": true,
+        "seed42_all_match": true,
+        "boundary_all_match": true,
+        "negative_control_seed1_ne_seed42": true,
+        "answer_seed1": "52562068184050",
+        "answer_seed42": "107754802036585",
+        "timed_answer": "13678236908697",
+        "per_seed_answers": {
+          "1": {
+            "blood_native": "52562068184050",
+            "bmoon_native": "52562068184050",
+            "bmoon_wasm_gc": "52562068184050",
+            "bmoon_js": "52562068184050",
+            "handwritten_native": "52562068184050"
+          },
+          "42": {
+            "blood_native": "107754802036585",
+            "bmoon_native": "107754802036585",
+            "bmoon_wasm_gc": "107754802036585",
+            "bmoon_js": "107754802036585",
+            "handwritten_native": "107754802036585"
+          },
+          "boundary": {
+            "blood_native": "131675660892875",
+            "bmoon_native": "131675660892875",
+            "bmoon_wasm_gc": "131675660892875",
+            "bmoon_js": "131675660892875",
+            "handwritten_native": "131675660892875"
+          }
+        }
+      },
+      "abba_blood_vs_bmoon": {
+        "order": [
+          "A",
+          "B",
+          "B",
+          "A",
+          "A",
+          "B",
+          "B",
+          "A"
+        ],
+        "blood_median_ms": 3.477219,
+        "bmoon_native_paired_median_ms": 3.659987,
+        "blood_over_bmoon_pct": 95.00632106070321
+      },
+      "ratios": {
+        "blood_over_bmoon_native_pct": 95.00632106070321,
+        "handwritten_over_bmoon_native_pct": 88.50008941464617,
+        "bmoon_wasm_gc_over_bmoon_native_x": 8.882634373747095,
+        "bmoon_js_over_bmoon_native_x": 10.050920779389369
+      },
+      "targets": {
+        "handwritten_native": {
+          "status": "PASS",
+          "answer": "13678236908697",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.4666755,
+          "p95_ms": 3.540355,
+          "iqr_ms": 0.12411299999999992,
+          "stddev_ms": 0.144994435007865,
+          "cv_pct": 4.249575575897914,
+          "peak_rss_mib": 1.8359375,
+          "artifact_bytes": 502096,
+          "raw_samples_ms": [
+            3.416242,
+            3.517109,
+            3.540355,
+            3.174192
+          ],
+          "raw_rss_mib": [
+            1.8359375,
+            1.8359375,
+            1.8359375,
+            1.87890625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_native": {
+          "status": "PASS",
+          "answer": "13678236908697",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.9171435,
+          "p95_ms": 4.054961,
+          "iqr_ms": 0.26184499999999966,
+          "stddev_ms": 0.18560048908256546,
+          "cv_pct": 4.790424057429845,
+          "peak_rss_mib": 1.8828125,
+          "artifact_bytes": 506344,
+          "raw_samples_ms": [
+            3.793116,
+            4.054961,
+            4.041171,
+            3.608377
+          ],
+          "raw_rss_mib": [
+            1.8828125,
+            1.87890625,
+            1.8828125,
+            1.8828125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "blood_native": {
+          "status": "PASS",
+          "answer": "13678236908697",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 3.477219,
+          "p95_ms": 3.6701,
+          "iqr_ms": 0.274324,
+          "stddev_ms": 0.13333358587463068,
+          "cv_pct": 3.8215002366950794,
+          "peak_rss_mib": 1.6640625,
+          "artifact_bytes": 129040,
+          "raw_samples_ms": [
+            3.331613,
+            3.558662,
+            3.395776,
+            3.6701
+          ],
+          "raw_rss_mib": [
+            1.66015625,
+            1.6640625,
+            1.6640625,
+            1.6640625
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_wasm_gc": {
+          "status": "PASS",
+          "answer": "13678236908697",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 34.7945535,
+          "p95_ms": 36.089305,
+          "iqr_ms": 1.3336730000000045,
+          "stddev_ms": 0.5862357670609173,
+          "cv_pct": 1.671109623094037,
+          "peak_rss_mib": 52.90625,
+          "artifact_bytes": 8648,
+          "raw_samples_ms": [
+            34.644104,
+            34.755632,
+            36.089305,
+            34.833475
+          ],
+          "raw_rss_mib": [
+            53.0078125,
+            53.1953125,
+            52.8046875,
+            52.75
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        },
+        "bmoon_js": {
+          "status": "PASS",
+          "answer": "13678236908697",
+          "deterministic": true,
+          "count": 4,
+          "median_ms": 39.370899,
+          "p95_ms": 42.403927,
+          "iqr_ms": 3.1887430000000023,
+          "stddev_ms": 2.1249073583061238,
+          "cv_pct": 5.394954434655783,
+          "peak_rss_mib": 54.025390625,
+          "artifact_bytes": 36759,
+          "raw_samples_ms": [
+            42.403927,
+            39.215184,
+            39.526614,
+            36.402027
+          ],
+          "raw_rss_mib": [
+            54.09375,
+            53.8203125,
+            54.125,
+            53.95703125
+          ],
+          "sample_exit_code": 0,
+          "sample_stderr": ""
+        }
+      }
+    }
+  },
+  "run_id": "52888515453",
+  "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/52888515453",
+  "branch": "main",
+  "git_sha": "77f7e3d97ab554d468bb9ea0e86039684be3113f",
+  "short_sha": "77f7e3d9",
+  "timestamp_utc": "2026-12-31T02:44:57.894Z"
+}
