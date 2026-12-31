@@ -409,14 +409,17 @@ test "a short-circuit pattern binding keeps its byte type on the right" {
 test "std.slice.to_vec preserves non-byte fixed array element types" {
   let source =
     #|namespace slices
+    #|type Seeds = [u64; 2]
     #|const SEEDS: [u64; 2] = [1u64, 2u64]
     #|const BYTES: [u8; 2] = [1u8, 2u8]
     #|pub fn copy_u64() -> Vec<u64> { std.slice.to_vec(SEEDS) }
+    #|pub fn copy_alias(s: Seeds) -> Vec<u64> { std.slice.to_vec(s) }
     #|pub fn copy_u8() -> Vec<u8> { std.slice.to_vec(BYTES) }
     #|pub fn copy_vec(v: Vec<u64>) -> Vec<u64> { std.slice.to_vec(v) }
   let (code, pe, le) = @bmoon.transpile_blood_single(source)
   assert_eq((pe, le), (0, 0))
   assert_true(code.contains("Array::from_fixed_array(c_SEEDS)"))
+  assert_true(code.contains("Array::from_fixed_array(s)"))
   assert_true(code.contains("@runtime.to_byte_array(c_BYTES)"))
   assert_true(code.contains("v.copy()"))
 }

@@ -40,6 +40,7 @@ function parseArgs(argv) {
     test262Dir: null,
     test262OutDir: "/tmp/blood-browser-drift-test262",
     allowExternalBlocker: false,
+    maxNonExternalJsErrors: 0,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -51,7 +52,9 @@ function parseArgs(argv) {
     else if (a === "--test262-dir") opts.test262Dir = argv[++i];
     else if (a === "--test262-out-dir") opts.test262OutDir = argv[++i];
     else if (a === "--allow-external-blocker") opts.allowExternalBlocker = true;
-    else {
+    else if (a === "--max-non-external-js-errors") {
+      opts.maxNonExternalJsErrors = Number(argv[++i]);
+    } else {
       console.error(`Unknown argument: ${a}`);
       process.exit(64);
     }
@@ -89,6 +92,40 @@ function extractErrors(text, maxLines = 120) {
     }
   }
   return out;
+}
+
+function extractErrorBlocks(text) {
+  const lines = text.split("\n");
+  const blocks = [];
+  let cur = null;
+  for (const line of lines) {
+    if (/^Error:/.test(line)) {
+      if (cur) blocks.push(cur.join("\n"));
+      cur = [line];
+    } else if (/^Warning:/.test(line)) {
+      if (cur) {
+        blocks.push(cur.join("\n"));
+        cur = null;
+      }
+    } else if (cur) {
+      cur.push(line);
+      if (/^─+╯$/.test(line.trim())) {
+        blocks.push(cur.join("\n"));
+        cur = null;
+      }
+    }
+  }
+  if (cur) blocks.push(cur.join("\n"));
+  return blocks;
+}
+
+function isExternalBlockerBlock(block) {
+  return (
+    /The value identifier jsjit is unbound/.test(block) ||
+    (/Parse error/.test(block) && /\bjsjit\./.test(block)) ||
+    /WebHost[^\n]*has no field jit/.test(block) ||
+    /The value identifier web is unbound/.test(block)
+  );
 }
 
 function detectExternalNonJsBlockers(pkg, text) {
@@ -289,6 +326,8 @@ function main() {
 
   const pkgChecks = [];
   const externalBlockers = [];
+  let nonExternalJsErrors = [];
+  let externalBlockerErrorCount = 0;
   let checksOk = corpusRes.status === 0;
   if (corpusRes.status === 0) {
     for (const pkg of CHECK_PACKAGES) {
@@ -296,18 +335,40 @@ function main() {
       const combined = `${r.stdout}\n${r.stderr}`;
       const ok = r.status === 0;
       let errSample = [];
+      let totalErrBlocks = 0;
+      let nonExtCount = 0;
       if (!ok) {
         checksOk = false;
         console.error(`=== moon check generated/${pkg} FAILED ===`);
         const errs = extractErrors(combined, 120);
         errSample = errs.slice(0, 40);
         console.error(errs.length > 0 ? errs.join("\n") : combined.slice(-6000));
-        externalBlockers.push(...detectExternalNonJsBlockers(pkg, combined));
+        const blocks = extractErrorBlocks(combined);
+        totalErrBlocks = blocks.length;
+        if (pkg === "js") {
+          externalBlockers.push(...detectExternalNonJsBlockers(pkg, combined));
+          for (const b of blocks) {
+            if (isExternalBlockerBlock(b)) {
+              externalBlockerErrorCount += 1;
+            } else {
+              nonExternalJsErrors.push(b);
+            }
+          }
+          nonExtCount = nonExternalJsErrors.length;
+        }
       }
       pkgChecks.push({
         pkg,
         ok,
         status: r.status,
+        ...(totalErrBlocks > 0
+          ? {
+              total_error_blocks: totalErrBlocks,
+              external_blocker_error_blocks:
+                pkg === "js" ? externalBlockerErrorCount : 0,
+              non_external_error_blocks: nonExtCount,
+            }
+          : {}),
         ...(errSample.length > 0 ? { error_lines: errSample } : {}),
       });
     }
@@ -463,8 +524,8 @@ function main() {
     report.warning_ratchet = { ok: false, skipped: true };
   }
 
-  // 4. Optional Test262 ratchet check
-  let test262Ok = true;
+  // 4. Optional Test262 ratchet check (pin promotion strictly requires test262 PASS)
+  let test262Ok = false;
   if (opts.test262Dir) {
     test262Ok = false;
     if (cliBin) {
@@ -554,8 +615,12 @@ function main() {
     nonJsChecksOk &&
     nonJsTestsOk &&
     !checksOk &&
-    externalBlockers.length > 0;
+    externalBlockers.length > 0 &&
+    externalBlockerErrorCount > 0 &&
+    nonExternalJsErrors.length <= opts.maxNonExternalJsErrors;
 
+  report.non_external_js_errors_count = nonExternalJsErrors.length;
+  report.max_non_external_js_errors = opts.maxNonExternalJsErrors;
   report.pin_promotion_eligible = Boolean(auditOk && warnOk && test262Ok);
   report.status = report.pin_promotion_eligible
     ? "PASS"
@@ -564,7 +629,7 @@ function main() {
       : "FAIL";
   fs.writeFileSync(opts.outJson, JSON.stringify(report, null, 2));
   console.log(
-    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} pin_promotion_eligible=${report.pin_promotion_eligible} external_blockers=${externalBlockers.length}`,
+    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} pin_promotion_eligible=${report.pin_promotion_eligible} external_blockers=${externalBlockers.length} external_err_blocks=${externalBlockerErrorCount} non_external_js_errors=${nonExternalJsErrors.length}/${opts.maxNonExternalJsErrors}`,
   );
   if (report.status === "PASS") {
     process.exit(0);

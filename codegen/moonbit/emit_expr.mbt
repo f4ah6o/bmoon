@@ -4451,7 +4451,8 @@ fn emit_expr(
                 emit_operand_expr(buf, args[0].value, indent, ctx)
                 buf.write_string(".copy()")
               }
-              @ir.FixedArray(elem, _) if elem != @ir.U8 => {
+              @ir.FixedArray(elem, _) if resolve_alias_type(elem, ctx) !=
+                @ir.U8 => {
                 buf.write_string("Array::from_fixed_array(")
                 emit_expr(buf, args[0].value, indent, ctx)
                 buf.write_char(')')
