@@ -5399,31 +5399,116 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
-          if (meth == "wrapping_add" || meth == "wrapping_sub" || meth == "wrapping_mul") &&
-            args.length() == 1 {
-            let op_s = match meth {
-              "wrapping_add" => " + "
-              "wrapping_sub" => " - "
-              _ => " * "
+          if meth == "wrapping_add" || meth == "wrapping_sub" || meth == "wrapping_mul" {
+            match recv {
+              @ir.Field(@ir.Var("std"), tname) if args.length() == 2 => {
+                let hint_t = match tname {
+                  "u8" => @ir.U8
+                  "u16" => @ir.U16
+                  "u32" => @ir.U32
+                  "u64" => @ir.U64
+                  "i8" => @ir.I8
+                  "i16" => @ir.I16
+                  "i32" => @ir.I32
+                  "i64" => @ir.I64
+                  _ => @ir.Infer
+                }
+                if hint_t != @ir.Infer {
+                  if tname == "i8" || tname == "i16" {
+                    ctx.uses_runtime.val = true
+                    buf.write_string("@runtime." + tname + "_" + meth + "(")
+                    emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                    buf.write_string(", ")
+                    emit_expr_with_hint(buf, args[1].value, hint_t, indent, ctx, false)
+                    buf.write_char(')')
+                  } else {
+                    let op_s = match meth {
+                      "wrapping_add" => " + "
+                      "wrapping_sub" => " - "
+                      _ => " * "
+                    }
+                    buf.write_char('(')
+                    emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                    buf.write_string(op_s)
+                    emit_expr_with_hint(buf, args[1].value, hint_t, indent, ctx, false)
+                    buf.write_char(')')
+                  }
+                  return
+                }
+              }
+              _ if args.length() == 1 => {
+                let rty = infer_expr_type(recv, ctx)
+                if rty == @ir.I8 || rty == @ir.I16 {
+                  ctx.uses_runtime.val = true
+                  let pfx = if rty == @ir.I8 { "i8_" } else { "i16_" }
+                  buf.write_string("@runtime." + pfx + meth + "(")
+                  emit_expr(buf, recv, indent, ctx)
+                  buf.write_string(", ")
+                  emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
+                  buf.write_char(')')
+                  return
+                }
+                let op_s = match meth {
+                  "wrapping_add" => " + "
+                  "wrapping_sub" => " - "
+                  _ => " * "
+                }
+                buf.write_char('(')
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_string(op_s)
+                if rty != @ir.Infer {
+                  emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
+                } else {
+                  emit_expr(buf, args[0].value, indent, ctx)
+                }
+                buf.write_char(')')
+                return
+              }
+              _ => ()
             }
-            let rty = infer_expr_type(recv, ctx)
-            buf.write_char('(')
-            emit_expr(buf, recv, indent, ctx)
-            buf.write_string(op_s)
-            if rty != @ir.Infer {
-              emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
-            } else {
-              emit_expr(buf, args[0].value, indent, ctx)
-            }
-            buf.write_char(')')
-            return
           }
-          if meth == "wrapping_neg" && args.length() == 0 {
-            ctx.uses_runtime.val = true
-            buf.write_string("@runtime.wrapping_neg(")
-            emit_expr(buf, recv, indent, ctx)
-            buf.write_char(')')
-            return
+          if meth == "wrapping_neg" {
+            match recv {
+              @ir.Field(@ir.Var("std"), tname) if args.length() == 1 => {
+                let hint_t = match tname {
+                  "u8" => @ir.U8
+                  "u16" => @ir.U16
+                  "u32" => @ir.U32
+                  "u64" => @ir.U64
+                  "i8" => @ir.I8
+                  "i16" => @ir.I16
+                  "i32" => @ir.I32
+                  "i64" => @ir.I64
+                  _ => @ir.Infer
+                }
+                if hint_t != @ir.Infer {
+                  ctx.uses_runtime.val = true
+                  let fn_name = if tname == "i8" || tname == "i16" {
+                    tname + "_wrapping_neg"
+                  } else {
+                    "wrapping_neg"
+                  }
+                  buf.write_string("@runtime." + fn_name + "(")
+                  emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                  buf.write_char(')')
+                  return
+                }
+              }
+              _ if args.length() == 0 => {
+                ctx.uses_runtime.val = true
+                let rty = infer_expr_type(recv, ctx)
+                let fn_name = match rty {
+                  @ir.I8 => "i8_wrapping_neg"
+                  @ir.I16 => "i16_wrapping_neg"
+                  _ => "wrapping_neg"
+                }
+                buf.write_string("@runtime." + fn_name + "(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+              _ => ()
+            }
           }
           if (meth == "checked_add" ||
               meth == "checked_sub" ||
@@ -5446,7 +5531,12 @@ fn emit_expr(
                 }
                 if hint_t != @ir.Infer {
                   ctx.uses_runtime.val = true
-                  buf.write_string("@runtime." + meth + "(")
+                  let fn_name = if tname == "i8" || tname == "i16" {
+                    tname + "_" + meth
+                  } else {
+                    meth
+                  }
+                  buf.write_string("@runtime." + fn_name + "(")
                   for ai = 0; ai < args.length(); ai = ai + 1 {
                     if ai > 0 {
                       buf.write_string(", ")
@@ -5458,17 +5548,22 @@ fn emit_expr(
                 }
               }
               _ => {
+                let rty = infer_expr_type(recv, ctx)
+                let fn_name = match rty {
+                  @ir.I8 => "i8_" + meth
+                  @ir.I16 => "i16_" + meth
+                  _ => meth
+                }
                 if meth == "checked_neg" && args.length() == 0 {
                   ctx.uses_runtime.val = true
-                  buf.write_string("@runtime.checked_neg(")
+                  buf.write_string("@runtime." + fn_name + "(")
                   emit_expr(buf, recv, indent, ctx)
                   buf.write_char(')')
                   return
                 }
                 if meth != "checked_neg" && args.length() == 1 {
                   ctx.uses_runtime.val = true
-                  let rty = infer_expr_type(recv, ctx)
-                  buf.write_string("@runtime." + meth + "(")
+                  buf.write_string("@runtime." + fn_name + "(")
                   emit_expr(buf, recv, indent, ctx)
                   buf.write_string(", ")
                   if rty != @ir.Infer {

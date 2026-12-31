@@ -2203,9 +2203,8 @@ pub fn bytes_each_line(
 
 ///|
 pub fn os_filter(f : (Array[Byte], BytesBuf) -> Unit) -> Unit {
-  let out = BytesBuf::new()
-  f([], out)
-  ignore(out)
+  ignore(f)
+  abort("bmoon: std.os.filter is unsupported in Pure MoonBit runtime (no host stdin/stdout stream)")
 }
 
 ///|

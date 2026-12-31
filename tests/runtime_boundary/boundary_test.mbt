@@ -230,3 +230,35 @@ test "BigInt to binary64 rounds to nearest even across mantissa and exponent bou
     )
   }
 }
+
+///|
+test "p1_regression: u16 i16 i8 checked and wrapping runtime bounds" {
+  assert_eq(try! @runtime.checked_add((65530 : UInt16), (5 : UInt16)), (65535 : UInt16))
+  let mut u16_ov = false
+  try {
+    let _ = @runtime.checked_add((65535 : UInt16), (1 : UInt16))
+  } catch {
+    _ => u16_ov = true
+  }
+  assert_true(u16_ov)
+  assert_eq(try! @runtime.i8_checked_add(120, 7), 127)
+  let mut i8_ov = false
+  try {
+    let _ = @runtime.i8_checked_add(127, 1)
+  } catch {
+    _ => i8_ov = true
+  }
+  assert_true(i8_ov)
+  assert_eq(@runtime.i8_wrapping_add(127, 1), -128)
+  assert_eq(@runtime.i8_wrapping_sub(-128, 1), 127)
+  assert_eq(try! @runtime.i16_checked_add(32760, 7), 32767)
+  let mut i16_ov = false
+  try {
+    let _ = @runtime.i16_checked_add(32767, 1)
+  } catch {
+    _ => i16_ov = true
+  }
+  assert_true(i16_ov)
+  assert_eq(@runtime.i16_wrapping_add(32767, 1), -32768)
+  assert_eq(@runtime.i16_wrapping_sub(-32768, 1), 32767)
+}

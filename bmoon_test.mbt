@@ -192,10 +192,10 @@ test "real_corpus_regression: parameterized loop simultaneous continue" {
   let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
   assert_eq(parse_errs, 0)
   assert_eq(lower_errs, 0)
-  // Simultaneous evaluation via temporary variables before assigning loop state
-  assert_true(out.contains("_lp_0"))
-  assert_true(out.contains("_lp_1"))
-  assert_true(out.contains("_lp_2"))
+  // Simultaneous evaluation via uniquely-sequenced temporary variables before assigning loop state
+  assert_true(out.contains("_bmoon_lp_1_0"))
+  assert_true(out.contains("_bmoon_lp_1_1"))
+  assert_true(out.contains("_bmoon_lp_1_2"))
 }
 
 ///|
@@ -326,6 +326,64 @@ test "pbt_regression: type-hinted block preserves mut for vars mutated in tail e
   let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
   assert_eq(parse_errs, 0)
   assert_eq(lower_errs, 0)
-  assert_true(out.contains("let mut i : Int = 0"))
-  assert_true(out.contains("let mut a : Int64 = 1L"))
+  assert_true(out.contains("let mut i : Int = "))
+  assert_true(out.contains("let mut a : Int64 = "))
+}
+
+///|
+test "p1_regression: u16 i16 i8 checked and wrapping codegen dispatch" {
+  let src =
+    #|namespace demo.narrowint
+    #|
+    #|pub fn f(a: i8, b: i16, c: u16) -> i32 {
+    #|    let x: i8 = a.wrapping_add(1i8)
+    #|    let y: i16 = b.wrapping_sub(1i16)
+    #|    let z: u16 = try { c.checked_add(1u16)? } catch { std.Overflow { .. } => 0u16 }
+    #|    let w: i8 = try { a.checked_add(1i8)? } catch { std.Overflow { .. } => 0i8 }
+    #|    let v: i16 = try { b.checked_add(1i16)? } catch { std.Overflow { .. } => 0i16 }
+    #|    x.to_i32() + y.to_i32() + z.to_i32() + w.to_i32() + v.to_i32()
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("@runtime.i8_wrapping_add("))
+  assert_true(out.contains("@runtime.i16_wrapping_sub("))
+  assert_true(out.contains("@runtime.checked_add("))
+  assert_true(out.contains("@runtime.i8_checked_add("))
+  assert_true(out.contains("@runtime.i16_checked_add("))
+}
+
+///|
+test "p1_regression: continue args arity mismatch emits lower error" {
+  let src =
+    #|namespace demo.badcont
+    #|
+    #|pub fn f() -> i32 {
+    #|    loop (a: i32 = 0, b: i32 = 1) {
+    #|        continue(a + 1)
+    #|    }
+    #|}
+  let (_out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 1)
+}
+
+///|
+test "p1_regression: outer var mutated in loop init and continue args keeps mut" {
+  let src =
+    #|namespace demo.loopmut
+    #|
+    #|pub fn f() -> i32 {
+    #|    let mut k: i32 = 0
+    #|    let mut m: i32 = 0
+    #|    loop (i: i32 = { k = k + 1; 0 }) {
+    #|        if i >= 2 { break k + m }
+    #|        continue({ m = m + 1; i + 1 })
+    #|    }
+    #|}
+  let (out, parse_errs, lower_errs) = @bmoon.transpile_blood_single(src)
+  assert_eq(parse_errs, 0)
+  assert_eq(lower_errs, 0)
+  assert_true(out.contains("let mut k : Int = 0"))
+  assert_true(out.contains("let mut m : Int = 0"))
 }

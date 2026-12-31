@@ -131,7 +131,8 @@ pub fn[T : BloodNum] time_month_short(m : T) -> String {
 
 ///|
 pub fn stdio_write_out(s : String) -> Unit {
-  println(s)
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.write_out is unsupported in Pure MoonBit runtime (no newline-free stdout)")
 }
 
 ///|
@@ -141,17 +142,20 @@ pub fn stdio_println(s : String) -> Unit {
 
 ///|
 pub fn stdio_eprintln(s : String) -> Unit {
-  println(s)
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.eprintln is unsupported in Pure MoonBit runtime (no host stderr)")
 }
 
 ///|
 pub fn stdio_print(s : String) -> Unit {
-  println(s)
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.print is unsupported in Pure MoonBit runtime (no newline-free stdout)")
 }
 
 ///|
 pub fn stdio_eprint(s : String) -> Unit {
-  println(s)
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.eprint is unsupported in Pure MoonBit runtime (no host stderr)")
 }
 
 ///|

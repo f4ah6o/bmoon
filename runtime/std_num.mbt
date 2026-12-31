@@ -700,6 +700,218 @@ pub impl BloodChecked for Byte with blood_checked_neg(self) {
 }
 
 ///|
+pub impl BloodChecked for UInt16 with blood_checked_add(self, b) {
+  let r = self.to_int() + b.to_int()
+  if r > 65535 {
+    raise Overflow
+  }
+  r.to_uint16()
+}
+
+///|
+pub impl BloodChecked for UInt16 with blood_checked_sub(self, b) {
+  if self.to_int() < b.to_int() {
+    raise Overflow
+  }
+  (self.to_int() - b.to_int()).to_uint16()
+}
+
+///|
+pub impl BloodChecked for UInt16 with blood_checked_mul(self, b) {
+  let r = self.to_int() * b.to_int()
+  if r > 65535 {
+    raise Overflow
+  }
+  r.to_uint16()
+}
+
+///|
+pub impl BloodChecked for UInt16 with blood_checked_div(self, b) {
+  if b == (0 : UInt16) {
+    raise DivByZero
+  }
+  (self.to_int() / b.to_int()).to_uint16()
+}
+
+///|
+pub impl BloodChecked for UInt16 with blood_checked_rem(self, b) {
+  if b == (0 : UInt16) {
+    raise DivByZero
+  }
+  (self.to_int() % b.to_int()).to_uint16()
+}
+
+///|
+pub impl BloodChecked for UInt16 with blood_checked_neg(self) {
+  if self != (0 : UInt16) {
+    raise Overflow
+  }
+  (0 : UInt16)
+}
+
+///|
+pub fn i8_checked_add(a : Int, b : Int) -> Int raise {
+  let r = a + b
+  if r < -128 || r > 127 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i8_checked_sub(a : Int, b : Int) -> Int raise {
+  let r = a - b
+  if r < -128 || r > 127 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i8_checked_mul(a : Int, b : Int) -> Int raise {
+  let r = a * b
+  if r < -128 || r > 127 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i8_checked_div(a : Int, b : Int) -> Int raise {
+  if b == 0 {
+    raise DivByZero
+  }
+  if a == -128 && b == -1 {
+    raise Overflow
+  }
+  a / b
+}
+
+///|
+pub fn i8_checked_rem(a : Int, b : Int) -> Int raise {
+  if b == 0 {
+    raise DivByZero
+  }
+  if a == -128 && b == -1 {
+    raise Overflow
+  }
+  a % b
+}
+
+///|
+pub fn i8_checked_neg(a : Int) -> Int raise {
+  if a == -128 {
+    raise Overflow
+  }
+  -a
+}
+
+///|
+pub fn i8_wrapping_add(a : Int, b : Int) -> Int {
+  let r = (a + b) & 0xff
+  if r >= 128 { r - 256 } else { r }
+}
+
+///|
+pub fn i8_wrapping_sub(a : Int, b : Int) -> Int {
+  let r = (a - b) & 0xff
+  if r >= 128 { r - 256 } else { r }
+}
+
+///|
+pub fn i8_wrapping_mul(a : Int, b : Int) -> Int {
+  let r = (a * b) & 0xff
+  if r >= 128 { r - 256 } else { r }
+}
+
+///|
+pub fn i8_wrapping_neg(a : Int) -> Int {
+  let r = (0 - a) & 0xff
+  if r >= 128 { r - 256 } else { r }
+}
+
+///|
+pub fn i16_checked_add(a : Int, b : Int) -> Int raise {
+  let r = a + b
+  if r < -32768 || r > 32767 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i16_checked_sub(a : Int, b : Int) -> Int raise {
+  let r = a - b
+  if r < -32768 || r > 32767 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i16_checked_mul(a : Int, b : Int) -> Int raise {
+  let r = a * b
+  if r < -32768 || r > 32767 {
+    raise Overflow
+  }
+  r
+}
+
+///|
+pub fn i16_checked_div(a : Int, b : Int) -> Int raise {
+  if b == 0 {
+    raise DivByZero
+  }
+  if a == -32768 && b == -1 {
+    raise Overflow
+  }
+  a / b
+}
+
+///|
+pub fn i16_checked_rem(a : Int, b : Int) -> Int raise {
+  if b == 0 {
+    raise DivByZero
+  }
+  if a == -32768 && b == -1 {
+    raise Overflow
+  }
+  a % b
+}
+
+///|
+pub fn i16_checked_neg(a : Int) -> Int raise {
+  if a == -32768 {
+    raise Overflow
+  }
+  -a
+}
+
+///|
+pub fn i16_wrapping_add(a : Int, b : Int) -> Int {
+  let r = (a + b) & 0xffff
+  if r >= 32768 { r - 65536 } else { r }
+}
+
+///|
+pub fn i16_wrapping_sub(a : Int, b : Int) -> Int {
+  let r = (a - b) & 0xffff
+  if r >= 32768 { r - 65536 } else { r }
+}
+
+///|
+pub fn i16_wrapping_mul(a : Int, b : Int) -> Int {
+  let r = (a * b) & 0xffff
+  if r >= 32768 { r - 65536 } else { r }
+}
+
+///|
+pub fn i16_wrapping_neg(a : Int) -> Int {
+  let r = (0 - a) & 0xffff
+  if r >= 32768 { r - 65536 } else { r }
+}
+
+///|
 pub fn[T : BloodChecked] checked_add(a : T, b : T) -> T raise {
   a.blood_checked_add(b)
 }

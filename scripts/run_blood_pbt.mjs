@@ -449,6 +449,33 @@ pub fn case_${id}() -> i64 {
     acc = acc + c.to_i64() * 7i64
     let s: i32 = (${i32v} >> ${shift}) ^ ${mask}
     acc = acc + s.to_i64()
+    let u16a: u16 = 65530u16
+    let u16b: u16 = ${u8d}u16
+    let u16c: i32 = try {
+        let _u: u16 = u16a.checked_add(u16b)?
+        _u.to_i32()
+    } catch {
+        std.Overflow { .. } => -1616
+    }
+    let i8a: i8 = 120i8
+    let i8b: i8 = ${rng.int(1, 20)}i8
+    let i8w: i8 = i8a.wrapping_add(i8b)
+    let i8c: i32 = try {
+        let _x8: i8 = i8a.checked_add(i8b)?
+        _x8.to_i32()
+    } catch {
+        std.Overflow { .. } => -88
+    }
+    let i16a: i16 = 32760i16
+    let i16b: i16 = 12i16
+    let i16w: i16 = i16a.wrapping_add(i16b)
+    let i16c: i32 = try {
+        let _x16: i16 = i16a.checked_add(i16b)?
+        _x16.to_i32()
+    } catch {
+        std.Overflow { .. } => -1688
+    }
+    acc = acc + u16c.to_i64() + i8w.to_i64() + i8c.to_i64() + i16w.to_i64() + i16c.to_i64()
     let lim: u64 = std.u8.MAX.to_u64() + std.u16.MAX.to_u64()
     acc + lim.to_i64()
 }
