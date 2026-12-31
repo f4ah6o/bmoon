@@ -72,7 +72,14 @@ function formatFlatArray(name, ranges) {
   return lines.join("\n");
 }
 
+const EXPECTED_UNICODE_VERSION = "16.0.0";
+
 export function generateMoonBitTables() {
+  if (process.versions.unicode !== EXPECTED_UNICODE_VERSION) {
+    throw new Error(
+      `Expected Node.js Unicode ${EXPECTED_UNICODE_VERSION}, got ${process.versions.unicode || "unknown"}`,
+    );
+  }
   const reStart = /^\p{ID_Start}$/u;
   const reCont = /^\p{ID_Continue}$/u;
   const idStart = collectRangesFromRegex(reStart);

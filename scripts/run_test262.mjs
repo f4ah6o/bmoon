@@ -768,7 +768,8 @@ async function main() {
     for (const idx of timeoutIndices) {
       const { item, res: origRes } = results[idx];
       const retriedRes = await executeItem(item);
-      results[idx].res = retriedRes;
+      // Diagnostic only: never mutate results[idx].res so summary.totals and
+      // results.jsonl remain strictly anchored to the primary parallel run.
       if (retriedRes.status === "PASS") serialTimeoutRetry.recovered_pass++;
       else if (retriedRes.status === "TIMEOUT") serialTimeoutRetry.persistent_timeout++;
       else serialTimeoutRetry.recovered_fail++;

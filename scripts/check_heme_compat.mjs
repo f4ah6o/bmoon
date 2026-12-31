@@ -299,6 +299,15 @@ export function runComparatorSelfTest() {
     if (rRtDrift.ok || rRtDrift.unclassified.length === 0) {
       throw new Error(`Self-test failed: unclassified runtime drift alongside manifest hunk was not caught: ${JSON.stringify(rRtDrift)}`);
     }
+    const rRtStale = verifyRuntimeDiffs(
+      base,
+      same,
+      compareTrees(base, same, "st-rt-stale"),
+      rtAllowedManifest
+    );
+    if (rRtStale.ok || rRtStale.unclassified.length === 0) {
+      throw new Error(`Self-test failed: stale runtime_files manifest entry was not caught: ${JSON.stringify(rRtStale)}`);
+    }
 
     return {
       ok: true,
@@ -531,7 +540,7 @@ function main() {
       if (!cls.ok) {
         throw new Error(`Runtime tree mismatch for ${label}: ${JSON.stringify(cls, null, 2)}`);
       }
-      totalRuntimeClassifiedHunks = cls.classified_hunks;
+      totalRuntimeClassifiedHunks += cls.classified_hunks;
     }
 
     // Generated trees: require 0 diffs unless every hunk is verbatim-classified in semanticManifest.
