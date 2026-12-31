@@ -495,7 +495,7 @@ function main() {
     fs.mkdirSync(cmdWasm, { recursive: true });
     fs.writeFileSync(
       path.join(cmdWasm, 'moon.pkg'),
-      `import {\n  "perf/bvb_b/${emittedPkgRel}" @workloads,\n}\n\nsupported_targets = "wasm-gc"\n\noptions(\n  link: {\n    "wasm-gc": {\n      "exports": [ "run_bench" ],\n    },\n  },\n)\n`,
+      `import {\n  "perf/bvb_b/${emittedPkgRel}" @workloads,\n}\n\npkgtype(kind: "library")\n\nsupported_targets = "wasm-gc"\n\noptions(\n  link: {\n    "wasm-gc": {\n      "exports": [ "run_bench" ],\n    },\n  },\n)\n`,
     );
     fs.writeFileSync(path.join(cmdWasm, 'main.mbt'), WASM_DRIVER_MBT);
     const wasmHostRunnerPath = path.join(workDir, 'run_wasm_gc.mjs');

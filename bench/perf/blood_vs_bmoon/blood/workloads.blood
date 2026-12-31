@@ -41,13 +41,14 @@ pub fn run_array_stencil(seed: u64, len: u64, rounds: u64) -> u64 {
         buf[i] = st ^ (i & 0x7FFF_FFFFu64)
         i = i + 1u64
     }
+    let zero: u64 = 0u64
     let mut r: u64 = 0u64
     while r < rounds {
         let mut prev: u64 = buf[len - 1u64] ^ (r & 0x7FFF_FFFFu64)
         let mut j: u64 = 0u64
         while j < len {
             let cur: u64 = buf[j]
-            let next: u64 = if j + 1u64 < len { buf[j + 1u64] } else { buf[0u64] }
+            let next: u64 = if j + 1u64 < len { buf[j + 1u64] } else { buf[zero] }
             let jmix: u64 = ((j & 0x000F_FFFFu64) * 2654435761u64) & 0x7FFF_FFFFu64
             let nxt: u64 = ((cur ^ prev) + (next >> 2) + jmix + (r & 0xFFFFu64)) & 0x7FFF_FFFFu64
             buf[j] = nxt
