@@ -1,0 +1,223 @@
+namespace perf.bvb
+
+pub struct Vec3 {
+    x: u64,
+    y: u64,
+    tag: u64,
+}
+
+pub enum Action {
+    Bias(u64),
+    Scale(u64),
+    Mix(u64),
+    Swap,
+}
+
+pub fn run_int_bitmix(seed: u64, n: u64) -> u64 {
+    let mut state: u64 = (seed & 0x7FFF_FFFFu64) ^ 0x1357_9BDFu64
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        state = ((state & 0x7FFF_FFFFu64) * 1103515245u64 + 12345u64) & 0x7FFF_FFFFu64
+        let imix: u64 = ((i & 0x7FFF_FFFFu64) * 48271u64) & 0x7FFF_FFFFu64
+        let mixed: u64 = (state ^ (state >> 13)) ^ imix
+        let term: u64 = (((mixed & 0x03FF_FFFFu64) << 5) ^ (mixed >> 7)) & 0x7FFF_FFFFu64
+        acc = (acc + term) & 0x00FF_FFFF_FFFF_FFFFu64
+        i = i + 1u64
+    }
+    acc ^ state
+}
+
+pub fn run_array_stencil(seed: u64, len: u64, rounds: u64) -> u64 {
+    let s0: u64 = seed & 0x7FFF_FFFFu64
+    if len == 0u64 {
+        return s0
+    }
+    let buf: Vec<u64> = Vec.filled(len, 0u64)
+    let mut st: u64 = s0 ^ 0x2468_ACE1u64
+    let mut i: u64 = 0u64
+    while i < len {
+        st = ((st & 0x7FFF_FFFFu64) * 1103515245u64 + 12345u64) & 0x7FFF_FFFFu64
+        buf[i] = st ^ (i & 0x7FFF_FFFFu64)
+        i = i + 1u64
+    }
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let mut prev: u64 = buf[len - 1u64] ^ (r & 0x7FFF_FFFFu64)
+        let mut j: u64 = 0u64
+        while j < len {
+            let cur: u64 = buf[j]
+            let next: u64 = if j + 1u64 < len { buf[j + 1u64] } else { buf[0u64] }
+            let jmix: u64 = ((j & 0x000F_FFFFu64) * 2654435761u64) & 0x7FFF_FFFFu64
+            let nxt: u64 = ((cur ^ prev) + (next >> 2) + jmix + (r & 0xFFFFu64)) & 0x7FFF_FFFFu64
+            buf[j] = nxt
+            prev = nxt >> 3
+            j = j + 1u64
+        }
+        r = r + 1u64
+    }
+    let mut sum: u64 = 0u64
+    let mut k: u64 = 0u64
+    while k < len {
+        sum = (((sum & 0x00FF_FFFF_FFFFu64) * 31u64) ^ buf[k]) & 0x00FF_FFFF_FFFF_FFFFu64
+        k = k + 1u64
+    }
+    sum
+}
+
+fn step_a(x: u64, k: u64) -> u64 {
+    let km: u64 = ((k & 0x000F_FFFFu64) * 48271u64) & 0x7FFF_FFFFu64
+    (((x & 0x7FFF_FFFFu64) ^ km) + 0x1B87_3593u64) ^ (x >> 11)
+}
+
+fn step_b(x: u64, k: u64) -> u64 {
+    let t: u64 = (((x & 0x7FFF_FFFFu64) * 1664525u64 + 1013904223u64) & 0x7FFF_FFFFu64) ^ (k & 0x7FFF_FFFFu64)
+    t ^ (t >> 15)
+}
+
+fn step_c(x: u64, k: u64) -> u64 {
+    let t: u64 = ((x & 0x7FFF_FFFFu64) + ((k & 0x00FF_FFFFu64) << 5) + 17u64) & 0x7FFF_FFFFu64
+    (((t & 0x0FFF_FFFFu64) << 3) ^ (t >> 9)) & 0x7FFF_FFFFu64
+}
+
+fn dispatch_step(x: u64, i: u64) -> u64 {
+    let sel: u64 = (x ^ i) & 3u64
+    if sel == 0u64 {
+        step_a(x, i)
+    } else if sel == 1u64 {
+        step_b(x, i)
+    } else if sel == 2u64 {
+        step_c(x, i)
+    } else {
+        step_a(step_c(x, i), i + 1u64)
+    }
+}
+
+pub fn run_branch_dispatch(seed: u64, n: u64) -> u64 {
+    let mut x: u64 = (seed & 0x7FFF_FFFFu64) ^ 0x1234_5678u64
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        x = dispatch_step(x, i) & 0x7FFF_FFFFu64
+        if (x & 1u64) == 0u64 {
+            acc = (acc + (x ^ (i & 0x7FFF_FFFFu64))) & 0x00FF_FFFF_FFFF_FFFFu64
+        } else {
+            acc = (acc ^ ((x + (i & 0x7FFF_FFFFu64)) & 0x7FFF_FFFFu64)) & 0x00FF_FFFF_FFFF_FFFFu64
+        }
+        i = i + 1u64
+    }
+    acc ^ x
+}
+
+fn apply_action(p: Vec3, act: Action) -> Vec3 {
+    match act {
+        Action.Bias(v) => Vec3 {
+            x: (p.x + v) & 0x7FFF_FFFFu64,
+            y: (p.y ^ v) & 0x7FFF_FFFFu64,
+            tag: (p.tag + 1u64) & 0x7FFF_FFFFu64,
+        },
+        Action.Scale(v) => Vec3 {
+            x: ((p.x & 0x00FF_FFFFu64) * (v & 0xFFu64) + 1u64) & 0x7FFF_FFFFu64,
+            y: (p.y + (v >> 2)) & 0x7FFF_FFFFu64,
+            tag: (p.tag + 2u64) & 0x7FFF_FFFFu64,
+        },
+        Action.Mix(v) => Vec3 {
+            x: (((p.x & 0x0FFF_FFFFu64) << 3) ^ (p.y >> 5)) & 0x7FFF_FFFFu64,
+            y: (p.y + v) & 0x7FFF_FFFFu64,
+            tag: (p.tag + 3u64) & 0x7FFF_FFFFu64,
+        },
+        Action.Swap => Vec3 {
+            x: (p.y ^ 0x5555_5555u64) & 0x7FFF_FFFFu64,
+            y: (p.x ^ 0x2AAA_AAAAu64) & 0x7FFF_FFFFu64,
+            tag: (p.tag + 4u64) & 0x7FFF_FFFFu64,
+        },
+    }
+}
+
+pub fn run_adt_pattern(seed: u64, n: u64) -> u64 {
+    let s0: u64 = seed & 0x7FFF_FFFFu64
+    let mut p: Vec3 = Vec3 {
+        x: s0 ^ 0x1E37_79B9u64,
+        y: (s0 + 0x0F58_476Du64) & 0x7FFF_FFFFu64,
+        tag: 0u64,
+    }
+    let mut acc: u64 = 0u64
+    let mut i: u64 = 0u64
+    while i < n {
+        let sel: u64 = (p.x ^ i) & 3u64
+        let act: Action = if sel == 0u64 {
+            Action.Bias((i & 0xFFFFu64) + 7u64)
+        } else if sel == 1u64 {
+            Action.Scale((i & 15u64) + 3u64)
+        } else if sel == 2u64 {
+            Action.Mix((p.tag ^ i) & 0xFFFFu64)
+        } else {
+            Action.Swap
+        }
+        let prev: Vec3 = p
+        p = apply_action(prev, act)
+        acc = (acc ^ ((p.x + p.y + p.tag) & 0x7FFF_FFFFu64)) & 0x00FF_FFFF_FFFF_FFFFu64
+        i = i + 1u64
+    }
+    acc ^ p.x ^ p.y ^ p.tag
+}
+
+pub fn run_alloc_churn(seed: u64, rounds: u64, chunk: u64) -> u64 {
+    let s0: u64 = seed & 0x7FFF_FFFFu64
+    if chunk == 0u64 {
+        return s0
+    }
+    let mut acc: u64 = s0 ^ 0x0BF2_9CE4u64
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let src: Vec<u64> = Vec.filled(chunk, 0u64)
+        let mut i: u64 = 0u64
+        while i < chunk {
+            acc = ((acc & 0x7FFF_FFFFu64) * 1103515245u64 + 12345u64) & 0x7FFF_FFFFu64
+            src[i] = acc ^ (i & 0x7FFF_FFFFu64)
+            i = i + 1u64
+        }
+        let dst: Vec<u64> = Vec.with_capacity(chunk)
+        let mut j: u64 = 0u64
+        while j < chunk {
+            let rev: u64 = src[(chunk - 1u64) - j]
+            dst.push(((src[j] >> 5) ^ ((rev & 0x0FFF_FFFFu64) << 3)) & 0x7FFF_FFFFu64)
+            j = j + 1u64
+        }
+        let mut k: u64 = 0u64
+        while k < chunk {
+            acc = ((acc + dst[k]) ^ ((r + k) & 0x7FFF_FFFFu64)) & 0x00FF_FFFF_FFFF_FFFFu64
+            k = k + 1u64
+        }
+        r = r + 1u64
+    }
+    acc
+}
+
+pub fn run_ascii_scan(seed: u64, rounds: u64) -> u64 {
+    let s: str = "alpha0123456789_BETA_gamma_9876543210_delta_EPSILON_zeta_0123456789_eta_THETA"
+    let slen: u64 = s.len()
+    let mut hash: u64 = (seed & 0x7FFF_FFFFu64) ^ 0x0100_0193u64
+    let mut digits: u64 = 0u64
+    let mut uppers: u64 = 0u64
+    let mut lowers: u64 = 0u64
+    let mut r: u64 = 0u64
+    while r < rounds {
+        let mut i: u64 = 0u64
+        while i < slen {
+            let b: u64 = s.byte(i).to_u64()
+            let mixed: u64 = (hash ^ ((b + (r & 0xFFFFu64)) & 0x7FFF_FFFFu64)) & 0x00FF_FFFF_FFFFu64
+            hash = (mixed * 131u64 + 17u64) & 0x00FF_FFFF_FFFF_FFFFu64
+            if b >= 48u64 && b <= 57u64 {
+                digits = (digits + 1u64) & 0x7FFF_FFFFu64
+            } else if b >= 65u64 && b <= 90u64 {
+                uppers = (uppers + 1u64) & 0x7FFF_FFFFu64
+            } else if b >= 97u64 && b <= 122u64 {
+                lowers = (lowers + 1u64) & 0x7FFF_FFFFu64
+            }
+            i = i + 1u64
+        }
+        r = r + 1u64
+    }
+    hash ^ ((digits & 0xFFFFu64) << 16) ^ ((uppers & 0xFFFFu64) << 8) ^ (lowers & 0xFFFFu64)
+}
