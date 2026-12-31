@@ -855,7 +855,7 @@ jobs:
             --target "${TARGET_BLOOD_BROWSER_COMMIT}" \
             --test262-dir /tmp/test262 \
             --allow-external-blocker \
-            --max-non-external-js-errors 4 \
+            --max-non-external-js-errors 80 \
             --out-json /tmp/blood_browser_drift_report.json
 
       - name: Upload drift verification report

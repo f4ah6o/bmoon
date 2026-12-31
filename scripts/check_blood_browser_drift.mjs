@@ -53,7 +53,14 @@ function parseArgs(argv) {
     else if (a === "--test262-out-dir") opts.test262OutDir = argv[++i];
     else if (a === "--allow-external-blocker") opts.allowExternalBlocker = true;
     else if (a === "--max-non-external-js-errors") {
-      opts.maxNonExternalJsErrors = Number(argv[++i]);
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 0) {
+        console.error(
+          `Invalid --max-non-external-js-errors value (expected non-negative integer): ${argv[i]}`,
+        );
+        process.exit(64);
+      }
+      opts.maxNonExternalJsErrors = n;
     } else {
       console.error(`Unknown argument: ${a}`);
       process.exit(64);
@@ -355,6 +362,8 @@ function main() {
             }
           }
           nonExtCount = nonExternalJsErrors.length;
+        } else {
+          nonExtCount = totalErrBlocks;
         }
       }
       pkgChecks.push({
