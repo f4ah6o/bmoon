@@ -249,10 +249,10 @@ fn expr_has_match(e : Expr) -> Bool {
     If(c, tb, eb) =>
       expr_has_match(c) ||
       block_has_match(tb) ||
-      match eb {
+      (match eb {
         Some(x) => expr_has_match(x)
         None => false
-      }
+      })
     _ => false
   }
 }
@@ -283,10 +283,10 @@ fn expr_has_struct_lit(e : Expr) -> Bool {
     If(c, tb, eb) =>
       expr_has_struct_lit(c) ||
       block_has_struct_lit(tb) ||
-      match eb {
+      (match eb {
         Some(x) => expr_has_struct_lit(x)
         None => false
-      }
+      })
     Match(s, arms) => {
       if expr_has_struct_lit(s) {
         return true

@@ -246,10 +246,10 @@ fn expr_calls_name(e : Expr, target : String) -> Bool {
     If(c, tb, eb) =>
       expr_calls_name(c, target) ||
       block_calls_name(tb, target) ||
-      match eb {
+      (match eb {
         Some(x) => expr_calls_name(x, target)
         None => false
-      }
+      })
     Match(s, arms) => {
       if expr_calls_name(s, target) {
         return true
@@ -1808,10 +1808,10 @@ fn count_var_refs_expr(e : Expr, target : String) -> Int {
     If(c, tb, eb) | IfLet(_, c, tb, eb) =>
       count_var_refs_expr(c, target) +
       count_var_refs_block(tb, target) +
-      match eb {
+      (match eb {
         Some(x) => count_var_refs_expr(x, target)
         None => 0
-      }
+      })
     Match(s, arms) => {
       let mut c = count_var_refs_expr(s, target)
       for arm in arms {
