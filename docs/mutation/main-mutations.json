@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "suite": "main",
+  "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+  "counts": {
+    "emitter": 12,
+    "type_inference_conversion": 8,
+    "mutability_ref": 6,
+    "total": 26
+  },
+  "command": "moon check --target native && moon test -v --target native && moon run tools/codegen_regression --target js && moon check generated/regress_dep --target native && moon check generated/regress_app --target native && moon test -v generated/regress_app --target native",
+  "mutations": [
+    {
+      "id": "EM-01",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "lower/lower.mbt",
+      "function": "Lowerer::lower_block_from",
+      "old_text": "        defers.rev_in_place()\n        let rest = self.lower_block_from(block, j, mutated, expected_enum)",
+      "new_text": "        let _ = defers.length()\n        let rest = self.lower_block_from(block, j, mutated, expected_enum)",
+      "expected_semantic_change": "Consecutive defer statements in the same block execute FIFO instead of LIFO.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-01"
+    },
+    {
+      "id": "EM-02",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_stmt (For typed Range)",
+      "old_text": "            if inc {\n              buf.write_string(\"..=\")\n            } else {\n              buf.write_string(\"..<\")\n            }",
+      "new_text": "            if inc {\n              buf.write_string(\"..<\")\n            } else {\n              buf.write_string(\"..<\")\n            }",
+      "expected_semantic_change": "Typed inclusive for-range loop silently drops final endpoint iteration (off-by-one).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-02"
+    },
+    {
+      "id": "EM-03",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Index Range)",
+      "old_text": "              if inc {\n                buf.write_string(\" + 1\")\n              }\n              buf.write_char(')')",
+      "new_text": "              if false && inc {\n                buf.write_string(\" + 1\")\n              }\n              buf.write_char(')')",
+      "expected_semantic_change": "Inclusive slice arr[s..=e] silently excludes element at index e (off-by-one).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-03"
+    },
+    {
+      "id": "EM-04",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_stmt (Assign tuple element)",
+      "old_text": "              let target_i = if fname == \"0\" {\n                0\n              } else if fname == \"1\" {\n                1\n              } else if fname == \"2\" {",
+      "new_text": "              let target_i = if fname == \"0\" {\n                0\n              } else if fname == \"1\" {\n                0\n              } else if fname == \"2\" {",
+      "expected_semantic_change": "Mutable tuple element assignment t.1 = v silently overwrites t.0 instead of t.1.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-04"
+    },
+    {
+      "id": "EM-05",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_stmt (Assign compound bitwise)",
+      "old_text": "        \"^=\" => Some(\"^\")",
+      "new_text": "        \"^=\" => Some(\"|\")",
+      "expected_semantic_change": "Compound bitwise XOR assignment x ^= m silently emits bitwise OR x |= m.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-05"
+    },
+    {
+      "id": "EM-06",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_stmt (Assign compound shift)",
+      "old_text": "        \">>=\" => Some(\">>\")",
+      "new_text": "        \">>=\" => Some(\"<<\")",
+      "expected_semantic_change": "Compound right-shift assignment x >>= n silently shifts left x <<= n.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-06"
+    },
+    {
+      "id": "EM-07",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Binary string comparison)",
+      "old_text": "            \"<=\" => \"@runtime.str_le(\"",
+      "new_text": "            \"<=\" => \"@runtime.str_lt(\"",
+      "expected_semantic_change": "String <= comparison silently evaluates strict <, returning false for equal strings.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-07"
+    },
+    {
+      "id": "EM-08",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (ListComp guard)",
+      "old_text": "        Some(g) => {\n          buf.write_string(\"if \")\n          emit_expr(buf, g, indent, ctx)\n          buf.write_string(\" { _out.push(\")",
+      "new_text": "        Some(g) => {\n          buf.write_string(\"if !(\")\n          emit_expr(buf, g, indent, ctx)\n          buf.write_string(\") { _out.push(\")",
+      "expected_semantic_change": "List comprehension guard filter silently inverts predicate condition.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-08"
+    },
+    {
+      "id": "EM-09",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "char_lit_to_int_str",
+      "old_text": "    \"\\\\t\" => Some(\"9\")",
+      "new_text": "    \"\\\\t\" => Some(\"10\")",
+      "expected_semantic_change": "Escaped tab char literal '\\t' silently emits ASCII 10 ('\\n') instead of 9.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-09"
+    },
+    {
+      "id": "EM-10",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "sanitize_mbt_str_lit",
+      "old_text": "      if next == '0' {\n        buf.write_string(\"\\\\u{00}\")\n      }",
+      "new_text": "      if next == '0' {\n        buf.write_string(\"0\")\n      }",
+      "expected_semantic_change": "NUL escape '\\0' in Blood string literal silently emits ASCII '0' (0x30) instead of U+0000.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-10"
+    },
+    {
+      "id": "EM-11",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Range)",
+      "old_text": "      if inc {\n        buf.write_string(\"..=\")\n      } else {\n        buf.write_string(\"..<\")\n      }\n      match e {\n        Some(x) => emit_expr_with_hint(buf, x, st, indent, ctx, true)",
+      "new_text": "      if inc {\n        buf.write_string(\"..<\")\n      } else {\n        buf.write_string(\"..<\")\n      }\n      match e {\n        Some(x) => emit_expr_with_hint(buf, x, st, indent, ctx, true)",
+      "expected_semantic_change": "Untyped inclusive range expression silently becomes half-open (off-by-one).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-11"
+    },
+    {
+      "id": "EM-12",
+      "domain": "emitter",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Unary ~)",
+      "old_text": "      } else if op == \"~\" {\n        buf.write_string(\"@runtime.bit_not(\")",
+      "new_text": "      } else if op == \"~\" {\n        buf.write_string(\"-(\")",
+      "expected_semantic_change": "Unary bitwise NOT (~x) silently emits arithmetic negation (-x), off by 1.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-12"
+    },
+    {
+      "id": "TI-01",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_int_lit",
+      "old_text": "  if s.has_suffix(\"u64\") {\n    return str_slice(s, 0, s.length() - 3) + \"UL\"\n  }",
+      "new_text": "  if s.has_suffix(\"u64\") {\n    return str_slice(s, 0, s.length() - 3) + \"L\"\n  }",
+      "expected_semantic_change": "u64 integer literal silently emitted as signed Int64 (L), inverting MSB signedness comparisons.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-01"
+    },
+    {
+      "id": "TI-02",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_int_lit",
+      "old_text": "  if s.has_suffix(\"u32\") {\n    return str_slice(s, 0, s.length() - 3) + \"U\"\n  }",
+      "new_text": "  if s.has_suffix(\"u32\") {\n    return str_slice(s, 0, s.length() - 3)\n  }",
+      "expected_semantic_change": "u32 integer literal silently emitted as signed Int, inverting bit-31 signedness comparisons.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-02"
+    },
+    {
+      "id": "TI-03",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_float_lit",
+      "old_text": "  if is_f32 {\n    \"Float::from_double(\" + normalized + \")\"\n  } else {",
+      "new_text": "  if false && is_f32 {\n    \"Float::from_double(\" + normalized + \")\"\n  } else {",
+      "expected_semantic_change": "f32 float literal silently emitted as Double (f64), altering IEEE-754 single-precision rounding.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-03"
+    },
+    {
+      "id": "TI-04",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "infer_expr_type (IntLit u32)",
+      "old_text": "      } else if s.has_suffix(\"u32\") {\n        @ir.U32\n      }",
+      "new_text": "      } else if s.has_suffix(\"u32\") {\n        @ir.I32\n      }",
+      "expected_semantic_change": "u32 literal inferred as I32 instead of U32, breaking unsigned widening/hint propagation.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-04"
+    },
+    {
+      "id": "TI-05",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "infer_expr_type (Binary)",
+      "old_text": "        let ta = infer_expr_type(a, ctx)\n        if ta != @ir.Infer {\n          ta\n        } else {\n          infer_expr_type(b, ctx)\n        }",
+      "new_text": "        let _ = a\n        let _ = b\n        @ir.Infer",
+      "expected_semantic_change": "Binary expression loses inferred type, breaking downstream untyped-literal hint propagation.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-05"
+    },
+    {
+      "id": "TI-06",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr_with_hint (Binary)",
+      "old_text": "        let lhint = if rt != @ir.Infer && lt == @ir.Infer { rt } else { hint }\n        let rhint = if lt != @ir.Infer && rt == @ir.Infer { lt } else { hint }",
+      "new_text": "        let lhint = @ir.Infer\n        let rhint = @ir.Infer",
+      "expected_semantic_change": "Expected integer type hint is dropped inside binary expressions (e.g. let x: u64 = 1 + 2).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-06"
+    },
+    {
+      "id": "TI-07",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Binary mixed unsigned cmp)",
+      "old_text": "        if is_cmp && (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) && rt == @ir.U64 {",
+      "new_text": "        if false && is_cmp && (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) && rt == @ir.U64 {",
+      "expected_semantic_change": "Narrow unsigned LHS compared against u64 RHS omits @runtime.to_u64 widening.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-07"
+    },
+    {
+      "id": "TI-08",
+      "domain": "type_inference_conversion",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "blood_type_size_align",
+      "old_text": "          if max_a > 1 {\n            let rem = off % max_a\n            if rem != 0 {\n              off = off + (max_a - rem)\n            }\n          }\n          (off, max_a)",
+      "new_text": "          if false && max_a > 1 {\n            let rem = off % max_a\n            if rem != 0 {\n              off = off + (max_a - rem)\n            }\n          }\n          (off, max_a)",
+      "expected_semantic_change": "std.mem.size_of<S>() omits struct tail alignment padding (e.g. {a: u64, b: u8} returns 9 instead of 16).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-08"
+    },
+    {
+      "id": "MR-01",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "lower/lower.mbt",
+      "function": "Lowerer::lower_param",
+      "old_text": "  let pass_by_ref = p.is_mut && !p.is_self && ty.is_value_primitive()",
+      "new_text": "  let pass_by_ref = false",
+      "expected_semantic_change": "mut primitive parameter is not lowered to pass_by_ref (Ref[T]), losing caller-visible mutations.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-01"
+    },
+    {
+      "id": "MR-02",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Call ref_binds write-back)",
+      "old_text": "        for pair in ref_binds {\n          emit_expr(buf, pair.1, indent, ctx)\n          buf.write_string(\" = _ref_\")\n          buf.write_string(pair.0.to_string())\n          buf.write_string(\".val; \")\n        }",
+      "new_text": "        for _pair in ref_binds {\n          ()\n        }",
+      "expected_semantic_change": "Caller silently drops mutated Ref[T] write-back after calling a function with mut primitive param.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-02"
+    },
+    {
+      "id": "MR-03",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "needs_value_copy",
+      "old_text": "    _ => is_plain_struct_type(infer_expr_type(e, ctx), ctx)\n  }\n}\n\n///|\nfn expr_can_raise",
+      "new_text": "    _ => false\n  }\n}\n\n///|\nfn expr_can_raise",
+      "expected_semantic_change": "Plain Blood struct binding/assignment omits ._bmoon_copy(), silently aliasing mutations to original struct.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-03"
+    },
+    {
+      "id": "MR-04",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (ArrayRepeat struct copy)",
+      "old_text": "    ArrayRepeat(val, len) => {\n      if is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
+      "new_text": "    ArrayRepeat(val, len) => {\n      if false && is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
+      "expected_semantic_change": "Array repeat [S { ... }; N] aliases all elements to a single struct instance instead of copying per slot.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-04"
+    },
+    {
+      "id": "MR-05",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (std.slice.to_vec)",
+      "old_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match infer_expr_type(args[0].value, ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\".copy()\")",
+      "new_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match infer_expr_type(args[0].value, ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\"\")",
+      "expected_semantic_change": "std.slice.to_vec(xs) omits .copy(), silently aliasing mutations of the returned Vec back to xs.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-05"
+    },
+    {
+      "id": "MR-06",
+      "domain": "mutability_ref",
+      "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
+      "path": "codegen/moonbit/emit_expr.mbt",
+      "function": "emit_expr (Call forward ref_params)",
+      "old_text": "          match unwrap_ref_var(args[i].value) {\n            Some(vname) =>\n              if ctx.ref_params.contains(vname) {\n                buf.write_string(escape_ident(vname))\n                continue\n              }\n            None => ()\n          }\n          buf.write_string(\"Ref(\")\n          emit_expr(buf, args[i].value, indent, ctx)\n          buf.write_char(')')\n          continue\n        }\n        let needs_bs",
+      "new_text": "          match unwrap_ref_var(args[i].value) {\n            Some(vname) =>\n              if false && ctx.ref_params.contains(vname) {\n                buf.write_string(escape_ident(vname))\n                continue\n              }\n            None => ()\n          }\n          buf.write_string(\"Ref(\")\n          emit_expr(buf, args[i].value, indent, ctx)\n          buf.write_char(')')\n          continue\n        }\n        let needs_bs",
+      "expected_semantic_change": "Forwarding an existing mut ref param to a nested callee wraps a fresh Ref(x.val) copy, silently discarding callee mutations.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-06"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "suite": "cp01",
+  "note": "Independent replacement set for PR #24 (CP01); original 5 manual mutation diffs are not recorded in PR #24 or git history.",
+  "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+  "head_sha": "2d64e1db3a73bdfb6c810f2d4bbecc5eda0e2de9",
+  "command": "moon check frontend/blood && moon test -v frontend/blood --target native",
+  "mutations": [
+    {
+      "id": "CP01-M1",
+      "domain": "lexer_ident_radix_span",
+      "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+      "path": "frontend/blood/lexer.mbt",
+      "function": "is_oct_digit",
+      "old_text": "fn is_oct_digit(c : Char) -> Bool {\n  c >= '0' && c <= '7'\n}",
+      "new_text": "fn is_oct_digit(c : Char) -> Bool {\n  c >= '0' && c < '7'\n}",
+      "expected_semantic_change": "Octal digit '7' is rejected in octal literals (0o07 splits into 0o0 and 7).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/cp01-mutations.json --suite cp01 --id CP01-M1"
+    },
+    {
+      "id": "CP01-M2",
+      "domain": "range_endpoints",
+      "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+      "path": "frontend/blood/parser_expr.mbt",
+      "function": "Parser::parse_range_expr",
+      "old_text": "  if self.peek().kind == DotDot || self.peek().kind == DotDotEq {\n    let tok = self.advance()\n    let inclusive = tok.kind == DotDotEq\n    let end_expr : Expr? = match self.peek().kind {\n      Eof | Newline | Semi | RBrace | RParen | RBracket | Comma | LBrace => None\n      _ => Some(self.parse_binary_expr(1, allow_struct_lit))\n    }\n    return RangeExpr(None, end_expr, inclusive, tok.span)\n  }",
+      "new_text": "  if self.peek().kind == DotDot || self.peek().kind == DotDotEq {\n    let tok = self.advance()\n    let inclusive = false\n    let end_expr : Expr? = match self.peek().kind {\n      Eof | Newline | Semi | RBrace | RParen | RBracket | Comma | LBrace => None\n      _ => Some(self.parse_binary_expr(1, allow_struct_lit))\n    }\n    return RangeExpr(None, end_expr, inclusive, tok.span)\n  }",
+      "expected_semantic_change": "Inclusive prefix range '..=8' is silently parsed with inclusive=false.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/cp01-mutations.json --suite cp01 --id CP01-M2"
+    },
+    {
+      "id": "CP01-M3",
+      "domain": "precedence_associativity",
+      "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+      "path": "frontend/blood/parser_expr.mbt",
+      "function": "Parser::parse_binary_expr",
+      "old_text": "        let right = self.parse_binary_expr(prec + 1, allow_struct_lit)",
+      "new_text": "        let right = self.parse_binary_expr(prec, allow_struct_lit)",
+      "expected_semantic_change": "Left-associative binary operators (8 - 3 - 2) silently parse as right-associative (8 - (3 - 2)).",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/cp01-mutations.json --suite cp01 --id CP01-M3"
+    },
+    {
+      "id": "CP01-M4",
+      "domain": "cast_pattern_catch",
+      "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+      "path": "frontend/blood/parser_expr.mbt",
+      "function": "Parser::parse_binary_expr",
+      "old_text": "    if self.peek().kind == Ident(\"as\") && min_prec <= 11 {",
+      "new_text": "    if self.peek().kind == Ident(\"as\") && min_prec <= 9 {",
+      "expected_semantic_change": "'x * y as i64' silently binds as '(x * y) as i64' instead of 'x * (y as i64)'.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/cp01-mutations.json --suite cp01 --id CP01-M4"
+    },
+    {
+      "id": "CP01-M5",
+      "domain": "delimiter_error_recovery",
+      "base_sha": "806e4e41d780fa4eeac73982cd0793aa14d61a6f",
+      "path": "frontend/blood/parser.mbt",
+      "function": "Parser::consume_balanced",
+      "old_text": "          if found >= 0 {\n            while stack.length() > found {\n              let _ = stack.pop()\n            }\n          }",
+      "new_text": "          if found > 0 {\n            while stack.length() > found {\n              let _ = stack.pop()\n            }\n          }",
+      "expected_semantic_change": "Mismatched closing delimiter matching outer stack[0] fails to unwind stack, swallowing subsequent items.",
+      "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/cp01-mutations.json --suite cp01 --id CP01-M5"
+    }
+  ]
+}
