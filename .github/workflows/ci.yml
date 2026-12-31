@@ -50,6 +50,12 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Verify Unicode 16.0.0 ID tables and heme compat self-test
+        run: |
+          set -euo pipefail
+          node scripts/gen_unicode_id_tables.mjs --check runtime/std_unorm.mbt
+          node scripts/check_heme_compat.mjs --self-test
+
       - name: Install MoonBit toolchain
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
 

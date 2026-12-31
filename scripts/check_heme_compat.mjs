@@ -111,8 +111,9 @@ function logUnclassifiedDiff(rel, expectedText, actualPath) {
   }
 }
 
-export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
-  if (!manifest || !manifest.files) {
+export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest, filesKey = "files") {
+  const fileMap = manifest ? manifest[filesKey] : null;
+  if (!fileMap) {
     return { ok: diffResult.ok, classified_files: 0, classified_hunks: 0, unclassified: diffResult.contentDiffs.map((d) => d.file) };
   }
   if (diffResult.missingInB.length > 0 || diffResult.extraInB.length > 0) {
@@ -124,13 +125,13 @@ export function verifyClassifiedDiffs(dirA, dirB, diffResult, manifest) {
       reason: "missing or extra files are never permitted by semantic diff manifest",
     };
   }
-  const declaredFiles = Object.keys(manifest.files).sort();
+  const declaredFiles = Object.keys(fileMap).sort();
   const actualFiles = diffResult.contentDiffs.map((d) => d.file).sort();
   const unclassified = [];
   let totalHunks = 0;
 
   for (const rel of actualFiles) {
-    const spec = manifest.files[rel];
+    const spec = fileMap[rel];
     if (!spec || !Array.isArray(spec.hunks) || spec.hunks.length === 0) {
       logUnclassifiedDiff(rel, fs.readFileSync(path.join(dirA, rel), "utf8"), path.join(dirB, rel));
       unclassified.push(`${rel}: not declared in semantic diff manifest`);
@@ -261,9 +262,47 @@ export function runComparatorSelfTest() {
       throw new Error(`Self-test failed: unclassified drift alongside manifest hunk was not caught: ${JSON.stringify(rDrift)}`);
     }
 
+    // 7. Runtime classified manifest: disallowed flag rejects; allowed exact match PASSES; 1-byte drift FAILS
+    const rtDisallowedManifest = {
+      runtime_diffs_allowed: false,
+      runtime_files: {
+        "sub/b.mbt": {
+          hunks: [
+            {
+              id: "rt-st-1",
+              expected_occurrences: 1,
+              old_block: "pub fn g() -> Int { 2 }",
+              new_block: "pub fn g() -> Int { 42 }",
+            },
+          ],
+        },
+      },
+    };
+    const rtAllowedManifest = {
+      ...rtDisallowedManifest,
+      runtime_diffs_allowed: true,
+    };
+    const rRtDisallowed = verifyRuntimeDiffs(base, classified, compareTrees(base, classified, "st-rt-disallow"), rtDisallowedManifest);
+    if (rRtDisallowed.ok) {
+      throw new Error(`Self-test failed: runtime diff was allowed while runtime_diffs_allowed=false: ${JSON.stringify(rRtDisallowed)}`);
+    }
+    const rRtAllowed = verifyRuntimeDiffs(base, classified, compareTrees(base, classified, "st-rt-allow"), rtAllowedManifest);
+    if (!rRtAllowed.ok || rRtAllowed.classified_hunks !== 1) {
+      throw new Error(`Self-test failed: exact classified runtime manifest did not pass: ${JSON.stringify(rRtAllowed)}`);
+    }
+    const rRtDrift = verifyRuntimeDiffs(
+      base,
+      classifiedPlusDrift,
+      compareTrees(base, classifiedPlusDrift, "st-rt-drift"),
+      rtAllowedManifest
+    );
+    if (rRtDrift.ok || rRtDrift.unclassified.length === 0) {
+      throw new Error(`Self-test failed: unclassified runtime drift alongside manifest hunk was not caught: ${JSON.stringify(rRtDrift)}`);
+    }
+
     return {
       ok: true,
-      cases: 6,
+      cases: 7,
       details: [
         "identical=PASS",
         "byte_mutation=CAUGHT",
@@ -271,11 +310,45 @@ export function runComparatorSelfTest() {
         "missing_file=CAUGHT",
         "symlink=CAUGHT",
         "manifest_exact_and_drift=CAUGHT",
+        "runtime_files_policy_and_drift=CAUGHT",
       ],
     };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+export function verifyRuntimeDiffs(dirA, dirB, diffResult, manifest) {
+  const runtimeAllowed = manifest?.runtime_diffs_allowed === true;
+  const declaredRuntimeFiles = Object.keys(manifest?.runtime_files || {});
+  if (!runtimeAllowed && declaredRuntimeFiles.length > 0) {
+    return {
+      ok: false,
+      classified_files: 0,
+      classified_hunks: 0,
+      unclassified: ["runtime_files declared while runtime_diffs_allowed is not true"],
+    };
+  }
+  if (diffResult.ok) {
+    if (runtimeAllowed && declaredRuntimeFiles.length > 0) {
+      return {
+        ok: false,
+        classified_files: 0,
+        classified_hunks: 0,
+        unclassified: ["stale runtime_files manifest entries (0 actual runtime diffs)"],
+      };
+    }
+    return { ok: true, classified_files: 0, classified_hunks: 0, unclassified: [] };
+  }
+  if (!runtimeAllowed) {
+    return {
+      ok: false,
+      classified_files: 0,
+      classified_hunks: 0,
+      unclassified: diffResult.contentDiffs.map((d) => `${d.file}: runtime_diffs_allowed is false`),
+    };
+  }
+  return verifyClassifiedDiffs(dirA, dirB, diffResult, manifest, "runtime_files");
 }
 
 function runCmd(cmd, args, opts = {}) {
@@ -443,14 +516,22 @@ function main() {
     report.checks.heme_vs_candidate_generated = hemeGenDiff;
     report.checks.heme_vs_candidate_runtime = hemeRtDiff;
 
-    // Runtime must always have 0 byte diffs.
-    for (const d of [rtDiff, hemeRtDiff]) {
+    // Runtime trees: require 0 diffs unless runtime_diffs_allowed === true and every hunk is verbatim-classified in runtime_files.
+    let totalRuntimeClassifiedHunks = 0;
+    for (const [label, dirA, d] of [
+      ["pinned_vs_candidate_runtime", path.join(opts.pinnedBmoonDir, "runtime"), rtDiff],
+      ["heme_vs_candidate_runtime", path.join(opts.hemeDir, "runtime"), hemeRtDiff],
+    ]) {
+      const cls = verifyRuntimeDiffs(dirA, path.join(opts.candidateDir, "runtime"), d, semanticManifest);
+      report.checks[`${label}_classification`] = cls;
+      const statusStr = d.ok ? (cls.ok ? "PASS" : "FAIL") : cls.ok ? "PASS_CLASSIFIED" : "FAIL";
       console.log(
-        `TREE_COMPARE label=${d.label} status=${d.ok ? "PASS" : "FAIL"} files=${d.filesA}/${d.filesB} diff=${d.contentDiffs.length} missing=${d.missingInB.length} extra=${d.extraInB.length}`
+        `TREE_COMPARE label=${label} status=${statusStr} files=${d.filesA}/${d.filesB} diff=${d.contentDiffs.length} missing=${d.missingInB.length} extra=${d.extraInB.length} classified_hunks=${cls.classified_hunks} unclassified=${cls.unclassified.length}`
       );
-      if (!d.ok) {
-        throw new Error(`Runtime tree mismatch for ${d.label}: ${JSON.stringify(d, null, 2)}`);
+      if (!cls.ok) {
+        throw new Error(`Runtime tree mismatch for ${label}: ${JSON.stringify(cls, null, 2)}`);
       }
+      totalRuntimeClassifiedHunks = cls.classified_hunks;
     }
 
     // Generated trees: require 0 diffs unless every hunk is verbatim-classified in semanticManifest.
@@ -526,7 +607,7 @@ function main() {
 
     report.status = "PASS";
     console.log(
-      `HEME_COMPAT_SUMMARY status=PASS generated_files=${genDiff.filesA} runtime_files=${rtDiff.filesA} classified_hunks=${totalClassifiedHunks} unclassified=0`
+      `HEME_COMPAT_SUMMARY status=PASS generated_files=${genDiff.filesA} runtime_files=${rtDiff.filesA} classified_hunks=${totalClassifiedHunks} runtime_classified_hunks=${totalRuntimeClassifiedHunks} unclassified=0`
     );
   } finally {
     if (opts.outJson) {

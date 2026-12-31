@@ -65,6 +65,7 @@ function parseArgs(argv) {
     maxTests: 0,
     out: "/tmp/test262_summary.json",
     jsonl: "",
+    retryTimeoutsSerial: false,
   };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
@@ -80,6 +81,7 @@ function parseArgs(argv) {
     else if (k === "--max-tests") opts.maxTests = Math.max(0, Number(argv[++i]));
     else if (k === "--out") opts.out = argv[++i];
     else if (k === "--jsonl") opts.jsonl = argv[++i];
+    else if (k === "--retry-timeouts-serial") opts.retryTimeoutsSerial = true;
     else {
       console.error(`Unknown argument: ${k}`);
       process.exit(64);
@@ -645,6 +647,8 @@ async function main() {
   }
 
   const startMs = Date.now();
+  const results = new Array(totalDiscovered);
+  const liveTotals = makeBucket();
   let nextIdx = 0;
   let completed = 0;
 
@@ -679,51 +683,51 @@ async function main() {
     }
   }
 
+  async function executeItem(item) {
+    if (item.skip) {
+      return {
+        path: item.relPath,
+        variant: item.variant,
+        status: "SKIP",
+        skipReason: item.skipReason,
+        cause: "harness_host_unsupported",
+      };
+    }
+    const src = fs.readFileSync(path.join(testRoot, item.relPath), "utf8");
+    const built = buildSource(src, item.variant, item.meta, harnessCache, harnessDir);
+    if (!built.ok) {
+      return {
+        path: item.relPath,
+        variant: item.variant,
+        status: "SKIP",
+        reason: "missing_harness_include",
+        errorMessage: `Missing harness include: ${built.missingInclude}`,
+        cause: "harness_host_unsupported",
+      };
+    }
+    const proc = await runBmoonProcess(
+      cliBin,
+      built.code,
+      timeoutMs,
+      hardKillGraceMs,
+      heapLimitBytes,
+    );
+    return evaluateRun(item, proc);
+  }
+
   async function worker() {
     while (true) {
       const idx = nextIdx++;
       if (idx >= runLimit) break;
       const item = workItems[idx];
-
-      let res;
-      if (item.skip) {
-        res = {
-          path: item.relPath,
-          variant: item.variant,
-          status: "SKIP",
-          skipReason: item.skipReason,
-          cause: "harness_host_unsupported",
-        };
-      } else {
-        const src = fs.readFileSync(path.join(testRoot, item.relPath), "utf8");
-        const built = buildSource(src, item.variant, item.meta, harnessCache, harnessDir);
-        if (!built.ok) {
-          res = {
-            path: item.relPath,
-            variant: item.variant,
-            status: "SKIP",
-            reason: "missing_harness_include",
-            errorMessage: `Missing harness include: ${built.missingInclude}`,
-            cause: "harness_host_unsupported",
-          };
-        } else {
-          const proc = await runBmoonProcess(
-            cliBin,
-            built.code,
-            timeoutMs,
-            hardKillGraceMs,
-            heapLimitBytes,
-          );
-          res = evaluateRun(item, proc);
-        }
-      }
-
-      recordResult(item, res);
+      const res = await executeItem(item);
+      results[idx] = { item, res };
+      bumpBucket(liveTotals, res.status);
       completed++;
       if (completed % 2000 === 0 || completed === runLimit) {
         const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
         console.log(
-          `[progress] ${completed}/${runLimit} pass=${totals.pass} fail=${totals.fail} skip=${totals.skip} timeout=${totals.timeout} elapsed=${elapsedSec}s`,
+          `[progress] ${completed}/${runLimit} pass=${liveTotals.pass} fail=${liveTotals.fail} skip=${liveTotals.skip} timeout=${liveTotals.timeout} elapsed=${elapsedSec}s`,
         );
       }
     }
@@ -733,12 +737,55 @@ async function main() {
 
   for (let i = runLimit; i < totalDiscovered; i++) {
     const item = workItems[i];
-    recordResult(item, {
-      path: item.relPath,
-      variant: item.variant,
-      status: "NOT_RUN",
-      reason: "max_tests_limit",
-    });
+    results[i] = {
+      item,
+      res: {
+        path: item.relPath,
+        variant: item.variant,
+        status: "NOT_RUN",
+        reason: "max_tests_limit",
+      },
+    };
+  }
+
+  const serialTimeoutRetry = {
+    enabled: opts.retryTimeoutsSerial,
+    attempted: 0,
+    recovered_pass: 0,
+    recovered_fail: 0,
+    persistent_timeout: 0,
+    cases: [],
+  };
+
+  if (opts.retryTimeoutsSerial) {
+    const timeoutIndices = [];
+    for (let i = 0; i < runLimit; i++) {
+      if (results[i].res.status === "TIMEOUT") {
+        timeoutIndices.push(i);
+      }
+    }
+    serialTimeoutRetry.attempted = timeoutIndices.length;
+    for (const idx of timeoutIndices) {
+      const { item, res: origRes } = results[idx];
+      const retriedRes = await executeItem(item);
+      results[idx].res = retriedRes;
+      if (retriedRes.status === "PASS") serialTimeoutRetry.recovered_pass++;
+      else if (retriedRes.status === "TIMEOUT") serialTimeoutRetry.persistent_timeout++;
+      else serialTimeoutRetry.recovered_fail++;
+      serialTimeoutRetry.cases.push({
+        path: item.relPath,
+        variant: item.variant,
+        initial_reason: origRes.reason || "",
+        final_status: retriedRes.status,
+      });
+    }
+    console.log(
+      `TEST262_SERIAL_TIMEOUT_RETRY attempted=${serialTimeoutRetry.attempted} recovered_pass=${serialTimeoutRetry.recovered_pass} recovered_fail=${serialTimeoutRetry.recovered_fail} persistent_timeout=${serialTimeoutRetry.persistent_timeout}`,
+    );
+  }
+
+  for (let i = 0; i < totalDiscovered; i++) {
+    recordResult(results[i].item, results[i].res);
   }
 
   if (jsonlStream) {
@@ -776,6 +823,7 @@ async function main() {
     heap_limit_bytes: heapLimitBytes,
     workers: opts.workers,
     wall_sec: wallSec,
+    serial_timeout_retry: serialTimeoutRetry,
     totals: {
       ...totals,
       executed,
