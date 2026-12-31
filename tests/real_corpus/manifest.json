@@ -1,0 +1,277 @@
+{
+  "schema_version": "1.0.0",
+  "corpus_version": "2026-12-31-real-v1",
+  "reference_blood_version": "0.0.28",
+  "reference_blood_tarball_sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+  "fixed_denominator": 7,
+  "repositories": [
+    {
+      "repo": "anomalyco/blood",
+      "url": "https://github.com/anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "origin": "official"
+    },
+    {
+      "repo": "ocrosby/blood-lab",
+      "url": "https://github.com/ocrosby/blood-lab",
+      "commit_sha": "3ef945f2a1a939b66825c733c65a46202a0cfc2a",
+      "license": "MIT",
+      "origin": "third_party"
+    },
+    {
+      "repo": "Citation-Media/html-parser",
+      "url": "https://github.com/Citation-Media/html-parser",
+      "commit_sha": "9a377d69b3220510bed21cc422b42ea86aed8b8c",
+      "license": "MIT",
+      "origin": "third_party"
+    }
+  ],
+  "projects": [
+    {
+      "id": "blood_lab_01_hello",
+      "name": "ocrosby/blood-lab 01-hello",
+      "origin": "third_party",
+      "repo": "ocrosby/blood-lab",
+      "repo_url": "https://github.com/ocrosby/blood-lab",
+      "commit_sha": "3ef945f2a1a939b66825c733c65a46202a0cfc2a",
+      "license": "MIT",
+      "subpath": "projects/01-hello",
+      "entry_mode": "package_dir",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 3,
+        "needs_temp_package_wrapper": false
+      },
+      "files": [
+        {
+          "path": "package.blood",
+          "bytes": 163,
+          "sha256": "9c75f307db6ef20293fac894c529c8577475c9a0864a386289fa5c087f9d9735"
+        },
+        {
+          "path": "src/main.blood",
+          "bytes": 238,
+          "sha256": "487bda13b45bcddf18fee9f2cb7b252c5e240c515b87812c9595129bffde9d2c"
+        },
+        {
+          "path": "src/main_tests.blood",
+          "bytes": 215,
+          "sha256": "a2f39c24ab310f486a87df1eeffe9acb494a2d6f7d44006d8d989224751a5518"
+        }
+      ]
+    },
+    {
+      "id": "blood_lab_05_failures",
+      "name": "ocrosby/blood-lab 05-failures",
+      "origin": "third_party",
+      "repo": "ocrosby/blood-lab",
+      "repo_url": "https://github.com/ocrosby/blood-lab",
+      "commit_sha": "3ef945f2a1a939b66825c733c65a46202a0cfc2a",
+      "license": "MIT",
+      "subpath": "projects/05-failures",
+      "entry_mode": "package_dir",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 6,
+        "needs_temp_package_wrapper": false
+      },
+      "files": [
+        {
+          "path": "package.blood",
+          "bytes": 225,
+          "sha256": "b7a95b130a68edd764a024e9a79c9a529fafc66ef974c41b166f7c3cc4037249"
+        },
+        {
+          "path": "src/checked.blood",
+          "bytes": 1014,
+          "sha256": "c4ad1f421801aa0dea6a6d77db4f769f220109775faac02d2470d6c7f89715b4"
+        },
+        {
+          "path": "src/checked_tests.blood",
+          "bytes": 944,
+          "sha256": "b4fe1527c4359ce39b9af0d98c902f7c0e9be819128b2ed02c4aee884fb26a0d"
+        }
+      ]
+    },
+    {
+      "id": "html_parser_htmltokens",
+      "name": "Citation-Media/html-parser pkg/htmltokens",
+      "origin": "third_party",
+      "repo": "Citation-Media/html-parser",
+      "repo_url": "https://github.com/Citation-Media/html-parser",
+      "commit_sha": "9a377d69b3220510bed21cc422b42ea86aed8b8c",
+      "license": "MIT",
+      "subpath": "pkg/htmltokens",
+      "entry_mode": "package_dir",
+      "multi_file": true,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 13,
+        "needs_temp_package_wrapper": false
+      },
+      "files": [
+        {
+          "path": "feed.blood",
+          "bytes": 3786,
+          "sha256": "8b06f86ab536e13c49dde262008cfba6da6eb681d95f7132c9ca9ec9aa6cb795"
+        },
+        {
+          "path": "foreign.blood",
+          "bytes": 6844,
+          "sha256": "53e4fee3c5d04e42d4de490802ac8c2fc75720e64e999982b328a2818209ae1a"
+        },
+        {
+          "path": "package.blood",
+          "bytes": 83,
+          "sha256": "fc25208b43da34e6563c90e519631a5f1de9208564bc490d2c0cd7c9e5ee4f84"
+        },
+        {
+          "path": "tokens.blood",
+          "bytes": 14688,
+          "sha256": "c0ab8c89bc303ce6190e1ab1f8aad5e16326dbb1ac7815d75dc018f6a76e4ab1"
+        },
+        {
+          "path": "tokens_tests.blood",
+          "bytes": 8536,
+          "sha256": "69547a87e28a15df35929d6fb821948bbdc19e0a25af68cdb3d7903b50d3855e"
+        }
+      ]
+    },
+    {
+      "id": "blood_ex_filter",
+      "name": "anomalyco/blood examples/filter.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "repo_url": "https://github.com/anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/filter.blood",
+      "entry_mode": "single_file",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 3,
+        "needs_temp_package_wrapper": true
+      },
+      "files": [
+        {
+          "path": "filter.blood",
+          "bytes": 2185,
+          "sha256": "e91d751d27d41bd01189395b564d3cf1c000871771c13c5bd10bb1c5e6113224"
+        }
+      ]
+    },
+    {
+      "id": "blood_ex_ints",
+      "name": "anomalyco/blood examples/ints.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "repo_url": "https://github.com/anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/ints.blood",
+      "entry_mode": "single_file",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 9,
+        "needs_temp_package_wrapper": true
+      },
+      "files": [
+        {
+          "path": "ints.blood",
+          "bytes": 3811,
+          "sha256": "02ba76faa045520e70e74d277d756354994b21f07ca822d2cf5aef5e1738a3ac"
+        }
+      ]
+    },
+    {
+      "id": "blood_ex_tour",
+      "name": "anomalyco/blood examples/tour.blood",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "repo_url": "https://github.com/anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "skills/blood/examples/tour.blood",
+      "entry_mode": "single_file",
+      "multi_file": false,
+      "has_internal_deps": false,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 8,
+        "needs_temp_package_wrapper": true
+      },
+      "files": [
+        {
+          "path": "tour.blood",
+          "bytes": 2826,
+          "sha256": "783551c54cb3a654bb9f3676d390d22029d197c4a5be50fb5f6694a33da759db"
+        }
+      ]
+    },
+    {
+      "id": "blood_pkg_semver",
+      "name": "anomalyco/blood pkg/semver",
+      "origin": "official",
+      "repo": "anomalyco/blood",
+      "repo_url": "https://github.com/anomalyco/blood",
+      "commit_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+      "license": "MIT",
+      "subpath": "pkg/semver",
+      "entry_mode": "package_dir",
+      "multi_file": true,
+      "has_internal_deps": true,
+      "reference_exec": {
+        "command": "blood test --engine vm",
+        "expected_tests": 13,
+        "needs_temp_package_wrapper": false
+      },
+      "files": [
+        {
+          "path": "diff_tests.blood",
+          "bytes": 16799,
+          "sha256": "6cd9ba4faa747b20c419156802b068e7286acd760bcd32e5c559275a6bd3c161"
+        },
+        {
+          "path": "error.blood",
+          "bytes": 2563,
+          "sha256": "f4f4a7e9b15c10a74cee5966e8178ff7736df4ee526e70feb1234426bf0e6e62"
+        },
+        {
+          "path": "ident.blood",
+          "bytes": 17824,
+          "sha256": "fc38015eedb973760bc62372c699fc47351d963e74f86ff857f34964fe790902"
+        },
+        {
+          "path": "package.blood",
+          "bytes": 304,
+          "sha256": "684cc1247726bac5e6e46f0031ca1aeb99e862e0a2b5aa706201ab869863ff9c"
+        },
+        {
+          "path": "req.blood",
+          "bytes": 26375,
+          "sha256": "5d2ecc237b6ed9063780e91c4cca1e7c42c6728e901fb01b203752587605e088"
+        },
+        {
+          "path": "semver_tests.blood",
+          "bytes": 17889,
+          "sha256": "7b026dd227881ef09f57ee93b98c01f22e5ee448e3c5d762db082f4fbd9ecb2b"
+        },
+        {
+          "path": "version.blood",
+          "bytes": 12143,
+          "sha256": "a8f3ab19bdb40fbfc0e8bb6a35dc9ef0f7ff3bc132cb787017f7ea1625647110"
+        }
+      ]
+    }
+  ]
+}
