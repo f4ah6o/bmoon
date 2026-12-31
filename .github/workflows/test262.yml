@@ -85,6 +85,7 @@ jobs:
             --config docs/test262/config.json \
             --test262-dir /tmp/test262 \
             --cli-bin "${BMOON_JS_BIN}" \
+            --retry-timeouts-serial \
             --out /tmp/test262-out/summary.json \
             --jsonl /tmp/test262-out/results.jsonl
 
