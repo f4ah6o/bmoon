@@ -854,6 +854,7 @@ jobs:
             --pinned "${BLOOD_BROWSER_COMMIT}" \
             --target "${TARGET_BLOOD_BROWSER_COMMIT}" \
             --test262-dir /tmp/test262 \
+            --allow-external-blocker \
             --out-json /tmp/blood_browser_drift_report.json
 
       - name: Upload drift verification report

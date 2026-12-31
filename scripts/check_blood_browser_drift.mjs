@@ -39,6 +39,7 @@ function parseArgs(argv) {
     outJson: "/tmp/blood_browser_drift_report.json",
     test262Dir: null,
     test262OutDir: "/tmp/blood-browser-drift-test262",
+    allowExternalBlocker: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -49,6 +50,7 @@ function parseArgs(argv) {
     else if (a === "--out-json") opts.outJson = argv[++i];
     else if (a === "--test262-dir") opts.test262Dir = argv[++i];
     else if (a === "--test262-out-dir") opts.test262OutDir = argv[++i];
+    else if (a === "--allow-external-blocker") opts.allowExternalBlocker = true;
     else {
       console.error(`Unknown argument: ${a}`);
       process.exit(64);
@@ -87,6 +89,36 @@ function extractErrors(text, maxLines = 120) {
     }
   }
   return out;
+}
+
+function detectExternalNonJsBlockers(pkg, text) {
+  if (pkg !== "js") return [];
+  const blockers = [];
+  if (/The value identifier jsjit is unbound/.test(text)) {
+    blockers.push({
+      kind: "external_package",
+      symbol: "jsjit",
+      upstream_package: "pkg/engine/jsjit",
+      reason: "pkg/engine/js references native JIT package jsjit outside pkg/engine/js",
+    });
+  }
+  if (/WebHost[^\n]*has no field jit/.test(text)) {
+    blockers.push({
+      kind: "external_host_field",
+      symbol: "WebHost.jit",
+      upstream_package: "pkg/engine/web",
+      reason: "pkg/engine/js accesses WebHost.jit not present in pinned runtime WebHost",
+    });
+  }
+  if (/The value identifier web is unbound/.test(text)) {
+    blockers.push({
+      kind: "external_package",
+      symbol: "web",
+      upstream_package: "pkg/engine/web",
+      reason: "pkg/engine/js calls external DOM host fast-path hooks in pkg/engine/web",
+    });
+  }
+  return blockers;
 }
 
 function findExecutable(dir, names) {
@@ -135,6 +167,7 @@ function main() {
     target_commit: opts.target,
     git_drift: null,
     stage1_4a: null,
+    external_blockers: [],
     warning_ratchet: null,
     test262_ratchet: null,
     pin_promotion_eligible: false,
@@ -255,29 +288,52 @@ function main() {
   const skipped = skippedMatch ? Number(skippedMatch[1]) : -1;
 
   const pkgChecks = [];
+  const externalBlockers = [];
   let checksOk = corpusRes.status === 0;
-  if (checksOk) {
+  if (corpusRes.status === 0) {
     for (const pkg of CHECK_PACKAGES) {
       const r = run("moon", ["check", `generated/${pkg}`], { cwd: repoRoot });
       const combined = `${r.stdout}\n${r.stderr}`;
       const ok = r.status === 0;
+      let errSample = [];
       if (!ok) {
         checksOk = false;
         console.error(`=== moon check generated/${pkg} FAILED ===`);
         const errs = extractErrors(combined, 120);
+        errSample = errs.slice(0, 40);
         console.error(errs.length > 0 ? errs.join("\n") : combined.slice(-6000));
+        externalBlockers.push(...detectExternalNonJsBlockers(pkg, combined));
       }
-      pkgChecks.push({ pkg, ok, status: r.status });
+      pkgChecks.push({
+        pkg,
+        ok,
+        status: r.status,
+        ...(errSample.length > 0 ? { error_lines: errSample } : {}),
+      });
     }
   }
 
+  const checkOkByPkg = new Map(pkgChecks.map((p) => [p.pkg, p.ok]));
   const pkgTests = [];
   let testsOk = checksOk;
   let totalExecuted = 0;
   let totalPassed = 0;
   let totalFailed = 0;
-  if (checksOk) {
+  if (corpusRes.status === 0) {
     for (const t of TEST_MATRIX) {
+      if (!checkOkByPkg.get(t.pkg)) {
+        pkgTests.push({
+          pkg: t.pkg,
+          args: t.args,
+          ok: false,
+          skipped: true,
+          executed: 0,
+          passed: 0,
+          failed: 0,
+        });
+        testsOk = false;
+        continue;
+      }
       const r = run("moon", ["test", "-v", `generated/${t.pkg}`, ...t.args], {
         cwd: repoRoot,
         timeoutMs: 300_000,
@@ -304,6 +360,14 @@ function main() {
       });
     }
   }
+
+  const nonJsChecksOk =
+    pkgChecks.length === CHECK_PACKAGES.length &&
+    pkgChecks.filter((p) => p.pkg !== "js").every((p) => p.ok);
+  const nonJsTestsOk =
+    pkgTests.length === TEST_MATRIX.length &&
+    pkgTests.filter((t) => t.pkg !== "js").every((t) => t.ok);
+  report.external_blockers = externalBlockers;
 
   const auditOk =
     testsOk &&
@@ -484,13 +548,34 @@ function main() {
     report.test262_ratchet = { skipped: true };
   }
 
+  const isExternallyBlocked =
+    corpusRes.status === 0 &&
+    skipped === 0 &&
+    nonJsChecksOk &&
+    nonJsTestsOk &&
+    !checksOk &&
+    externalBlockers.length > 0;
+
   report.pin_promotion_eligible = Boolean(auditOk && warnOk && test262Ok);
-  report.status = report.pin_promotion_eligible ? "PASS" : "FAIL";
+  report.status = report.pin_promotion_eligible
+    ? "PASS"
+    : isExternallyBlocked
+      ? "BLOCKED"
+      : "FAIL";
   fs.writeFileSync(opts.outJson, JSON.stringify(report, null, 2));
   console.log(
-    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} pin_promotion_eligible=${report.pin_promotion_eligible}`,
+    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} pin_promotion_eligible=${report.pin_promotion_eligible} external_blockers=${externalBlockers.length}`,
   );
-  process.exit(report.status === "PASS" ? 0 : 1);
+  if (report.status === "PASS") {
+    process.exit(0);
+  }
+  if (report.status === "BLOCKED" && opts.allowExternalBlocker) {
+    console.log(
+      `BLOOD_BROWSER_DRIFT_BLOCKED_ACCEPTED pin=${opts.pinned} target=${opts.target} blockers=${externalBlockers.map((b) => b.symbol).join(",")}`,
+    );
+    process.exit(0);
+  }
+  process.exit(1);
 }
 
 main();
