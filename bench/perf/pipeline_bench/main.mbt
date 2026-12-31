@@ -192,15 +192,17 @@ fn run_stage_profile(
   for iter = 0; iter < total_runs; iter = iter + 1 {
     let t0 = js_now_ms()
     let mut tok_cnt = 0
+    let tokenized : Array[(String, Array[@blood.Token])] = []
     for inp in inputs {
       let toks = @blood.tokenize(inp.content, dialect~)
       tok_cnt = tok_cnt + toks.length()
+      tokenized.push((inp.path, toks))
     }
     let t1 = js_now_ms()
     let parsed_files : Array[(String, @blood.SourceFile)] = []
-    for inp in inputs {
-      let sf = @blood.parse(inp.content, dialect~)
-      parsed_files.push((inp.path, sf))
+    for pair in tokenized {
+      let sf = @blood.parse_tokens(pair.1)
+      parsed_files.push((pair.0, sf))
     }
     let t2 = js_now_ms()
     let mut fn_cnt = 0

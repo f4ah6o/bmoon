@@ -550,7 +550,7 @@ pub fn compile_project(
     if !has_unknown {
       ok_lex = ok_lex + 1
     }
-    let parsed = @blood.parse(inp.content, dialect=options.dialect)
+    let parsed = @blood.parse_tokens(toks)
     parsed_files.push((inp.path, parsed))
     total_items = total_items + parsed.items.length()
     let stats = @blood.analyze_file(parsed)

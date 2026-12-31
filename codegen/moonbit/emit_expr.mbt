@@ -326,19 +326,100 @@ fn qualify_ext_type(
 }
 
 ///|
-fn bind_cond_is_pattern(
+fn scoped_var_set(
+  var_types : Map[String, @ir.TypeRef],
+  undo : Array[(String, @ir.TypeRef?)],
+  k : String,
+  v : @ir.TypeRef,
+) -> Unit {
+  undo.push((k, var_types.get(k)))
+  var_types[k] = v
+}
+
+///|
+fn restore_var_scope(
+  var_types : Map[String, @ir.TypeRef],
+  undo : Array[(String, @ir.TypeRef?)],
+) -> Unit {
+  let mut i = undo.length() - 1
+  while i >= 0 {
+    let (k, prev) = undo[i]
+    match prev {
+      Some(v) => var_types[k] = v
+      None => var_types.remove(k)
+    }
+    i = i - 1
+  }
+}
+
+///|
+fn scoped_sb_set(
+  sb : Map[String, String],
+  undo : Array[(String, String?)],
+  k : String,
+  v : String,
+) -> Unit {
+  undo.push((k, sb.get(k)))
+  sb[k] = v
+}
+
+///|
+fn scoped_sb_remove(
+  sb : Map[String, String],
+  undo : Array[(String, String?)],
+  k : String,
+) -> Unit {
+  match sb.get(k) {
+    Some(prev) => {
+      undo.push((k, Some(prev)))
+      sb.remove(k)
+    }
+    None => ()
+  }
+}
+
+///|
+fn restore_sb_scope(
+  sb : Map[String, String],
+  undo : Array[(String, String?)],
+) -> Unit {
+  let mut i = undo.length() - 1
+  while i >= 0 {
+    let (k, prev) = undo[i]
+    match prev {
+      Some(v) => sb[k] = v
+      None => sb.remove(k)
+    }
+    i = i - 1
+  }
+}
+
+///|
+fn collect_cond_is_patterns(
   cond : @ir.Expr,
   ctx : EmitCtx,
-  out : Map[String, @ir.TypeRef],
+  out : Array[(@ir.Pattern, @ir.TypeRef)],
 ) -> Unit {
   match cond {
-    IsPattern(scrut, pat) =>
-      bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, out)
+    IsPattern(scrut, pat) => out.push((pat, infer_expr_type(scrut, ctx)))
     Binary("&&", lhs, rhs) => {
-      bind_cond_is_pattern(lhs, ctx, out)
-      bind_cond_is_pattern(rhs, ctx, out)
+      collect_cond_is_patterns(lhs, ctx, out)
+      collect_cond_is_patterns(rhs, ctx, out)
     }
     _ => ()
+  }
+}
+
+///|
+fn bind_cond_is_pattern_scoped(
+  cond : @ir.Expr,
+  ctx : EmitCtx,
+  undo : Array[(String, @ir.TypeRef?)],
+) -> Unit {
+  let pairs : Array[(@ir.Pattern, @ir.TypeRef)] = []
+  collect_cond_is_patterns(cond, ctx, pairs)
+  for pair in pairs {
+    bind_pat_var_types_scoped(pair.0, pair.1, ctx, undo)
   }
 }
 
@@ -1044,11 +1125,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
     Match(scrut, arms) => {
       let scrut_ty = infer_expr_type(scrut, ctx)
       for arm in arms {
-        let av : Map[String, @ir.TypeRef] = Map([])
-        ctx.var_types.each(fn(k, v) { av[k] = v })
-        bind_pat_var_types(arm.pat, scrut_ty, ctx, av)
-        let ac : EmitCtx = { ..ctx, var_types: av }
-        let at = infer_expr_type(arm.body, ac)
+        let undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, undo)
+        let at = infer_expr_type(arm.body, ctx)
+        restore_var_scope(ctx.var_types, undo)
         if at != @ir.Infer && at != @ir.Unit && at != @ir.Never {
           return at
         }
@@ -1966,12 +2046,14 @@ fn infer_loop_var_type_expr(
 }
 
 ///|
-fn infer_loop_var_type_block(
+fn infer_loop_var_type_block_from(
   blk : @ir.Block,
+  start_idx : Int,
   vname : String,
   ctx : EmitCtx,
 ) -> @ir.TypeRef {
-  for stmt in blk.stmts {
+  for j = start_idx; j < blk.stmts.length(); j = j + 1 {
+    let stmt = blk.stmts[j]
     let t = match stmt {
       Assign(_, lhs, rhs) => {
         let tl = infer_loop_var_type_expr(lhs, vname, ctx)
@@ -1999,6 +2081,15 @@ fn infer_loop_var_type_block(
     }
   }
   @ir.Infer
+}
+
+///|
+fn infer_loop_var_type_block(
+  blk : @ir.Block,
+  vname : String,
+  ctx : EmitCtx,
+) -> @ir.TypeRef {
+  infer_loop_var_type_block_from(blk, 0, vname, ctx)
 }
 
 ///|
@@ -2032,23 +2123,28 @@ fn emit_block_stmts_with_hint(
 }
 
 ///|
-fn bind_pat_var_types(
+fn bind_pat_var_types_scoped(
   pat : @ir.Pattern,
   scrut_ty : @ir.TypeRef,
   ctx : EmitCtx,
-  out : Map[String, @ir.TypeRef],
+  undo : Array[(String, @ir.TypeRef?)],
 ) -> Unit {
   let rscrut = resolve_alias_type(scrut_ty, ctx)
   match pat {
     PatIdent(vname, _) =>
       if rscrut != @ir.Infer {
-        out[vname] = rscrut
+        scoped_var_set(ctx.var_types, undo, vname, rscrut)
       }
     PatVariant(ename, vname, args, fields, _) => {
       if vname == "Err" && args.length() == 1 {
         match args[0] {
           PatIdent(err_name, _) => {
-            out[err_name] = @ir.Named("__bmoon_catch_err__", [])
+            scoped_var_set(
+              ctx.var_types,
+              undo,
+              err_name,
+              @ir.Named("__bmoon_catch_err__", []),
+            )
             return
           }
           _ => ()
@@ -2057,7 +2153,7 @@ fn bind_pat_var_types(
       if vname == "Some" && args.length() == 1 {
         match rscrut {
           @ir.Option(inner) => {
-            bind_pat_var_types(args[0], inner, ctx, out)
+            bind_pat_var_types_scoped(args[0], inner, ctx, undo)
             return
           }
           _ => ()
@@ -2066,7 +2162,7 @@ fn bind_pat_var_types(
       if vname == "Ok" && args.length() == 1 {
         match rscrut {
           @ir.Named("Result", [ok_t, _]) => {
-            bind_pat_var_types(args[0], ok_t, ctx, out)
+            bind_pat_var_types_scoped(args[0], ok_t, ctx, undo)
             return
           }
           _ => ()
@@ -2091,26 +2187,26 @@ fn bind_pat_var_types(
           Some(ts) => if i < ts.length() { ts[i] } else { @ir.Infer }
           None => @ir.Infer
         }
-        bind_pat_var_types(args[i], aty, ctx, out)
+        bind_pat_var_types_scoped(args[i], aty, ctx, undo)
       }
       for fpair in fields {
         match fpair.1 {
           PatIdent(bname, _) =>
             match ctx.error_field_types.get(vname + "." + fpair.0) {
-              Some(ft) => out[bname] = ft
+              Some(ft) => scoped_var_set(ctx.var_types, undo, bname, ft)
               None =>
                 match ctx.struct_defs.get(vname) {
                   Some(sd) =>
                     for fd in sd.fields {
                       if fd.name == fpair.0 {
-                        out[bname] = fd.ty
+                        scoped_var_set(ctx.var_types, undo, bname, fd.ty)
                         break
                       }
                     }
                   None => ()
                 }
             }
-          other => bind_pat_var_types(other, @ir.Infer, ctx, out)
+          other => bind_pat_var_types_scoped(other, @ir.Infer, ctx, undo)
         }
       }
     }
@@ -2119,27 +2215,27 @@ fn bind_pat_var_types(
         @ir.Tuple(etys) =>
           for i = 0; i < ps.length(); i = i + 1 {
             let et = if i < etys.length() { etys[i] } else { @ir.Infer }
-            bind_pat_var_types(ps[i], et, ctx, out)
+            bind_pat_var_types_scoped(ps[i], et, ctx, undo)
           }
         _ =>
           for p in ps {
-            bind_pat_var_types(p, @ir.Infer, ctx, out)
+            bind_pat_var_types_scoped(p, @ir.Infer, ctx, undo)
           }
       }
     PatArray(ps) =>
       match rscrut {
         @ir.Array(et) | @ir.FixedArray(et, _) =>
           for p in ps {
-            bind_pat_var_types(p, et, ctx, out)
+            bind_pat_var_types_scoped(p, et, ctx, undo)
           }
         _ =>
           for p in ps {
-            bind_pat_var_types(p, @ir.Infer, ctx, out)
+            bind_pat_var_types_scoped(p, @ir.Infer, ctx, undo)
           }
       }
     PatOr(ps) =>
       for p in ps {
-        bind_pat_var_types(p, rscrut, ctx, out)
+        bind_pat_var_types_scoped(p, rscrut, ctx, undo)
       }
     _ => ()
   }
@@ -2180,14 +2276,13 @@ fn emit_unit_expr(
       buf.write_char('}')
     }
     If(cond, tb, eb_opt) => {
-      let tb_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { tb_vars[k] = v })
-      bind_cond_is_pattern(cond, ctx, tb_vars)
-      let tb_ctx : EmitCtx = { ..ctx, var_types: tb_vars }
       buf.write_string("if ")
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      emit_unit_block_stmts(buf, tb, indent + 1, tb_ctx)
+      let tb_undo : Array[(String, @ir.TypeRef?)] = []
+      bind_cond_is_pattern_scoped(cond, ctx, tb_undo)
+      emit_unit_block_stmts(buf, tb, indent + 1, ctx)
+      restore_var_scope(ctx.var_types, tb_undo)
       emit_indent(buf, indent)
       buf.write_char('}')
       match eb_opt {
@@ -2204,12 +2299,12 @@ fn emit_unit_expr(
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
-      let arm_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
-      bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, arm_vars)
-      let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+      let scrut_ty = infer_expr_type(scrut, ctx)
+      let arm_undo : Array[(String, @ir.TypeRef?)] = []
+      bind_pat_var_types_scoped(pat, scrut_ty, ctx, arm_undo)
       buf.write_string(" => {\n")
-      emit_unit_block_stmts(buf, tb, indent + 2, arm_ctx)
+      emit_unit_block_stmts(buf, tb, indent + 2, ctx)
+      restore_var_scope(ctx.var_types, arm_undo)
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent + 1)
@@ -2223,25 +2318,25 @@ fn emit_unit_expr(
       buf.write_char('}')
     }
     Match(scrut, arms) => {
+      let scrut_ty = infer_expr_type(scrut, ctx)
       buf.write_string("match ")
       emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       for arm in arms {
         emit_indent(buf, indent + 1)
         emit_pattern(buf, arm.pat, ctx)
-        let arm_vars : Map[String, @ir.TypeRef] = Map([])
-        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
-        bind_pat_var_types(arm.pat, infer_expr_type(scrut, ctx), ctx, arm_vars)
-        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+        let arm_undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, arm_undo)
         match arm.guard_expr {
           Some(g) => {
             buf.write_string(" if ")
-            emit_expr(buf, g, indent + 1, arm_ctx)
+            emit_expr(buf, g, indent + 1, ctx)
           }
           None => ()
         }
         buf.write_string(" => ")
-        emit_unit_expr(buf, arm.body, indent + 1, arm_ctx)
+        emit_unit_expr(buf, arm.body, indent + 1, ctx)
+        restore_var_scope(ctx.var_types, arm_undo)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -2272,29 +2367,73 @@ fn emit_block_stmts(
 }
 
 ///|
-fn expr_calls_str_byte_in_loop(e : @ir.Expr, name : String, in_loop : Bool) -> Bool {
+fn collect_expr_mutations(
+  e : @ir.Expr,
+  stmt_idx : Int,
+  ctx : EmitCtx,
+  last_uncond : Map[String, Int],
+  last_str_push : Map[String, Int],
+  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+) -> Unit {
   match e {
-    Call(Field(Var(v), "byte"), _, args) => {
-      if in_loop && v == name && args.length() == 1 {
-        return true
-      }
-      for a in args {
-        if expr_calls_str_byte_in_loop(a.value, name, in_loop) {
-          return true
-        }
-      }
-      false
-    }
     Call(callee, _, args) => {
-      if expr_calls_str_byte_in_loop(callee, name, in_loop) {
-        return true
-      }
-      for a in args {
-        if expr_calls_str_byte_in_loop(a.value, name, in_loop) {
-          return true
+      match ir_expr_chain_parts(callee) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          if (dotted == "std.text.push_u64" ||
+              dotted == "std.text.push_i64" ||
+              dotted == "std.text.push_scalar" ||
+              dotted == "std.text.push_f64_shortest_compact" ||
+              dotted == "std.mem.take" ||
+              dotted == "std.mem.replace" ||
+              dotted == "std.mem.swap") &&
+            args.length() >= 1 {
+            match unwrap_ref_var(args[0].value) {
+              Some(v) => last_uncond[v] = stmt_idx
+              None => ()
+            }
+            if dotted == "std.mem.swap" && args.length() >= 2 {
+              match unwrap_ref_var(args[1].value) {
+                Some(v) => last_uncond[v] = stmt_idx
+                None => ()
+              }
+            }
+          }
         }
+        None => ()
       }
-      false
+      match callee {
+        Field(Var(v), "push") | Field(Var(v), "push_scalar") =>
+          last_str_push[v] = stmt_idx
+        _ => ()
+      }
+      collect_expr_mutations(
+        callee, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      let ref_flags : Array[Bool]? = match callee {
+        Var(fn_name) => ctx.fn_ref_params.get(fn_name)
+        _ => None
+      }
+      for i = 0; i < args.length(); i = i + 1 {
+        match ref_flags {
+          Some(flags) =>
+            if i < flags.length() && flags[i] {
+              match unwrap_ref_var(args[i].value) {
+                Some(v) => last_uncond[v] = stmt_idx
+                None => ()
+              }
+            }
+          None => ()
+        }
+        collect_expr_mutations(
+          args[i].value,
+          stmt_idx,
+          ctx,
+          last_uncond,
+          last_str_push,
+          tuple_muts,
+        )
+      }
     }
     Unary(_, inner)
     | Field(inner, _)
@@ -2304,115 +2443,418 @@ fn expr_calls_str_byte_in_loop(e : @ir.Expr, name : String, in_loop : Bool) -> B
     | Raise(inner)
     | Propagate(inner)
     | Assert(inner)
-    | Perform(inner) => expr_calls_str_byte_in_loop(inner, name, in_loop)
-    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
-      expr_calls_str_byte_in_loop(a, name, in_loop) ||
-      expr_calls_str_byte_in_loop(b, name, in_loop)
-    TupleExpr(es) | ArrayLit(es) => {
-      for x in es {
-        if expr_calls_str_byte_in_loop(x, name, in_loop) {
-          return true
-        }
-      }
-      false
+    | Perform(inner) =>
+      collect_expr_mutations(
+        inner, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      collect_expr_mutations(
+        a, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_expr_mutations(
+        b, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
     }
-    BlockExpr(blk) | WithContext(_, blk) =>
-      block_calls_str_byte_in_loop(blk, name, in_loop)
-    LoopExpr(_, blk) => block_calls_str_byte_in_loop(blk, name, true)
-    If(c, tb, eb) | IfLet(_, c, tb, eb) =>
-      expr_calls_str_byte_in_loop(c, name, in_loop) ||
-      block_calls_str_byte_in_loop(tb, name, in_loop) ||
-      (match eb {
-        Some(x) => expr_calls_str_byte_in_loop(x, name, in_loop)
-        None => false
-      })
-    Match(scrut, arms) => {
-      if expr_calls_str_byte_in_loop(scrut, name, in_loop) {
-        return true
+    TupleExpr(es) | ArrayLit(es) =>
+      for x in es {
+        collect_expr_mutations(
+          x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+        )
       }
-      for arm in arms {
-        if expr_calls_str_byte_in_loop(arm.body, name, in_loop) {
-          return true
+    ListComp(body, _, iter, g) => {
+      collect_expr_mutations(
+        body, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_expr_mutations(
+        iter, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      match g {
+        Some(x) =>
+          collect_expr_mutations(
+            x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    }
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(v) =>
+            collect_expr_mutations(
+              v, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+            )
+          None => ()
         }
       }
-      false
+      match spread {
+        Some(s) =>
+          collect_expr_mutations(
+            s, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    }
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      collect_block_mutations(
+        blk, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    If(c, tb, eb) | IfLet(_, c, tb, eb) => {
+      collect_expr_mutations(
+        c, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_block_mutations(
+        tb, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      match eb {
+        Some(x) =>
+          collect_expr_mutations(
+            x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    }
+    Match(scrut, arms) => {
+      collect_expr_mutations(
+        scrut, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) =>
+            collect_expr_mutations(
+              g, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+            )
+          None => ()
+        }
+        collect_expr_mutations(
+          arm.body,
+          stmt_idx,
+          ctx,
+          last_uncond,
+          last_str_push,
+          tuple_muts,
+        )
+      }
     }
     TryCatch(blk, arms) => {
-      if block_calls_str_byte_in_loop(blk, name, in_loop) {
-        return true
-      }
+      collect_block_mutations(
+        blk, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
       for arm in arms {
-        if expr_calls_str_byte_in_loop(arm.body, name, in_loop) {
-          return true
-        }
+        collect_expr_mutations(
+          arm.body,
+          stmt_idx,
+          ctx,
+          last_uncond,
+          last_str_push,
+          tuple_muts,
+        )
       }
-      false
     }
-    Closure(_, _, body) => expr_calls_str_byte_in_loop(body, name, false)
-    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) =>
-      expr_calls_str_byte_in_loop(c, name, true) ||
-      block_calls_str_byte_in_loop(blk, name, true)
-    _ => false
+    Closure(_, _, body) =>
+      collect_expr_mutations(
+        body, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+      collect_expr_mutations(
+        c, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_block_mutations(
+        blk, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    }
+    Range(s, e, _) => {
+      match s {
+        Some(x) =>
+          collect_expr_mutations(
+            x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+      match e {
+        Some(x) =>
+          collect_expr_mutations(
+            x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    }
+    Resume(e_opt) | ReturnExpr(e_opt) | BreakExpr(_, e_opt) =>
+      match e_opt {
+        Some(x) =>
+          collect_expr_mutations(
+            x, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    _ => ()
   }
 }
 
 ///|
-fn block_calls_str_byte_in_loop(blk : @ir.Block, name : String, in_loop : Bool) -> Bool {
-  for stmt in blk.stmts {
-    let hit = match stmt {
-      Assign(_, lhs, rhs) =>
-        expr_calls_str_byte_in_loop(lhs, name, in_loop) ||
-        expr_calls_str_byte_in_loop(rhs, name, in_loop)
-      Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
-        let ihit = (match init_opt {
-          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
-          None => false
-        }) ||
-        (match else_opt {
-          Some(b) => block_calls_str_byte_in_loop(b, name, in_loop)
-          None => false
-        })
-        if ihit {
-          return true
-        }
-        if bname == name {
-          return false
-        }
-        false
-      }
-      Let(_, _, _, init_opt, else_opt) =>
-        (match init_opt {
-          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
-          None => false
-        }) ||
-        (match else_opt {
-          Some(b) => block_calls_str_byte_in_loop(b, name, in_loop)
-          None => false
-        })
-      TryFinally(body, defers) => {
-        let mut dhit = block_calls_str_byte_in_loop(body, name, in_loop)
-        for d in defers {
-          if expr_calls_str_byte_in_loop(d, name, in_loop) {
-            dhit = true
+fn collect_stmt_mutations(
+  stmt : @ir.Stmt,
+  stmt_idx : Int,
+  ctx : EmitCtx,
+  last_uncond : Map[String, Int],
+  last_str_push : Map[String, Int],
+  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+) -> Unit {
+  match stmt {
+    Assign(op, lhs, rhs) => {
+      match lhs {
+        Var(v) => last_uncond[v] = stmt_idx
+        _ if op == "=" =>
+          match unwrap_tuple_field_chain(lhs) {
+            Some((@ir.Var(v), indices)) =>
+              match tuple_muts.get(v) {
+                Some(arr) => arr.push((stmt_idx, indices))
+                None => tuple_muts[v] = [(stmt_idx, indices)]
+              }
+            _ => ()
           }
+        _ => ()
+      }
+      collect_expr_mutations(
+        lhs, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_expr_mutations(
+        rhs, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    }
+    Let(_, _, _, init_opt, else_opt) => {
+      match init_opt {
+        Some(e) =>
+          collect_expr_mutations(
+            e, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+      match else_opt {
+        Some(b) =>
+          collect_block_mutations(
+            b, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    }
+    TryFinally(body, defers) => {
+      collect_block_mutations(
+        body, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      for d in defers {
+        collect_expr_mutations(
+          d, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+        )
+      }
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) =>
+          collect_expr_mutations(
+            e, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+          )
+        None => ()
+      }
+    Continue(_) => ()
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) => {
+      collect_expr_mutations(
+        c, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_block_mutations(
+        b, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    }
+    Loop(_, b) =>
+      collect_block_mutations(
+        b, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    ExprStmt(e) =>
+      collect_expr_mutations(
+        e, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+  }
+}
+
+///|
+fn collect_block_mutations(
+  blk : @ir.Block,
+  stmt_idx : Int,
+  ctx : EmitCtx,
+  last_uncond : Map[String, Int],
+  last_str_push : Map[String, Int],
+  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+) -> Unit {
+  for stmt in blk.stmts {
+    collect_stmt_mutations(
+      stmt, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+    )
+  }
+}
+
+///|
+fn collect_str_byte_in_loop_expr(
+  e : @ir.Expr,
+  in_loop : Bool,
+  shadowed : Map[String, Bool],
+  out : Map[String, Bool],
+) -> Unit {
+  match e {
+    Call(Field(Var(v), "byte"), _, args) => {
+      if in_loop && args.length() == 1 && !shadowed.contains(v) {
+        out[v] = true
+      }
+      for a in args {
+        collect_str_byte_in_loop_expr(a.value, in_loop, shadowed, out)
+      }
+    }
+    Call(callee, _, args) => {
+      collect_str_byte_in_loop_expr(callee, in_loop, shadowed, out)
+      for a in args {
+        collect_str_byte_in_loop_expr(a.value, in_loop, shadowed, out)
+      }
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | IsPattern(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) =>
+      collect_str_byte_in_loop_expr(inner, in_loop, shadowed, out)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      collect_str_byte_in_loop_expr(a, in_loop, shadowed, out)
+      collect_str_byte_in_loop_expr(b, in_loop, shadowed, out)
+    }
+    TupleExpr(es) | ArrayLit(es) =>
+      for x in es {
+        collect_str_byte_in_loop_expr(x, in_loop, shadowed, out)
+      }
+    BlockExpr(blk) | WithContext(_, blk) =>
+      collect_str_byte_in_loop_block(blk, in_loop, shadowed, out)
+    LoopExpr(_, blk) => collect_str_byte_in_loop_block(blk, true, shadowed, out)
+    If(c, tb, eb) | IfLet(_, c, tb, eb) => {
+      collect_str_byte_in_loop_expr(c, in_loop, shadowed, out)
+      collect_str_byte_in_loop_block(tb, in_loop, shadowed, out)
+      match eb {
+        Some(x) => collect_str_byte_in_loop_expr(x, in_loop, shadowed, out)
+        None => ()
+      }
+    }
+    Match(scrut, arms) => {
+      collect_str_byte_in_loop_expr(scrut, in_loop, shadowed, out)
+      for arm in arms {
+        collect_str_byte_in_loop_expr(arm.body, in_loop, shadowed, out)
+      }
+    }
+    TryCatch(blk, arms) => {
+      collect_str_byte_in_loop_block(blk, in_loop, shadowed, out)
+      for arm in arms {
+        collect_str_byte_in_loop_expr(arm.body, in_loop, shadowed, out)
+      }
+    }
+    Closure(_, _, body) =>
+      collect_str_byte_in_loop_expr(body, false, shadowed, out)
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+      collect_str_byte_in_loop_expr(c, true, shadowed, out)
+      collect_str_byte_in_loop_block(blk, true, shadowed, out)
+    }
+    _ => ()
+  }
+}
+
+///|
+fn collect_str_byte_in_loop_block(
+  blk : @ir.Block,
+  in_loop : Bool,
+  shadowed : Map[String, Bool],
+  out : Map[String, Bool],
+) -> Unit {
+  let added_shadows : Array[String] = []
+  for stmt in blk.stmts {
+    match stmt {
+      Assign(_, lhs, rhs) => {
+        collect_str_byte_in_loop_expr(lhs, in_loop, shadowed, out)
+        collect_str_byte_in_loop_expr(rhs, in_loop, shadowed, out)
+      }
+      Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
+        match init_opt {
+          Some(e) => collect_str_byte_in_loop_expr(e, in_loop, shadowed, out)
+          None => ()
         }
-        dhit
+        match else_opt {
+          Some(b) => collect_str_byte_in_loop_block(b, in_loop, shadowed, out)
+          None => ()
+        }
+        if !shadowed.contains(bname) {
+          shadowed[bname] = true
+          added_shadows.push(bname)
+        }
+      }
+      Let(_, _, _, init_opt, else_opt) => {
+        match init_opt {
+          Some(e) => collect_str_byte_in_loop_expr(e, in_loop, shadowed, out)
+          None => ()
+        }
+        match else_opt {
+          Some(b) => collect_str_byte_in_loop_block(b, in_loop, shadowed, out)
+          None => ()
+        }
+      }
+      TryFinally(body, defers) => {
+        collect_str_byte_in_loop_block(body, in_loop, shadowed, out)
+        for d in defers {
+          collect_str_byte_in_loop_expr(d, in_loop, shadowed, out)
+        }
       }
       Return(e_opt) | Break(_, e_opt) =>
         match e_opt {
-          Some(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
-          None => false
+          Some(e) => collect_str_byte_in_loop_expr(e, in_loop, shadowed, out)
+          None => ()
         }
-      Continue(_) => false
-      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
-        expr_calls_str_byte_in_loop(c, name, true) ||
-        block_calls_str_byte_in_loop(b, name, true)
-      Loop(_, b) => block_calls_str_byte_in_loop(b, name, true)
-      ExprStmt(e) => expr_calls_str_byte_in_loop(e, name, in_loop)
+      Continue(_) => ()
+      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) => {
+        collect_str_byte_in_loop_expr(c, true, shadowed, out)
+        collect_str_byte_in_loop_block(b, true, shadowed, out)
+      }
+      Loop(_, b) => collect_str_byte_in_loop_block(b, true, shadowed, out)
+      ExprStmt(e) => collect_str_byte_in_loop_expr(e, in_loop, shadowed, out)
     }
-    if hit {
+  }
+  for s in added_shadows {
+    shadowed.remove(s)
+  }
+}
+
+///|
+fn is_mutated_after(
+  vname : String,
+  idx : Int,
+  ctx : EmitCtx,
+  last_uncond : Map[String, Int],
+  last_str_push : Map[String, Int],
+  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+) -> Bool {
+  match last_uncond.get(vname) {
+    Some(last_j) if last_j > idx => return true
+    _ => ()
+  }
+  match last_str_push.get(vname) {
+    Some(last_j) if last_j > idx && lookup_var_type(ctx, vname) == Some(@ir.Str) =>
       return true
+    _ => ()
+  }
+  match tuple_muts.get(vname) {
+    Some(entries) => {
+      let vty = infer_expr_type(@ir.Var(vname), ctx)
+      for pair in entries {
+        if pair.0 > idx && resolve_tuple_elem_type(vty, pair.1, ctx) is Some(_) {
+          return true
+        }
+      }
     }
+    None => ()
   }
   false
 }
@@ -2430,12 +2872,111 @@ fn emit_block_stmts_impl(
     buf.write_string("()\n")
     return
   }
-  let blk_vars : Map[String, @ir.TypeRef] = Map([])
-  ctx.var_types.each(fn(k, v) { blk_vars[k] = v })
-  let blk_sb : Map[String, String] = Map([])
-  ctx.str_byte_locals.each(fn(k, v) { blk_sb[k] = v })
-  let blk_ctx : EmitCtx = { ..ctx, var_types: blk_vars, str_byte_locals: blk_sb }
   let n = blk.stmts.length()
+  let last_uncond_mut : Map[String, Int] = Map([])
+  let last_str_push_mut : Map[String, Int] = Map([])
+  let tuple_assign_muts : Map[String, Array[(Int, Array[Int])]] = Map([])
+  let let_uses_byte : Array[Bool] = Array::make(n, false)
+  if n > 1 {
+    for j = 0; j < n; j = j + 1 {
+      collect_stmt_mutations(
+        blk.stmts[j],
+        j,
+        ctx,
+        last_uncond_mut,
+        last_str_push_mut,
+        tuple_assign_muts,
+      )
+    }
+    let live_byte_use : Map[String, Bool] = Map([])
+    let empty_shadow : Map[String, Bool] = Map([])
+    let mut j = n - 1
+    while j >= 0 {
+      match blk.stmts[j] {
+        Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
+          let_uses_byte[j] = live_byte_use.contains(bname)
+          live_byte_use.remove(bname)
+          match init_opt {
+            Some(e) =>
+              collect_str_byte_in_loop_expr(e, false, empty_shadow, live_byte_use)
+            None => ()
+          }
+          match else_opt {
+            Some(b) =>
+              collect_str_byte_in_loop_block(
+                b, false, empty_shadow, live_byte_use,
+              )
+            None => ()
+          }
+        }
+        other =>
+          match other {
+            Assign(_, lhs, rhs) => {
+              collect_str_byte_in_loop_expr(
+                lhs, false, empty_shadow, live_byte_use,
+              )
+              collect_str_byte_in_loop_expr(
+                rhs, false, empty_shadow, live_byte_use,
+              )
+            }
+            Let(_, _, _, init_opt, else_opt) => {
+              match init_opt {
+                Some(e) =>
+                  collect_str_byte_in_loop_expr(
+                    e, false, empty_shadow, live_byte_use,
+                  )
+                None => ()
+              }
+              match else_opt {
+                Some(b) =>
+                  collect_str_byte_in_loop_block(
+                    b, false, empty_shadow, live_byte_use,
+                  )
+                None => ()
+              }
+            }
+            TryFinally(body, defers) => {
+              collect_str_byte_in_loop_block(
+                body, false, empty_shadow, live_byte_use,
+              )
+              for d in defers {
+                collect_str_byte_in_loop_expr(
+                  d, false, empty_shadow, live_byte_use,
+                )
+              }
+            }
+            Return(e_opt) | Break(_, e_opt) =>
+              match e_opt {
+                Some(e) =>
+                  collect_str_byte_in_loop_expr(
+                    e, false, empty_shadow, live_byte_use,
+                  )
+                None => ()
+              }
+            Continue(_) => ()
+            While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) => {
+              collect_str_byte_in_loop_expr(
+                c, true, empty_shadow, live_byte_use,
+              )
+              collect_str_byte_in_loop_block(
+                b, true, empty_shadow, live_byte_use,
+              )
+            }
+            Loop(_, b) =>
+              collect_str_byte_in_loop_block(
+                b, true, empty_shadow, live_byte_use,
+              )
+            ExprStmt(e) =>
+              collect_str_byte_in_loop_expr(
+                e, false, empty_shadow, live_byte_use,
+              )
+          }
+      }
+      j = j - 1
+    }
+  }
+  let var_undo : Array[(String, @ir.TypeRef?)] = []
+  let sb_undo : Array[(String, String?)] = []
   for idx = 0; idx < n; idx = idx + 1 {
     let stmt = blk.stmts[idx]
     match stmt {
@@ -2449,19 +2990,19 @@ fn emit_block_stmts_impl(
         let sname = if enum_name.length() > 0 {
           rewrite_pkg_qualified(
             enum_name + "." + variant_name,
-            blk_ctx.pkg_imports,
+            ctx.pkg_imports,
             Map([]),
           )
         } else {
-          rewrite_pkg_qualified(variant_name, blk_ctx.pkg_imports, Map([]))
+          rewrite_pkg_qualified(variant_name, ctx.pkg_imports, Map([]))
         }
-        match blk_ctx.struct_defs.get(sname) {
+        match ctx.struct_defs.get(sname) {
           Some(sd) => {
             emit_indent(buf, indent)
             buf.write_string("let _ds_")
             buf.write_string(idx.to_string())
             buf.write_string(" = ")
-            emit_expr(buf, init, indent, blk_ctx)
+            emit_expr(buf, init, indent, ctx)
             buf.write_char('\n')
             for fpair in fields {
               let fname = fpair.0
@@ -2471,17 +3012,18 @@ fn emit_block_stmts_impl(
               }
               for fd in sd.fields {
                 if fd.name == fname {
-                  blk_vars[bname] = fd.ty
+                  scoped_var_set(ctx.var_types, var_undo, bname, fd.ty)
                   break
                 }
               }
-              let mut need_mut = false
-              for j = idx + 1; j < n; j = j + 1 {
-                if stmt_directly_mutates_var(blk.stmts[j], bname, blk_ctx) {
-                  need_mut = true
-                  break
-                }
-              }
+              let need_mut = is_mutated_after(
+                bname,
+                idx,
+                ctx,
+                last_uncond_mut,
+                last_str_push_mut,
+                tuple_assign_muts,
+              )
               emit_indent(buf, indent)
               buf.write_string("let ")
               if need_mut {
@@ -2495,28 +3037,25 @@ fn emit_block_stmts_impl(
               buf.write_char('\n')
             }
           }
-          None => emit_stmt(buf, stmt, indent, blk_ctx)
+          None => emit_stmt(buf, stmt, indent, ctx)
         }
       }
       Let(PatTuple(ps), _is_mut, _ty, Some(init), None) => {
-        bind_pat_var_types(
-          PatTuple(ps),
-          infer_expr_type(init, blk_ctx),
-          blk_ctx,
-          blk_vars,
-        )
+        let init_ty = infer_expr_type(init, ctx)
+        bind_pat_var_types_scoped(PatTuple(ps), init_ty, ctx, var_undo)
         let mut any_mut = false
         let mut_flags : Array[Bool] = []
         for p in ps {
           let m = match p {
             PatIdent(vname, _) => {
-              let mut fm = false
-              for j = idx + 1; j < n; j = j + 1 {
-                if stmt_directly_mutates_var(blk.stmts[j], vname, blk_ctx) {
-                  fm = true
-                  break
-                }
-              }
+              let fm = is_mutated_after(
+                vname,
+                idx,
+                ctx,
+                last_uncond_mut,
+                last_str_push_mut,
+                tuple_assign_muts,
+              )
               if fm {
                 any_mut = true
               }
@@ -2540,11 +3079,11 @@ fn emit_block_stmts_impl(
                 buf.write_char('_')
                 buf.write_string(k.to_string())
               }
-              _ => emit_pattern(buf, ps[k], blk_ctx)
+              _ => emit_pattern(buf, ps[k], ctx)
             }
           }
           buf.write_string(") = ")
-          emit_expr(buf, init, indent, blk_ctx)
+          emit_expr(buf, init, indent, ctx)
           buf.write_char('\n')
           for k = 0; k < ps.length(); k = k + 1 {
             match ps[k] {
@@ -2565,7 +3104,7 @@ fn emit_block_stmts_impl(
             }
           }
         } else {
-          emit_stmt(buf, stmt, indent, blk_ctx)
+          emit_stmt(buf, stmt, indent, ctx)
         }
       }
       Let(PatIdent(name, _), _is_mut, ty, init_opt, else_opt) => {
@@ -2573,7 +3112,7 @@ fn emit_block_stmts_impl(
           ty
         } else {
           match init_opt {
-            Some(init) => infer_expr_type(init, blk_ctx)
+            Some(init) => infer_expr_type(init, ctx)
             None => @ir.Infer
           }
         }
@@ -2581,14 +3120,11 @@ fn emit_block_stmts_impl(
         if inferred_ty == @ir.Infer {
           match init_opt {
             Some(IntLit(_)) | Some(Binary(_, _, _)) | Some(If(_, _, _)) => {
-              let rest : Array[@ir.Stmt] = []
-              for j = idx + 1; j < n; j = j + 1 {
-                rest.push(blk.stmts[j])
-              }
-              let used_ty = infer_loop_var_type_block(
-                { stmts: rest },
+              let used_ty = infer_loop_var_type_block_from(
+                blk,
+                idx + 1,
                 name,
-                blk_ctx,
+                ctx,
               )
               if used_ty != @ir.Infer {
                 inferred_ty = used_ty
@@ -2599,16 +3135,17 @@ fn emit_block_stmts_impl(
           }
         }
         if inferred_ty != @ir.Infer {
-          blk_vars[name] = inferred_ty
+          scoped_var_set(ctx.var_types, var_undo, name, inferred_ty)
         }
-        let mut need_mut = false
-        for j = idx + 1; j < n; j = j + 1 {
-          if stmt_directly_mutates_var(blk.stmts[j], name, blk_ctx) {
-            need_mut = true
-            break
-          }
-        }
-        blk_sb.remove(name)
+        let need_mut = is_mutated_after(
+          name,
+          idx,
+          ctx,
+          last_uncond_mut,
+          last_str_push_mut,
+          tuple_assign_muts,
+        )
+        scoped_sb_remove(ctx.str_byte_locals, sb_undo, name)
         emit_stmt(
           buf,
           @ir.Let(
@@ -2619,71 +3156,47 @@ fn emit_block_stmts_impl(
             else_opt,
           ),
           indent,
-          blk_ctx,
+          ctx,
         )
-        if !need_mut && inferred_ty == @ir.Str && init_opt is Some(_) {
-          let mut uses_byte = false
-          for j = idx + 1; j < n; j = j + 1 {
-            match blk.stmts[j] {
-              Let(PatIdent(bname, _), _, _, init_opt, else_opt) => {
-                let ihit = (match init_opt {
-                  Some(e) => expr_calls_str_byte_in_loop(e, name, false)
-                  None => false
-                }) ||
-                (match else_opt {
-                  Some(b) => block_calls_str_byte_in_loop(b, name, false)
-                  None => false
-                })
-                if ihit {
-                  uses_byte = true
-                  break
-                }
-                if bname == name {
-                  break
-                }
-              }
-              _ =>
-                if block_calls_str_byte_in_loop({ stmts: [blk.stmts[j]] }, name, false) {
-                  uses_byte = true
-                  break
-                }
-            }
-          }
-          if uses_byte {
-            let esc = escape_ident(name)
-            let sb_name = "_bmoon_sb_" + esc + "_" + idx.to_string()
-            emit_indent(buf, indent)
-            buf.write_string("let ")
-            buf.write_string(sb_name)
-            buf.write_string(" : Array[Byte] = {\n")
-            emit_indent(buf, indent + 2)
-            buf.write_string("let mut _bmoon_asc = true\n")
-            emit_indent(buf, indent + 2)
-            buf.write_string("let _bmoon_sn = ")
-            buf.write_string(esc)
-            buf.write_string(".length()\n")
-            emit_indent(buf, indent + 2)
-            buf.write_string("for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n")
-            emit_indent(buf, indent + 4)
-            buf.write_string("if ")
-            buf.write_string(esc)
-            buf.write_string(".code_unit_at(_bmoon_u).to_int() > 0x7f {\n")
-            emit_indent(buf, indent + 6)
-            buf.write_string("_bmoon_asc = false\n")
-            emit_indent(buf, indent + 6)
-            buf.write_string("break\n")
-            emit_indent(buf, indent + 4)
-            buf.write_string("}\n")
-            emit_indent(buf, indent + 2)
-            buf.write_string("}\n")
-            emit_indent(buf, indent + 2)
-            buf.write_string("if _bmoon_asc { [] } else { @runtime.bytes_of_str(")
-            buf.write_string(esc)
-            buf.write_string(") }\n")
-            emit_indent(buf, indent)
-            buf.write_string("}\n")
-            blk_sb[name] = sb_name
-          }
+        if !need_mut &&
+          inferred_ty == @ir.Str &&
+          init_opt is Some(_) &&
+          let_uses_byte[idx] {
+          let esc = escape_ident(name)
+          let sb_name = "_bmoon_sb_" + esc + "_" + idx.to_string()
+          emit_indent(buf, indent)
+          buf.write_string("let ")
+          buf.write_string(sb_name)
+          buf.write_string(" : Array[Byte] = {\n")
+          emit_indent(buf, indent + 2)
+          buf.write_string("let mut _bmoon_asc = true\n")
+          emit_indent(buf, indent + 2)
+          buf.write_string("let _bmoon_sn = ")
+          buf.write_string(esc)
+          buf.write_string(".length()\n")
+          emit_indent(buf, indent + 2)
+          buf.write_string(
+            "for _bmoon_u = 0; _bmoon_u < _bmoon_sn; _bmoon_u = _bmoon_u + 1 {\n",
+          )
+          emit_indent(buf, indent + 4)
+          buf.write_string("if ")
+          buf.write_string(esc)
+          buf.write_string(".code_unit_at(_bmoon_u).to_int() > 0x7f {\n")
+          emit_indent(buf, indent + 6)
+          buf.write_string("_bmoon_asc = false\n")
+          emit_indent(buf, indent + 6)
+          buf.write_string("break\n")
+          emit_indent(buf, indent + 4)
+          buf.write_string("}\n")
+          emit_indent(buf, indent + 2)
+          buf.write_string("}\n")
+          emit_indent(buf, indent + 2)
+          buf.write_string("if _bmoon_asc { [] } else { @runtime.bytes_of_str(")
+          buf.write_string(esc)
+          buf.write_string(") }\n")
+          emit_indent(buf, indent)
+          buf.write_string("}\n")
+          scoped_sb_set(ctx.str_byte_locals, sb_undo, name, sb_name)
         }
       }
       Let(
@@ -2693,11 +3206,12 @@ fn emit_block_stmts_impl(
         Some(init),
         Some(_),
       ) => {
-        match infer_expr_type(init, blk_ctx) {
-          @ir.Option(inner) => blk_vars[vname] = inner
+        match infer_expr_type(init, ctx) {
+          @ir.Option(inner) =>
+            scoped_var_set(ctx.var_types, var_undo, vname, inner)
           _ => ()
         }
-        emit_stmt(buf, stmt, indent, blk_ctx)
+        emit_stmt(buf, stmt, indent, ctx)
       }
       Let(
         PatVariant(_, "Err", [PatIdent(vname, _)], _, _),
@@ -2706,35 +3220,42 @@ fn emit_block_stmts_impl(
         Some(_),
         Some(_),
       ) => {
-        blk_vars[vname] = @ir.Named("__bmoon_catch_err__", [])
-        emit_stmt(buf, stmt, indent, blk_ctx)
+        scoped_var_set(
+          ctx.var_types,
+          var_undo,
+          vname,
+          @ir.Named("__bmoon_catch_err__", []),
+        )
+        emit_stmt(buf, stmt, indent, ctx)
       }
       ExprStmt(e) =>
         if idx < n - 1 || is_unit {
           emit_indent(buf, indent)
-          emit_unit_expr(buf, e, indent, blk_ctx)
+          emit_unit_expr(buf, e, indent, ctx)
           buf.write_char('\n')
-        } else if needs_value_copy(e, blk_ctx) {
+        } else if needs_value_copy(e, ctx) {
           emit_indent(buf, indent)
           buf.write_char('(')
-          emit_expr(buf, e, indent, blk_ctx)
+          emit_expr(buf, e, indent, ctx)
           buf.write_string(")._bmoon_copy()\n")
         } else {
-          emit_stmt(buf, stmt, indent, blk_ctx)
+          emit_stmt(buf, stmt, indent, ctx)
         }
       Loop(_, body) =>
         if idx == n - 1 {
           emit_indent(buf, indent)
           buf.write_string("while true {\n")
-          emit_block_stmts(buf, body, indent + 1, blk_ctx)
+          emit_block_stmts(buf, body, indent + 1, ctx)
           emit_indent(buf, indent)
           buf.write_string("} nobreak { abort(\"unreachable\") }\n")
         } else {
-          emit_stmt(buf, stmt, indent, blk_ctx)
+          emit_stmt(buf, stmt, indent, ctx)
         }
-      _ => emit_stmt(buf, stmt, indent, blk_ctx)
+      _ => emit_stmt(buf, stmt, indent, ctx)
     }
   }
+  restore_sb_scope(ctx.str_byte_locals, sb_undo)
+  restore_var_scope(ctx.var_types, var_undo)
 }
 
 ///|
@@ -3178,11 +3699,12 @@ fn emit_stmt(
       emit_indent(buf, indent + 2)
       emit_pattern(buf, pat, ctx)
       buf.write_string(" => {\n")
-      let wl_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { wl_vars[k] = v })
-      bind_pat_var_types(pat, infer_expr_type(expr, ctx), ctx, wl_vars)
-      let wl_ctx : EmitCtx = { ..ctx, var_types: wl_vars, loop_defer_depth: ctx.active_defers.length() }
+      let expr_ty = infer_expr_type(expr, ctx)
+      let wl_undo : Array[(String, @ir.TypeRef?)] = []
+      bind_pat_var_types_scoped(pat, expr_ty, ctx, wl_undo)
+      let wl_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
       emit_unit_block_stmts(buf, body, indent + 3, wl_ctx)
+      restore_var_scope(ctx.var_types, wl_undo)
       emit_indent(buf, indent + 2)
       buf.write_string("}\n")
       emit_indent(buf, indent + 2)
@@ -3195,9 +3717,8 @@ fn emit_stmt(
     For(_, pat, iter, body) => {
       emit_indent(buf, indent)
       buf.write_string("for ")
-      let loop_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { loop_vars[k] = v })
       let mut range_hint : @ir.TypeRef = @ir.Infer
+      let mut iter_elem_ty : @ir.TypeRef? = None
       match iter {
         Range(s_opt, e_opt, _) => {
           let rt = match e_opt {
@@ -3217,7 +3738,7 @@ fn emit_stmt(
         _ =>
           match resolve_alias_type(infer_expr_type(iter, ctx), ctx) {
             @ir.Array(elem) | @ir.FixedArray(elem, _) =>
-              bind_pat_var_types(pat, elem, ctx, loop_vars)
+              iter_elem_ty = Some(elem)
             _ => ()
           }
       }
@@ -3229,9 +3750,6 @@ fn emit_stmt(
                 range_hint = infer_loop_var_type_block(body, vname, ctx)
               _ => ()
             }
-          }
-          if range_hint != @ir.Infer {
-            loop_vars[vname] = range_hint
           }
           if block_uses_var(body, vname) {
             emit_pattern(buf, pat, ctx)
@@ -3264,8 +3782,19 @@ fn emit_stmt(
         _ => emit_expr(buf, iter, indent, ctx)
       }
       buf.write_string(" {\n")
-      let loop_ctx : EmitCtx = { ..ctx, var_types: loop_vars, loop_defer_depth: ctx.active_defers.length() }
+      let loop_undo : Array[(String, @ir.TypeRef?)] = []
+      match iter_elem_ty {
+        Some(elem) => bind_pat_var_types_scoped(pat, elem, ctx, loop_undo)
+        None => ()
+      }
+      match pat {
+        PatIdent(vname, _) if range_hint != @ir.Infer =>
+          scoped_var_set(ctx.var_types, loop_undo, vname, range_hint)
+        _ => ()
+      }
+      let loop_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
       emit_unit_block_stmts(buf, body, indent + 1, loop_ctx)
+      restore_var_scope(ctx.var_types, loop_undo)
       emit_indent(buf, indent)
       buf.write_string("}\n")
     }
@@ -3794,20 +4323,20 @@ fn emit_expr(
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        let rhs_ctx = if op == "&&" {
+        if op == "&&" {
           match lhs {
             IsPattern(scrut, pat) => {
-              let rv : Map[String, @ir.TypeRef] = Map([])
-              ctx.var_types.each(fn(k, v) { rv[k] = v })
-              bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, rv)
-              { ..ctx, var_types: rv }
+              let scrut_ty = infer_expr_type(scrut, ctx)
+              let rhs_undo : Array[(String, @ir.TypeRef?)] = []
+              bind_pat_var_types_scoped(pat, scrut_ty, ctx, rhs_undo)
+              emit_operand_expr(buf, rhs, indent, ctx)
+              restore_var_scope(ctx.var_types, rhs_undo)
             }
-            _ => ctx
+            _ => emit_operand_expr(buf, rhs, indent, ctx)
           }
         } else {
-          ctx
+          emit_operand_expr(buf, rhs, indent, ctx)
         }
-        emit_operand_expr(buf, rhs, indent, rhs_ctx)
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
@@ -5779,18 +6308,6 @@ fn emit_expr(
       buf.write_char('}')
     }
     If(cond, tb, eb_opt) => {
-      let tb_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { tb_vars[k] = v })
-      bind_cond_is_pattern(cond, ctx, tb_vars)
-      let tb_ctx : EmitCtx = { ..ctx, var_types: tb_vars }
-      let tt = if tb.stmts.length() > 0 {
-        match tb.stmts[tb.stmts.length() - 1] {
-          ExprStmt(last) => infer_expr_type(last, tb_ctx)
-          _ => @ir.Infer
-        }
-      } else {
-        @ir.Infer
-      }
       let et = match eb_opt {
         Some(eb) => infer_expr_type(eb, ctx)
         None => @ir.Infer
@@ -5798,15 +6315,26 @@ fn emit_expr(
       buf.write_string("if ")
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
+      let tb_undo : Array[(String, @ir.TypeRef?)] = []
+      bind_cond_is_pattern_scoped(cond, ctx, tb_undo)
+      let tt = if tb.stmts.length() > 0 {
+        match tb.stmts[tb.stmts.length() - 1] {
+          ExprStmt(last) => infer_expr_type(last, ctx)
+          _ => @ir.Infer
+        }
+      } else {
+        @ir.Infer
+      }
       match eb_opt {
-        None => emit_unit_block_stmts(buf, tb, indent + 1, tb_ctx)
+        None => emit_unit_block_stmts(buf, tb, indent + 1, ctx)
         Some(_) =>
           if tt == @ir.Infer && et != @ir.Infer {
-            emit_block_stmts_with_hint(buf, tb, et, indent + 1, tb_ctx)
+            emit_block_stmts_with_hint(buf, tb, et, indent + 1, ctx)
           } else {
-            emit_block_stmts(buf, tb, indent + 1, tb_ctx)
+            emit_block_stmts(buf, tb, indent + 1, ctx)
           }
       }
+      restore_var_scope(ctx.var_types, tb_undo)
       emit_indent(buf, indent)
       buf.write_char('}')
       match eb_opt {
@@ -5835,12 +6363,12 @@ fn emit_expr(
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
       emit_pattern(buf, pat, ctx)
-      let arm_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
-      bind_pat_var_types(pat, infer_expr_type(scrut, ctx), ctx, arm_vars)
-      let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+      let scrut_ty = infer_expr_type(scrut, ctx)
+      let arm_undo : Array[(String, @ir.TypeRef?)] = []
+      bind_pat_var_types_scoped(pat, scrut_ty, ctx, arm_undo)
       buf.write_string(" => {\n")
-      emit_block_stmts(buf, tb, indent + 2, arm_ctx)
+      emit_block_stmts(buf, tb, indent + 2, ctx)
+      restore_var_scope(ctx.var_types, arm_undo)
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent + 1)
@@ -5857,11 +6385,10 @@ fn emit_expr(
       let scrut_ty = infer_expr_type(scrut, ctx)
       let mut arm_hint : @ir.TypeRef = @ir.Infer
       for arm in arms {
-        let av : Map[String, @ir.TypeRef] = Map([])
-        ctx.var_types.each(fn(k, v) { av[k] = v })
-        bind_pat_var_types(arm.pat, scrut_ty, ctx, av)
-        let ac : EmitCtx = { ..ctx, var_types: av }
-        let at = infer_expr_type(arm.body, ac)
+        let undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, undo)
+        let at = infer_expr_type(arm.body, ctx)
+        restore_var_scope(ctx.var_types, undo)
         if at != @ir.Infer && at != @ir.Unit && at != @ir.Never {
           arm_hint = at
           break
@@ -5873,23 +6400,22 @@ fn emit_expr(
       for arm in arms {
         emit_indent(buf, indent + 1)
         emit_pattern(buf, arm.pat, ctx)
-        let arm_vars : Map[String, @ir.TypeRef] = Map([])
-        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
-        bind_pat_var_types(arm.pat, scrut_ty, ctx, arm_vars)
-        let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
+        let arm_undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, arm_undo)
         match arm.guard_expr {
           Some(g) => {
             buf.write_string(" if ")
-            emit_expr(buf, g, indent + 1, arm_ctx)
+            emit_expr(buf, g, indent + 1, ctx)
           }
           None => ()
         }
         buf.write_string(" => ")
-        if arm_hint != @ir.Infer && infer_expr_type(arm.body, arm_ctx) == @ir.Infer {
-          emit_expr_with_hint(buf, arm.body, arm_hint, indent + 1, arm_ctx, false)
+        if arm_hint != @ir.Infer && infer_expr_type(arm.body, ctx) == @ir.Infer {
+          emit_expr_with_hint(buf, arm.body, arm_hint, indent + 1, ctx, false)
         } else {
-          emit_expr(buf, arm.body, indent + 1, arm_ctx)
+          emit_expr(buf, arm.body, indent + 1, ctx)
         }
+        restore_var_scope(ctx.var_types, arm_undo)
         buf.write_char('\n')
       }
       emit_indent(buf, indent)
@@ -6014,8 +6540,6 @@ fn emit_expr(
       let mut has_catch_all = false
       for arm in arms {
         emit_indent(buf, indent + 1)
-        let arm_vars : Map[String, @ir.TypeRef] = Map([])
-        ctx.var_types.each(fn(k, v) { arm_vars[k] = v })
         let is_reraise = match arm.body {
           Raise(Var("__bmoon_reraise__")) => true
           _ => false
@@ -6037,6 +6561,7 @@ fn emit_expr(
             }
           }
         } else {
+          let arm_undo : Array[(String, @ir.TypeRef?)] = []
           match arm.pat {
             Some(PatWildcard) => {
               has_catch_all = true
@@ -6045,13 +6570,18 @@ fn emit_expr(
             Some(PatIdent(ename, _)) => {
               if !starts_with_upper(ename) {
                 has_catch_all = true
-                arm_vars[ename] = @ir.Named("__bmoon_catch_err__", [])
+                scoped_var_set(
+                  ctx.var_types,
+                  arm_undo,
+                  ename,
+                  @ir.Named("__bmoon_catch_err__", []),
+                )
               }
               emit_pattern(buf, arm.pat.unwrap(), ctx)
             }
             Some(p) => {
-              bind_pat_var_types(p, @ir.Infer, ctx, arm_vars)
               emit_pattern(buf, p, ctx)
+              bind_pat_var_types_scoped(p, @ir.Infer, ctx, arm_undo)
             }
             None => {
               has_catch_all = true
@@ -6059,8 +6589,8 @@ fn emit_expr(
             }
           }
           buf.write_string(" => ")
-          let arm_ctx : EmitCtx = { ..ctx, var_types: arm_vars }
-          emit_expr(buf, arm.body, indent + 1, arm_ctx)
+          emit_expr(buf, arm.body, indent + 1, ctx)
+          restore_var_scope(ctx.var_types, arm_undo)
           buf.write_char('\n')
         }
       }
@@ -6237,16 +6767,14 @@ fn emit_expr(
         buf.write_string(" -> ")
         buf.write_string(emit_type_with_imports(ret, ctx.pkg_imports))
       }
-      let c_vars : Map[String, @ir.TypeRef] = Map([])
-      ctx.var_types.each(fn(k, v) { c_vars[k] = v })
+      let c_undo : Array[(String, @ir.TypeRef?)] = []
       for p in params {
         if p.ty != @ir.Infer {
-          c_vars[p.name] = p.ty
+          scoped_var_set(ctx.var_types, c_undo, p.name, p.ty)
         }
       }
       let closure_ctx : EmitCtx = {
         ..ctx,
-        var_types: c_vars,
         in_try_catch: false,
         loop_defer_depth: 0,
         active_defers: [],
@@ -6264,6 +6792,7 @@ fn emit_expr(
           buf.write_string(" }")
         }
       }
+      restore_var_scope(ctx.var_types, c_undo)
     }
     Range(s, e, inc) => {
       let et = match e {
