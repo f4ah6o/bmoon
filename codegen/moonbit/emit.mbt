@@ -7,6 +7,7 @@ priv struct EmitCtx {
   immutable_plain_structs : Map[String, Bool]
   enum_defs : Map[String, Bool]
   enum_variant_types : Map[String, Array[@ir.TypeRef]]
+  enum_variant_single_field : Map[String, String]
   type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
@@ -23,7 +24,9 @@ priv struct EmitCtx {
   type_params : Map[String, Bool]
   pkg_imports : Map[String, String]
   cur_fn_returns_option : Bool
+  cur_fn_ret_type : @ir.TypeRef
   cur_fn_has_errors : Bool
+  error_has_payload : Map[String, Bool]
   in_try_catch : Bool
   loop_defer_depth : Int
   active_defers : Array[@ir.Expr]
@@ -388,12 +391,23 @@ fn emit_fn_type_params(
       if bpair.0 == tp && bpair.1.length() > 0 {
         let kept : Array[String] = []
         for b in bpair.1 {
-          if b != "Copy" &&
-            b != "Send" &&
-            b != "Sync" &&
-            b != "Sized" &&
-            b != "Discard" &&
-            b != "base.Discard" {
+          if b == "Copy" ||
+            b == "std.Copy" ||
+            b == "Send" ||
+            b == "Sync" ||
+            b == "Sized" ||
+            b == "Discard" ||
+            b == "base.Discard" {
+            continue
+          } else if b == "std.Ord" || b == "Ord" || b == "std.cmp.Ord" {
+            kept.push("@runtime.BloodCmp")
+          } else if b == "std.Eq" || b == "std.cmp.Eq" {
+            kept.push("Eq")
+          } else if b == "std.Show" || b == "std.text.Show" {
+            kept.push("Show")
+          } else if b == "std.Hash" {
+            kept.push("Hash")
+          } else {
             kept.push(escape_type_name(b))
           }
         }
@@ -463,10 +477,15 @@ fn emit_func_sig(
     Some(recv) => {
       buf.write_string(recv)
       buf.write_string("::")
+      buf.write_string(escape_ident(f.name))
     }
-    None => ()
+    None =>
+      if f.name == "main" {
+        buf.write_string("main_")
+      } else {
+        buf.write_string(escape_ident(f.name))
+      }
   }
-  buf.write_string(escape_ident(f.name))
   buf.write_char('(')
   for idx = 0; idx < f.params.length(); idx = idx + 1 {
     if idx > 0 {
@@ -530,7 +549,8 @@ fn is_eq_derivable_type(
     | F32
     | F64
     | Char
-    | Str => true
+    | Str
+    | TypeParam(_) => true
     Named(n, args) if args.length() == 0 => {
       let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
       if unit_enums.contains(q) || plain_structs.contains(q) {
@@ -626,17 +646,20 @@ fn is_general_eq_struct(
   type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
-  if s.type_params.length() > 0 {
-    return false
-  }
   for f in s.fields {
-    if !is_general_eq_type(
-      f.ty,
-      unit_enums,
-      eq_structs,
-      type_aliases,
-      pkg_imports,
-    ) {
+    let is_tp = match f.ty {
+      @ir.Named(n, a) if a.length() == 0 && s.type_params.contains(n) => true
+      @ir.TypeParam(_) => true
+      _ => false
+    }
+    if !is_tp &&
+      !is_general_eq_type(
+        f.ty,
+        unit_enums,
+        eq_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
       return false
     }
   }
@@ -662,29 +685,38 @@ fn is_show_derivable_enum(
   type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
-  if e.type_params.length() > 0 {
-    return false
-  }
   for v in e.variants {
     for t in v.tuple_fields {
-      if !is_eq_derivable_type(
-        t,
-        unit_enums,
-        plain_structs,
-        type_aliases,
-        pkg_imports,
-      ) {
+      let is_tp = match t {
+        @ir.Named(n, a) if a.length() == 0 && e.type_params.contains(n) => true
+        @ir.TypeParam(_) => true
+        _ => false
+      }
+      if !is_tp &&
+        !is_eq_derivable_type(
+          t,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
         return false
       }
     }
     for f in v.record_fields {
-      if !is_eq_derivable_type(
-        f.ty,
-        unit_enums,
-        plain_structs,
-        type_aliases,
-        pkg_imports,
-      ) {
+      let is_tp = match f.ty {
+        @ir.Named(n, a) if a.length() == 0 && e.type_params.contains(n) => true
+        @ir.TypeParam(_) => true
+        _ => false
+      }
+      if !is_tp &&
+        !is_eq_derivable_type(
+          f.ty,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
         return false
       }
     }
@@ -949,8 +981,12 @@ fn build_emit_ctx(
 ) -> EmitCtx {
   let error_types : Map[String, Bool] = Map([])
   let error_field_types : Map[String, @ir.TypeRef] = Map([])
+  let error_has_payload : Map[String, Bool] = Map([])
   for e in m.errors {
     error_types[e.name] = true
+    if e.fields.length() > 0 || e.tuple_fields.length() > 0 {
+      error_has_payload[e.name] = true
+    }
     for fd in e.fields {
       error_field_types[e.name + "." + fd.name] = fd.ty
     }
@@ -964,6 +1000,9 @@ fn build_emit_ctx(
   }
   for s in m.structs {
     if error_types.contains(s.name) {
+      if s.fields.length() > 0 || s.tuple_fields.length() > 0 {
+        error_has_payload[s.name] = true
+      }
       for fd in s.fields {
         error_field_types[s.name + "." + fd.name] = fd.ty
       }
@@ -975,6 +1014,7 @@ fn build_emit_ctx(
   }
   let enum_defs : Map[String, Bool] = Map([])
   let enum_variant_types : Map[String, Array[@ir.TypeRef]] = Map([])
+  let enum_variant_single_field : Map[String, String] = Map([])
   let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
@@ -984,6 +1024,9 @@ fn build_emit_ctx(
     for v in e.variants {
       if v.tuple_fields.length() > 0 {
         enum_variant_types[e.name + "::" + v.name] = v.tuple_fields
+      }
+      if v.tuple_fields.length() == 0 && v.record_fields.length() == 1 {
+        enum_variant_single_field[e.name + "::" + v.name] = v.record_fields[0].name
       }
     }
   }
@@ -1179,6 +1222,7 @@ fn build_emit_ctx(
     immutable_plain_structs: Map([]),
     enum_defs,
     enum_variant_types,
+    enum_variant_single_field,
     type_aliases,
     renamed_consts,
     pkg_renamed_consts,
@@ -1195,7 +1239,9 @@ fn build_emit_ctx(
     type_params: Map([]),
     pkg_imports,
     cur_fn_returns_option: false,
+    cur_fn_ret_type: @ir.Infer,
     cur_fn_has_errors: false,
+    error_has_payload,
     in_try_catch: false,
     loop_defer_depth: 0,
     active_defers: [],
@@ -1625,7 +1671,11 @@ pub fn emit_module_with_ext_info(
     if ctx.plain_structs.contains(s.name) {
       buf.write_string("#derive(Eq, Hash)\n")
     } else if eq_structs.contains(s.name) {
-      buf.write_string("#derive(Eq)\n")
+      if s.type_params.length() > 0 {
+        buf.write_string("#derive(Eq, Show)\n")
+      } else {
+        buf.write_string("#derive(Eq)\n")
+      }
     }
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
@@ -1884,6 +1934,7 @@ pub fn emit_module_with_ext_info(
         ref_params: fn_refs,
         var_types: fn_vars,
         cur_fn_returns_option,
+        cur_fn_ret_type: meth.ret_type,
         cur_fn_has_errors,
       }
       match meth.body {
@@ -1976,6 +2027,7 @@ pub fn emit_module_with_ext_info(
       var_types: fn_vars,
       type_params: fn_tps,
       cur_fn_returns_option,
+      cur_fn_ret_type: f.ret_type,
       cur_fn_has_errors,
     }
     match f.body {

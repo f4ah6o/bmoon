@@ -510,6 +510,14 @@ fn Parser::parse_item_with_attrs(
             }
           }
           Ident("where") => self.skip_where_clause()
+          Ident("from") => {
+            let _ = self.advance()
+            let _ = self.parse_type_set()
+          }
+          Ident("requires") | Ident("ensures") => {
+            let _ = self.advance()
+            let _ = self.parse_expr(false)
+          }
           _ => {
             self.pos = saved
             break

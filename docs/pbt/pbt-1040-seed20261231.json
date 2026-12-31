@@ -1,0 +1,394 @@
+{
+  "schema_version": "1.0.0",
+  "timestamp_utc": "2026-12-31T12:24:29.689Z",
+  "seed": 20261231,
+  "requested_cases": 1040,
+  "batch_size": 52,
+  "targets": [
+    "native",
+    "js",
+    "wasm",
+    "wasm-gc"
+  ],
+  "toolchain": {
+    "blood_version": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)",
+    "blood_bin_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "moon_version": "moon 0.1.20261207 (454d7df 2026-12-07)",
+    "node_version": "v18.20.4",
+    "platform": "linux-x64"
+  },
+  "comparator_negative_controls": {
+    "status": "PASS",
+    "cases": 6,
+    "live_blood_vm_1bit_flip_caught": true,
+    "details": [
+      {
+        "name": "value_mutation",
+        "expected": "VALUE_MISMATCH",
+        "caught": true,
+        "issues": [
+          "VALUE_MISMATCH"
+        ]
+      },
+      {
+        "name": "order_reversal",
+        "expected": "ORDER_MISMATCH",
+        "caught": true,
+        "issues": [
+          "ORDER_MISMATCH"
+        ]
+      },
+      {
+        "name": "missing_case",
+        "expected": "TARGET_MISSING_CASE",
+        "caught": true,
+        "issues": [
+          "TARGET_MISSING_CASE"
+        ]
+      },
+      {
+        "name": "duplicate_id",
+        "expected": "TARGET_DUPLICATE_ID",
+        "caught": true,
+        "issues": [
+          "TARGET_DUPLICATE_ID"
+        ]
+      },
+      {
+        "name": "exit_code_mismatch",
+        "expected": "EXIT_CODE_MISMATCH",
+        "caught": true,
+        "issues": [
+          "EXIT_CODE_MISMATCH"
+        ]
+      },
+      {
+        "name": "timeout_caught",
+        "expected": "TARGET_TIMEOUT",
+        "caught": true,
+        "issues": [
+          "TARGET_TIMEOUT"
+        ]
+      }
+    ]
+  },
+  "domain_counts": {
+    "eval_order": 130,
+    "side_effect_index": 130,
+    "nested_tuple_assign": 130,
+    "defer_early_exit": 130,
+    "exceptions": 130,
+    "int_boundaries": 130,
+    "match_patterns": 130,
+    "struct_copy": 130
+  },
+  "summary": {
+    "status": "PASS",
+    "valid_comparisons": 1040,
+    "target_case_comparisons": 4160,
+    "mismatches": 0
+  },
+  "mismatches_sample": [],
+  "batches_summary": [
+    {
+      "batchIdx": 0,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3568,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 1,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3731,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 2,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3615,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 3,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3569,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 4,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3833,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 5,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3639,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 6,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3295,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 7,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3338,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 8,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3952,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 9,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3544,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 10,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3843,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 11,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3535,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 12,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3541,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 13,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3653,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 14,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3936,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 15,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3472,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 16,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3459,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 17,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3498,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 18,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3538,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    },
+    {
+      "batchIdx": 19,
+      "count": 52,
+      "status": "PASS",
+      "bloodVmElapsedMs": 3449,
+      "bloodVmCounts": {
+        "listed": 0,
+        "picked": 52,
+        "executed": 52,
+        "passed": 52,
+        "failed": 0,
+        "skipped": 0,
+        "refused": 0
+      }
+    }
+  ]
+}

@@ -128,3 +128,37 @@ pub fn[T : BloodNum] time_month_short(m : T) -> String {
     _ => ""
   }
 }
+
+///|
+pub fn stdio_write_out(s : String) -> Unit {
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.write_out is unsupported in Pure MoonBit runtime (no newline-free stdout)")
+}
+
+///|
+pub fn stdio_println(s : String) -> Unit {
+  println(s)
+}
+
+///|
+pub fn stdio_eprintln(s : String) -> Unit {
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.eprintln is unsupported in Pure MoonBit runtime (no host stderr)")
+}
+
+///|
+pub fn stdio_print(s : String) -> Unit {
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.print is unsupported in Pure MoonBit runtime (no newline-free stdout)")
+}
+
+///|
+pub fn stdio_eprint(s : String) -> Unit {
+  ignore(s)
+  abort("bmoon: std.sys.Stdio.eprint is unsupported in Pure MoonBit runtime (no host stderr)")
+}
+
+///|
+pub fn[T, N : BloodNum] slice_new(n : N, val : T) -> Array[T] {
+  Array::make(n.blood_to_i32(), val)
+}
