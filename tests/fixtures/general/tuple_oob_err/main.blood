@@ -1,0 +1,7 @@
+namespace tuple.oob
+
+pub fn bad_assign() -> i32 {
+    let mut pair: (i32, i32) = (1, 2)
+    pair.4 = 99
+    pair.0
+}

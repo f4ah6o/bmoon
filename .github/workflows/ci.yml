@@ -89,6 +89,13 @@ jobs:
           moon check generated/regress_app
           moon test -v generated/regress_app --target native
 
+      - name: Verify mutation catalog uniqueness and TI-06/EM-04 kills
+        run: |
+          set -euo pipefail
+          node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --verify-only
+          node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-06
+          node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-04
+
       - name: Stage 4A compile-check & test generated modules
         run: |
           set -euo pipefail

@@ -357,6 +357,120 @@ fn resolve_alias_type(ty : @ir.TypeRef, ctx : EmitCtx) -> @ir.TypeRef {
 }
 
 ///|
+fn parse_tuple_index(fname : String) -> Int? {
+  if fname.length() == 0 {
+    return None
+  }
+  let mut val = 0
+  for ch in fname {
+    if ch < '0' || ch > '9' {
+      return None
+    }
+    val = val * 10 + (ch.to_int() - '0'.to_int())
+  }
+  Some(val)
+}
+
+///|
+fn unwrap_tuple_field_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
+  match e {
+    Field(base, fname) =>
+      match parse_tuple_index(fname) {
+        Some(idx) =>
+          match unwrap_tuple_field_chain(base) {
+            Some((root, idxs)) => {
+              idxs.push(idx)
+              Some((root, idxs))
+            }
+            None => Some((base, [idx]))
+          }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn resolve_tuple_elem_type(
+  ty : @ir.TypeRef,
+  indices : Array[Int],
+  ctx : EmitCtx,
+) -> @ir.TypeRef? {
+  let mut cur = resolve_alias_type(ty, ctx)
+  for idx in indices {
+    match cur {
+      @ir.Tuple(elems) if idx >= 0 && idx < elems.length() =>
+        cur = resolve_alias_type(elems[idx], ctx)
+      _ => return None
+    }
+  }
+  Some(cur)
+}
+
+///|
+fn emit_tuple_rebuild(
+  buf : StringBuilder,
+  old_expr : String,
+  ty : @ir.TypeRef,
+  indices : Array[Int],
+  depth : Int,
+  rhs : @ir.Expr,
+  indent : Int,
+  ctx : EmitCtx,
+) -> Unit {
+  let rty = resolve_alias_type(ty, ctx)
+  if depth >= indices.length() {
+    if needs_value_copy(rhs, ctx) {
+      buf.write_char('(')
+      emit_expr(buf, rhs, indent, ctx)
+      buf.write_string(")._bmoon_copy()")
+    } else {
+      emit_expr_with_hint(buf, rhs, rty, indent, ctx, false)
+    }
+    return
+  }
+  match rty {
+    @ir.Tuple(elems) => {
+      let target_i = indices[depth]
+      buf.write_char('(')
+      for k = 0; k < elems.length(); k = k + 1 {
+        if k > 0 {
+          buf.write_string(", ")
+        }
+        if k == target_i {
+          if depth + 1 == indices.length() {
+            if needs_value_copy(rhs, ctx) {
+              buf.write_char('(')
+              emit_expr(buf, rhs, indent, ctx)
+              buf.write_string(")._bmoon_copy()")
+            } else {
+              emit_expr_with_hint(buf, rhs, elems[k], indent, ctx, false)
+            }
+          } else {
+            emit_tuple_rebuild(
+              buf,
+              "(" + old_expr + "." + k.to_string() + ")",
+              elems[k],
+              indices,
+              depth + 1,
+              rhs,
+              indent,
+              ctx,
+            )
+          }
+        } else {
+          buf.write_string(old_expr)
+          buf.write_char('.')
+          buf.write_string(k.to_string())
+        }
+      }
+      buf.write_char(')')
+    }
+    _ => emit_expr_with_hint(buf, rhs, rty, indent, ctx, false)
+  }
+}
+
+///|
 fn is_plain_struct_type(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
   match resolve_alias_type(ty, ctx) {
     @ir.Named(sname, args) if args.length() == 0 => {
@@ -569,6 +683,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       }
       if fname == "programs" && ctx.pkg_imports.contains("js.parse") {
         return @ir.Array(@ir.Named("js.parse.Program", []))
+      }
+      match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+        @ir.Tuple(elems) =>
+          match parse_tuple_index(fname) {
+            Some(i) if i >= 0 && i < elems.length() => return elems[i]
+            _ => ()
+          }
+        _ => ()
       }
       match infer_expr_type(recv, ctx) {
         Named("U64Wide", _) =>
@@ -1677,13 +1799,18 @@ fn stmt_directly_mutates_var(
     Assign(op, lhs, rhs) =>
       (match lhs {
         Var(v) => v == name
-        Field(Var(v), fname) if op == "=" &&
-          (fname == "0" || fname == "1" || fname == "2" || fname == "3") =>
-          v == name &&
-          (match resolve_alias_type(infer_expr_type(@ir.Var(v), ctx), ctx) {
-            @ir.Tuple(_) => true
+        _ if op == "=" =>
+          match unwrap_tuple_field_chain(lhs) {
+            Some((@ir.Var(v), indices)) =>
+              v == name &&
+              resolve_tuple_elem_type(
+                infer_expr_type(@ir.Var(v), ctx),
+                indices,
+                ctx,
+              )
+              is Some(_)
             _ => false
-          })
+          }
         _ => false
       }) ||
       expr_directly_mutates_var(lhs, name, ctx) ||
@@ -2879,46 +3006,28 @@ fn emit_stmt(
       buf.write_string("}\n")
     }
     Assign(op, lhs, rhs) => {
-      // Desugar mutable tuple element assignment: `t.k = v` -> `{ let _t = t; t = (_t.0, ..., v, ...) }`
-      match lhs {
-        Field(base, fname) if op == "=" &&
-          (fname == "0" || fname == "1" || fname == "2" || fname == "3") =>
-          match resolve_alias_type(infer_expr_type(base, ctx), ctx) {
-            @ir.Tuple(elems) => {
-              let target_i = if fname == "0" {
-                0
-              } else if fname == "1" {
-                1
-              } else if fname == "2" {
-                2
-              } else {
-                3
-              }
-              if target_i < elems.length() {
-                emit_indent(buf, indent)
-                buf.write_string("{ let _tup_old = ")
-                emit_expr(buf, base, indent, ctx)
-                buf.write_string("; ")
-                emit_expr(buf, base, indent, ctx)
-                buf.write_string(" = (")
-                for k = 0; k < elems.length(); k = k + 1 {
-                  if k > 0 {
-                    buf.write_string(", ")
-                  }
-                  if k == target_i {
-                    emit_expr_with_hint(buf, rhs, elems[k], indent, ctx, false)
-                  } else {
-                    buf.write_string("_tup_old.")
-                    buf.write_string(k.to_string())
-                  }
-                }
-                buf.write_string(") }\n")
-                return
-              }
+      // Desugar mutable arbitrary-arity and nested tuple element assignment:
+      // `t.i.j = v` -> `{ let _tup_old = t; t = (...rebuild...) }`
+      if op == "=" {
+        match unwrap_tuple_field_chain(lhs) {
+          Some((root, indices)) => {
+            let root_ty = resolve_alias_type(infer_expr_type(root, ctx), ctx)
+            if resolve_tuple_elem_type(root_ty, indices, ctx) is Some(_) {
+              emit_indent(buf, indent)
+              buf.write_string("{ let _tup_old = ")
+              emit_expr(buf, root, indent, ctx)
+              buf.write_string("; ")
+              emit_expr(buf, root, indent, ctx)
+              buf.write_string(" = ")
+              emit_tuple_rebuild(
+                buf, "_tup_old", root_ty, indices, 0, rhs, indent, ctx,
+              )
+              buf.write_string(" }\n")
+              return
             }
-            _ => ()
           }
-        _ => ()
+          None => ()
+        }
       }
       emit_indent(buf, indent)
       let desugar_binop : String? = match op {
@@ -5356,7 +5465,15 @@ fn emit_expr(
         }
         _ => ()
       }
-      emit_operand_expr(buf, recv, indent, ctx)
+      match recv {
+        Field(_, prev_name) if parse_tuple_index(prev_name) is Some(_) &&
+          parse_tuple_index(name) is Some(_) => {
+          buf.write_char('(')
+          emit_expr(buf, recv, indent, ctx)
+          buf.write_char(')')
+        }
+        _ => emit_operand_expr(buf, recv, indent, ctx)
+      }
       buf.write_char('.')
       buf.write_string(escape_ident(name))
     }

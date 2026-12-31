@@ -48,9 +48,9 @@
       "domain": "emitter",
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
-      "function": "emit_stmt (Assign tuple element)",
-      "old_text": "              let target_i = if fname == \"0\" {\n                0\n              } else if fname == \"1\" {\n                1\n              } else if fname == \"2\" {",
-      "new_text": "              let target_i = if fname == \"0\" {\n                0\n              } else if fname == \"1\" {\n                0\n              } else if fname == \"2\" {",
+      "function": "emit_tuple_rebuild (Assign tuple element)",
+      "old_text": "      let target_i = indices[depth]\n      buf.write_char('(')",
+      "new_text": "      let target_i = if indices[depth] == 1 { 0 } else { indices[depth] }\n      buf.write_char('(')",
       "expected_semantic_change": "Mutable tuple element assignment t.1 = v silently overwrites t.0 instead of t.1.",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-04"
     },
@@ -258,7 +258,7 @@
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
       "function": "needs_value_copy",
-      "old_text": "    _ => is_plain_struct_type(infer_expr_type(e, ctx), ctx)\n  }\n}\n\n///|\nfn expr_can_raise",
+      "old_text": "    _ => {\n      let ty = infer_expr_type(e, ctx)\n      is_plain_struct_type(ty, ctx) && !is_immutable_plain_struct_type(ty, ctx)\n    }\n  }\n}\n\n///|\nfn expr_can_raise",
       "new_text": "    _ => false\n  }\n}\n\n///|\nfn expr_can_raise",
       "expected_semantic_change": "Plain Blood struct binding/assignment omits ._bmoon_copy(), silently aliasing mutations to original struct.",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-03"

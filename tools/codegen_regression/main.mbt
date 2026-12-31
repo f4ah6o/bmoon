@@ -114,6 +114,29 @@ fn main {
     #|    assert pair.1 == 99
     #|}
     #|
+    #|test "arbitrary-arity and nested tuple element assignment" {
+    #|    let mut quint: (i32, i32, i32, i32, i32) = (1, 2, 3, 4, 5)
+    #|    quint.4 = 55
+    #|    quint.0 = 11
+    #|    assert quint.0 == 11
+    #|    assert quint.1 == 2
+    #|    assert quint.4 == 55
+    #|
+    #|    let mut nested: ((i32, i32), (i32, (i32, i32))) = ((1, 2), (3, (4, 5)))
+    #|    nested.1.1.0 = 44
+    #|    nested.0.1 = 22
+    #|    assert nested.0.0 == 1
+    #|    assert nested.0.1 == 22
+    #|    assert nested.1.0 == 3
+    #|    assert nested.1.1.0 == 44
+    #|    assert nested.1.1.1 == 5
+    #|}
+    #|
+    #|test "TI-06 behavioral kill: binary type-hint propagation without outer annotation" {
+    #|    let xs = Vec.filled<u64>(1, (1 << 31) + 0)
+    #|    assert std.text.show(xs[0]) == "2147483648"
+    #|}
+    #|
     #|test "assert equality with u8-suffixed integer literals preserves Byte type" {
     #|    let hinted_byte: u8 = 10 + 20
     #|    assert hinted_byte == 30u8
