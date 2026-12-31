@@ -37,9 +37,9 @@ fn parse_int_lit_simple(s : String) -> Int {
 
 ///|
 fn eval_expr(
-  e : Expr,
+  e : @ir.Expr,
   env : Map[String, Val],
-  fns : Map[String, Func],
+  fns : Map[String, @ir.Func],
 ) -> Val {
   match e {
     IntLit(s) => VInt(parse_int_lit_simple(s))
@@ -165,9 +165,9 @@ fn eval_expr(
 
 ///|
 fn eval_block(
-  blk : Block,
+  blk : @ir.Block,
   env : Map[String, Val],
-  fns : Map[String, Func],
+  fns : Map[String, @ir.Func],
 ) -> Val {
   let mut last = VUnit
   for stmt in blk.stmts {
@@ -202,8 +202,8 @@ fn eval_block(
 }
 
 ///|
-fn eval_module_fn(m : Module, fn_name : String, args : Array[Int]) -> Int {
-  let fns : Map[String, Func] = Map([])
+fn eval_module_fn(m : @ir.Module, fn_name : String, args : Array[Int]) -> Int {
+  let fns : Map[String, @ir.Func] = Map([])
   for f in m.functions {
     fns[f.name] = f
   }
@@ -224,15 +224,64 @@ fn eval_module_fn(m : Module, fn_name : String, args : Array[Int]) -> Int {
 }
 
 ///|
-fn block_has_match(blk : Block) -> Bool {
+fn test_expr_calls_name(e : @ir.Expr, target : String) -> Bool {
+  match e {
+    Call(callee, _, args) => {
+      let hit = match callee {
+        Var(n) => n == target
+        _ => test_expr_calls_name(callee, target)
+      }
+      if hit {
+        return true
+      }
+      for a in args {
+        if test_expr_calls_name(a.value, target) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, a) | Field(a, _) | Cast(a, _) | IsPattern(a, _) =>
+      test_expr_calls_name(a, target)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      test_expr_calls_name(a, target) || test_expr_calls_name(b, target)
+    BlockExpr(b) => test_block_calls_name(b, target)
+    If(c, tb, eb) =>
+      test_expr_calls_name(c, target) ||
+      test_block_calls_name(tb, target) ||
+      (match eb {
+        Some(x) => test_expr_calls_name(x, target)
+        None => false
+      })
+    Match(s, arms) => {
+      if test_expr_calls_name(s, target) {
+        return true
+      }
+      for arm in arms {
+        if test_expr_calls_name(arm.body, target) {
+          return true
+        }
+      }
+      false
+    }
+    _ => false
+  }
+}
+
+///|
+fn test_block_calls_name(blk : @ir.Block, target : String) -> Bool {
   for s in blk.stmts {
     match s {
       Let(_, _, _, Some(e), _) | Assign(_, _, e) | ExprStmt(e) =>
-        if expr_has_match(e) {
+        if test_expr_calls_name(e, target) {
           return true
         }
-      While(_, c, b) | Loop(_, b) =>
-        if expr_has_match(c) || block_has_match(b) {
+      While(_, c, b) =>
+        if test_expr_calls_name(c, target) || test_block_calls_name(b, target) {
+          return true
+        }
+      Loop(_, b) =>
+        if test_block_calls_name(b, target) {
           return true
         }
       _ => ()
@@ -242,7 +291,29 @@ fn block_has_match(blk : Block) -> Bool {
 }
 
 ///|
-fn expr_has_match(e : Expr) -> Bool {
+fn block_has_match(blk : @ir.Block) -> Bool {
+  for s in blk.stmts {
+    match s {
+      Let(_, _, _, Some(e), _) | Assign(_, _, e) | ExprStmt(e) =>
+        if expr_has_match(e) {
+          return true
+        }
+      While(_, c, b) =>
+        if expr_has_match(c) || block_has_match(b) {
+          return true
+        }
+      Loop(_, b) =>
+        if block_has_match(b) {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn expr_has_match(e : @ir.Expr) -> Bool {
   match e {
     Match(_, _) => true
     BlockExpr(b) => block_has_match(b)
@@ -258,15 +329,19 @@ fn expr_has_match(e : Expr) -> Bool {
 }
 
 ///|
-fn block_has_struct_lit(blk : Block) -> Bool {
+fn block_has_struct_lit(blk : @ir.Block) -> Bool {
   for s in blk.stmts {
     match s {
       Let(_, _, _, Some(e), _) | Assign(_, _, e) | ExprStmt(e) =>
         if expr_has_struct_lit(e) {
           return true
         }
-      While(_, c, b) | Loop(_, b) =>
+      While(_, c, b) =>
         if expr_has_struct_lit(c) || block_has_struct_lit(b) {
+          return true
+        }
+      Loop(_, b) =>
+        if block_has_struct_lit(b) {
           return true
         }
       _ => ()
@@ -276,7 +351,7 @@ fn block_has_struct_lit(blk : Block) -> Bool {
 }
 
 ///|
-fn expr_has_struct_lit(e : Expr) -> Bool {
+fn expr_has_struct_lit(e : @ir.Expr) -> Bool {
   match e {
     StructLit(_, _, _) => true
     BlockExpr(b) => block_has_struct_lit(b)
@@ -304,10 +379,10 @@ fn expr_has_struct_lit(e : Expr) -> Bool {
 
 ///|
 fn empty_module(
-  structs : Array[StructDef],
-  enums : Array[EnumDef],
-  functions : Array[Func],
-) -> Module {
+  structs : Array[@ir.StructDef],
+  enums : Array[@ir.EnumDef],
+  functions : Array[@ir.Func],
+) -> @ir.Module {
   {
     name: "test.opt",
     imports: [],
@@ -325,18 +400,18 @@ fn empty_module(
 }
 
 ///|
-fn plain_param(name : String, ty : TypeRef) -> Param {
+fn plain_param(name : String, ty : @ir.TypeRef) -> @ir.Param {
   { name, ty, is_mut: false, pass_by_ref: false, default_val: None }
 }
 
 ///|
-fn plain_arg(value : Expr) -> CallArg {
+fn plain_arg(value : @ir.Expr) -> @ir.CallArg {
   { is_mut: false, by_ref: false, label: None, value }
 }
 
 ///|
 test "optimize_module inlines pure helpers in loops and preserves semantics" {
-  let leaf_fn : Func = {
+  let leaf_fn : @ir.Func = {
     name: "helper_mix",
     receiver: None,
     is_pub: false,
@@ -359,7 +434,7 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
       ],
     }),
   }
-  let driver_fn : Func = {
+  let driver_fn : @ir.Func = {
     name: "driver",
     receiver: None,
     is_pub: true,
@@ -396,10 +471,10 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
     }),
   }
   let orig = empty_module([], [], [leaf_fn, driver_fn])
-  let opt = optimize_module(orig)
+  let opt = @ir.optimize_module(orig)
   // Helper call inside loop must be eliminated
   let opt_driver_body = opt.functions[1].body.unwrap()
-  assert_eq(block_calls_name(opt_driver_body, "helper_mix"), false)
+  assert_eq(test_block_calls_name(opt_driver_body, "helper_mix"), false)
   // Semantic equivalence across inputs
   for n = 0; n < 8; n = n + 1 {
     assert_eq(
@@ -411,7 +486,7 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
 
 ///|
 test "optimize_module fuses match-over-if and applies SRA with exact equivalence" {
-  let pair_struct : StructDef = {
+  let pair_struct : @ir.StructDef = {
     name: "Pair",
     is_pub: true,
     is_linear: false,
@@ -423,7 +498,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     tuple_fields: [],
     derives: [],
   }
-  let op_enum : EnumDef = {
+  let op_enum : @ir.EnumDef = {
     name: "Op",
     is_pub: true,
     type_params: [],
@@ -433,7 +508,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     ],
     derives: [],
   }
-  let apply_fn : Func = {
+  let apply_fn : @ir.Func = {
     name: "apply_op",
     receiver: None,
     is_pub: false,
@@ -482,7 +557,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
       ],
     }),
   }
-  let run_fn : Func = {
+  let run_fn : @ir.Func = {
     name: "run_loop",
     receiver: None,
     is_pub: true,
@@ -561,10 +636,10 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     }),
   }
   let orig = empty_module([pair_struct], [op_enum], [apply_fn, run_fn])
-  let opt = optimize_module(orig)
+  let opt = @ir.optimize_module(orig)
   let opt_body = opt.functions[1].body.unwrap()
   // All three optimizations must have fired: no helper call, no Match, no StructLit
-  assert_eq(block_calls_name(opt_body, "apply_op"), false)
+  assert_eq(test_block_calls_name(opt_body, "apply_op"), false)
   assert_eq(block_has_match(opt_body), false)
   assert_eq(block_has_struct_lit(opt_body), false)
   // Exact semantic equivalence across seeds and iteration counts
@@ -580,7 +655,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
 
 ///|
 test "optimize_module preserves escaping structs and recursive helpers" {
-  let pair_struct : StructDef = {
+  let pair_struct : @ir.StructDef = {
     name: "Pair",
     is_pub: true,
     is_linear: false,
@@ -592,7 +667,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     tuple_fields: [],
     derives: [],
   }
-  let rec_fn : Func = {
+  let rec_fn : @ir.Func = {
     name: "rec_sum",
     receiver: None,
     is_pub: false,
@@ -630,7 +705,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
       ],
     }),
   }
-  let escape_fn : Func = {
+  let escape_fn : @ir.Func = {
     name: "make_pair",
     receiver: None,
     is_pub: true,
@@ -659,10 +734,49 @@ test "optimize_module preserves escaping structs and recursive helpers" {
       ],
     }),
   }
-  let orig = empty_module([pair_struct], [], [rec_fn, escape_fn])
-  let opt = optimize_module(orig)
+  let caller_fn : @ir.Func = {
+    name: "call_rec_in_loop",
+    receiver: None,
+    is_pub: true,
+    type_params: [],
+    type_param_bounds: [],
+    params: [plain_param("n", I32)],
+    ret_type: I32,
+    effects: [],
+    errors: [],
+    body: Some({
+      stmts: [
+        Let(PatIdent("acc", true), true, I32, Some(IntLit("0")), None),
+        Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
+        While(
+          None,
+          Binary("<", Var("i"), Var("n")),
+          {
+            stmts: [
+              Assign(
+                "=",
+                Var("acc"),
+                Binary(
+                  "+",
+                  Var("acc"),
+                  Call(Var("rec_sum"), [], [plain_arg(Var("i"))]),
+                ),
+              ),
+              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+            ],
+          },
+        ),
+        ExprStmt(Var("acc")),
+      ],
+    }),
+  }
+  let orig = empty_module([pair_struct], [], [rec_fn, escape_fn, caller_fn])
+  let opt = @ir.optimize_module(orig)
   // Escaping struct must NOT be scalar-replaced
   assert_eq(block_has_struct_lit(opt.functions[1].body.unwrap()), true)
-  // Recursive helper must NOT be marked inlineable
-  assert_eq(is_inlineable_helper(orig.functions[0]), false)
+  // Recursive helper must NOT be inlined even when called inside a loop
+  assert_eq(
+    test_block_calls_name(opt.functions[2].body.unwrap(), "rec_sum"),
+    true,
+  )
 }

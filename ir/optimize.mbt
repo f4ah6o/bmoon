@@ -863,6 +863,23 @@ fn is_fresh_opt_let(stmt : Stmt) -> Bool {
 }
 
 ///|
+fn ensure_else_expr(e : Expr) -> Expr {
+  match e {
+    If(_, _, _) | IfLet(_, _, _, _) | BlockExpr(_) => e
+    other => BlockExpr({ stmts: [ExprStmt(other)] })
+  }
+}
+
+///|
+fn flatten_else_expr(e : Expr) -> Expr {
+  match e {
+    If(_, _, _) | IfLet(_, _, _, _) => flatten_expr(e)
+    BlockExpr(b) => BlockExpr(flatten_block_exprs(b))
+    other => BlockExpr({ stmts: [ExprStmt(flatten_expr(other))] })
+  }
+}
+
+///|
 fn flatten_single_expr_block(expr : Expr) -> Expr {
   match expr {
     BlockExpr(blk) if blk.stmts.length() == 1 =>
@@ -1021,7 +1038,7 @@ fn flatten_expr(expr : Expr) -> Expr {
         flatten_expr(c),
         flatten_block_exprs(tb),
         match eb {
-          Some(x) => Some(flatten_expr(x))
+          Some(x) => Some(flatten_else_expr(x))
           None => None
         },
       )
@@ -1031,7 +1048,7 @@ fn flatten_expr(expr : Expr) -> Expr {
         flatten_expr(s),
         flatten_block_exprs(tb),
         match eb {
-          Some(x) => Some(flatten_expr(x))
+          Some(x) => Some(flatten_else_expr(x))
           None => None
         },
       )
@@ -1745,7 +1762,11 @@ fn fold_match_into_ctor_tree(
           If(
             cond,
             { stmts: new_tb_stmts },
-            Some(fold_match_into_ctor_tree(eb, arms, enums, ctx)),
+            Some(
+              ensure_else_expr(
+                fold_match_into_ctor_tree(eb, arms, enums, ctx),
+              ),
+            ),
           )
         }
         BlockExpr(b) if b.stmts.length() > 0 => {
@@ -2047,7 +2068,8 @@ fn fuse_match_over_if_expr(
         fuse_match_over_if_expr(c, enums, ctx),
         fuse_match_over_if_block(tb, enums, ctx),
         match eb {
-          Some(x) => Some(fuse_match_over_if_expr(x, enums, ctx))
+          Some(x) =>
+            Some(ensure_else_expr(fuse_match_over_if_expr(x, enums, ctx)))
           None => None
         },
       )
@@ -2057,7 +2079,8 @@ fn fuse_match_over_if_expr(
         fuse_match_over_if_expr(s, enums, ctx),
         fuse_match_over_if_block(tb, enums, ctx),
         match eb {
-          Some(x) => Some(fuse_match_over_if_expr(x, enums, ctx))
+          Some(x) =>
+            Some(ensure_else_expr(fuse_match_over_if_expr(x, enums, ctx)))
           None => None
         },
       )
@@ -2766,7 +2789,7 @@ fn emit_sra_assign_stmts(
           )
           if nested.length() == 1 {
             match nested[0] {
-              ExprStmt(e) => e
+              ExprStmt(e) => ensure_else_expr(e)
               _ => BlockExpr({ stmts: nested })
             }
           } else {

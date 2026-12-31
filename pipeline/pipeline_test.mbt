@@ -236,7 +236,10 @@ test "generic pipeline optimizes in-loop helpers, match-over-if, and non-escapin
   )
   let bb_res = @pipeline.compile_project(
     inputs,
-    @pipeline.CompileOptions::blood_browser_js(),
+    {
+      ..@pipeline.CompileOptions::generic(module_name="demo/opt"),
+      compat_mode: @pipeline.BloodBrowserJs,
+    },
   )
   assert_eq(gen_res.has_errors(), false)
   assert_eq(bb_res.has_errors(), false)
