@@ -404,3 +404,37 @@ test "pipe closures distinguish mutable and inferred parameters from an empty li
     }
   }
 }
+
+///|
+test "parse_tokens matches parse including unknown tokens and synthetic eof" {
+  let src =
+    #|namespace demo.math
+    #|pub struct Pair { a: i32, b: i32 }
+    #|pub fn add(x: i32, y: i32) -> i32 { x + y }
+  let via_parse = @blood.parse(src)
+  let toks = @blood.tokenize(src)
+  let via_tokens = @blood.parse_tokens(toks)
+  assert_eq(via_tokens.namespace_path, via_parse.namespace_path)
+  assert_eq(via_tokens.items.map(i => i.name()), via_parse.items.map(i => i.name()))
+  assert_eq(via_tokens.errors, via_parse.errors)
+  // Missing trailing Eof token is handled safely via synthetic Eof.
+  let no_eof : Array[@blood.Token] = []
+  for i = 0; i < toks.length() - 1; i = i + 1 {
+    no_eof.push(toks[i])
+  }
+  let via_no_eof = @blood.parse_tokens(no_eof)
+  assert_eq(via_no_eof.namespace_path, via_parse.namespace_path)
+  assert_eq(via_no_eof.items.map(i => i.name()), via_parse.items.map(i => i.name()))
+  assert_eq(via_no_eof.errors, [])
+  // Empty token stream returns an empty SourceFile with no errors.
+  let empty = @blood.parse_tokens([])
+  assert_eq(empty.namespace_path, [])
+  assert_eq(empty.items.length(), 0)
+  assert_eq(empty.errors, [])
+  // Unknown token errors preserve exact order and spans.
+  let bad_src = "fn broken() { ` }"
+  let bad_parse = @blood.parse(bad_src)
+  let bad_tokens = @blood.parse_tokens(@blood.tokenize(bad_src))
+  assert_eq(bad_tokens.errors, bad_parse.errors)
+  assert_true(bad_tokens.errors.length() > 0)
+}

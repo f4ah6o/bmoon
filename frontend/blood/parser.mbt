@@ -929,14 +929,28 @@ fn Parser::parse_item_with_attrs(
 }
 
 ///|
-/// Parse a Blood source file into a structured Surface AST `SourceFile`.
-pub fn parse(
-  source : String,
-  dialect? : BloodDialect = BloodDialect::latest(),
-) -> SourceFile {
-  let tokens = tokenize(source, dialect~)
-  let p = Parser::new(tokens)
-  for tok in tokens {
+/// Parse a pre-tokenized Blood token stream into a structured Surface AST `SourceFile`.
+pub fn parse_tokens(tokens : Array[Token]) -> SourceFile {
+  let toks = if tokens.length() == 0 {
+    [{ kind: Eof, span: { start: 0, end: 0, line: 1, col: 1 } }]
+  } else if tokens[tokens.length() - 1].kind != Eof {
+    let copy = tokens.copy()
+    let last_span = tokens[tokens.length() - 1].span
+    copy.push({
+      kind: Eof,
+      span: {
+        start: last_span.end,
+        end: last_span.end,
+        line: last_span.line,
+        col: last_span.col,
+      },
+    })
+    copy
+  } else {
+    tokens
+  }
+  let p = Parser::new(toks)
+  for tok in toks {
     match tok.kind {
       Unknown(s) => p.push_error("unknown token '" + s + "'", tok.span)
       _ => ()
@@ -960,4 +974,13 @@ pub fn parse(
     }
   }
   { namespace_path, items, errors: p.errors }
+}
+
+///|
+/// Parse a Blood source file into a structured Surface AST `SourceFile`.
+pub fn parse(
+  source : String,
+  dialect? : BloodDialect = BloodDialect::latest(),
+) -> SourceFile {
+  parse_tokens(tokenize(source, dialect~))
 }
