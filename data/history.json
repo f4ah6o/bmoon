@@ -13,7 +13,16 @@
     "geomean_blood_over_bmoon_native_pct": 88.05260451092543,
     "geomean_handwritten_over_bmoon_native_pct": 100.54552637621052,
     "geomean_wasm_gc_over_bmoon_native_x": 7.919379425667497,
-    "geomean_js_over_bmoon_native_x": 11.335997186468084
+    "geomean_js_over_bmoon_native_x": 11.335997186468084,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "true",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52889083970",
@@ -29,7 +38,16 @@
     "geomean_blood_over_bmoon_native_pct": 67.47743812022561,
     "geomean_handwritten_over_bmoon_native_pct": 99.42132834421488,
     "geomean_wasm_gc_over_bmoon_native_x": 5.360456392091719,
-    "geomean_js_over_bmoon_native_x": 13.218768678413166
+    "geomean_js_over_bmoon_native_x": 13.218768678413166,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52908515439",
@@ -45,7 +63,16 @@
     "geomean_blood_over_bmoon_native_pct": 72.385708784755,
     "geomean_handwritten_over_bmoon_native_pct": 97.0077968775769,
     "geomean_wasm_gc_over_bmoon_native_x": 5.4470365234447495,
-    "geomean_js_over_bmoon_native_x": 12.89608094171934
+    "geomean_js_over_bmoon_native_x": 12.89608094171934,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6973P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52910783292",
@@ -61,7 +88,16 @@
     "geomean_blood_over_bmoon_native_pct": 65.77529609392623,
     "geomean_handwritten_over_bmoon_native_pct": 95.3221350237236,
     "geomean_wasm_gc_over_bmoon_native_x": 5.069995798677041,
-    "geomean_js_over_bmoon_native_x": 12.539461092098687
+    "geomean_js_over_bmoon_native_x": 12.539461092098687,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52915047133",
@@ -77,7 +113,16 @@
     "geomean_blood_over_bmoon_native_pct": 73.48518227277884,
     "geomean_handwritten_over_bmoon_native_pct": 99.49082375033387,
     "geomean_wasm_gc_over_bmoon_native_x": 4.363784941630193,
-    "geomean_js_over_bmoon_native_x": 10.565318127488888
+    "geomean_js_over_bmoon_native_x": 10.565318127488888,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52919402433",
@@ -93,7 +138,16 @@
     "geomean_blood_over_bmoon_native_pct": 98.9113403668189,
     "geomean_handwritten_over_bmoon_native_pct": 125.75207054864723,
     "geomean_wasm_gc_over_bmoon_native_x": 6.060222162796699,
-    "geomean_js_over_bmoon_native_x": 15.0518743513687
+    "geomean_js_over_bmoon_native_x": 15.0518743513687,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52931471823",
@@ -109,7 +163,16 @@
     "geomean_blood_over_bmoon_native_pct": 99.22763276034814,
     "geomean_handwritten_over_bmoon_native_pct": 134.58045721925575,
     "geomean_wasm_gc_over_bmoon_native_x": 6.189721047396265,
-    "geomean_js_over_bmoon_native_x": 15.988731880516285
+    "geomean_js_over_bmoon_native_x": 15.988731880516285,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52947412862",
@@ -125,7 +188,16 @@
     "geomean_blood_over_bmoon_native_pct": 94.8183983660479,
     "geomean_handwritten_over_bmoon_native_pct": 130.5624880693418,
     "geomean_wasm_gc_over_bmoon_native_x": 6.434007626405163,
-    "geomean_js_over_bmoon_native_x": 15.986474116732419
+    "geomean_js_over_bmoon_native_x": 15.986474116732419,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52967781295",
@@ -141,7 +213,16 @@
     "geomean_blood_over_bmoon_native_pct": 90.8230376151506,
     "geomean_handwritten_over_bmoon_native_pct": 132.9932337815863,
     "geomean_wasm_gc_over_bmoon_native_x": 7.105115525224109,
-    "geomean_js_over_bmoon_native_x": 16.20772722071962
+    "geomean_js_over_bmoon_native_x": 16.20772722071962,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6973P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52976922419",
@@ -157,7 +238,16 @@
     "geomean_blood_over_bmoon_native_pct": 99.0553017434261,
     "geomean_handwritten_over_bmoon_native_pct": 128.27220890603968,
     "geomean_wasm_gc_over_bmoon_native_x": 5.924368355451206,
-    "geomean_js_over_bmoon_native_x": 15.152748449524612
+    "geomean_js_over_bmoon_native_x": 15.152748449524612,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52979503329",
@@ -173,7 +263,16 @@
     "geomean_blood_over_bmoon_native_pct": 94.86144607996874,
     "geomean_handwritten_over_bmoon_native_pct": 132.59047948973046,
     "geomean_wasm_gc_over_bmoon_native_x": 6.6614431725663925,
-    "geomean_js_over_bmoon_native_x": 16.139411213506996
+    "geomean_js_over_bmoon_native_x": 16.139411213506996,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   },
   {
     "run_id": "52980580869",
@@ -189,6 +288,40 @@
     "geomean_blood_over_bmoon_native_pct": 92.95933566911529,
     "geomean_handwritten_over_bmoon_native_pct": 130.36803902971795,
     "geomean_wasm_gc_over_bmoon_native_x": 6.401754198985187,
-    "geomean_js_over_bmoon_native_x": 16.06556746064618
+    "geomean_js_over_bmoon_native_x": 16.06556746064618,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
+  },
+  {
+    "run_id": "52980600595",
+    "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/52980600595",
+    "branch": "main",
+    "git_sha": "022dd03d9abd96db0562d48b00bd5434eddebd11",
+    "short_sha": "022dd03d",
+    "timestamp_utc": "2026-12-31T14:22:43.385Z",
+    "mode": "full",
+    "overall_status": "PASS",
+    "workloads_passed": 6,
+    "workloads_total": 6,
+    "geomean_blood_over_bmoon_native_pct": 101.21338339635372,
+    "geomean_handwritten_over_bmoon_native_pct": 127.57574687538137,
+    "geomean_wasm_gc_over_bmoon_native_x": 6.123108787185701,
+    "geomean_js_over_bmoon_native_x": 14.75381937910413,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   }
 ]
