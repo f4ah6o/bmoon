@@ -3,128 +3,285 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>bmoon — Blood v0.0.28 vs bmoon Multi-Target Benchmarks</title>
+  <title>bmoon — Benchmark Dashboard</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content" data-i18n="skip_to_content">Skip to main content</a>
+
   <header class="site-header">
     <div class="container header-inner">
-      <div>
-        <p class="eyebrow">f4ah6o/bmoon · Zero-CDN Static Benchmark Dashboard</p>
-        <h1>Blood v0.0.28 vs bmoon Multi-Target Performance</h1>
-        <p class="subtitle">Overflow-safe 6-category ABBA interleaved comparison across Official Blood native, bmoon (native / wasm-gc / js), and handwritten MoonBit.</p>
+      <div class="header-title">
+        <p class="eyebrow" data-i18n="eyebrow">f4ah6o/bmoon · Zero-CDN Static Benchmark Dashboard</p>
+        <h1 data-i18n="title">bmoon Performance Benchmarks</h1>
+        <p class="subtitle" id="header-subtitle"></p>
       </div>
-      <div class="run-meta" id="run-meta">
-        <span class="badge" id="status-badge">Loading…</span>
-        <div class="meta-line" id="meta-commit">Commit: —</div>
-        <div class="meta-line" id="meta-env">Runner: —</div>
-        <div class="meta-line" id="meta-updated">Updated: —</div>
+      <div class="header-side">
+        <div class="header-toggles">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="toggle-btn" id="lang-en" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" class="toggle-btn" id="lang-ja" data-lang="ja" aria-pressed="false">日本語</button>
+          </div>
+          <button type="button" class="toggle-btn" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+        </div>
+        <div class="run-meta" id="run-meta">
+          <div class="meta-top">
+            <span class="badge" id="status-badge">Loading…</span>
+            <span class="badge warn hidden" id="stale-badge"></span>
+          </div>
+          <div class="meta-line" id="meta-commit">Commit: —</div>
+          <div class="meta-line" id="meta-run">Run: —</div>
+          <div class="meta-line" id="meta-updated">Measured: —</div>
+          <div class="meta-line" id="meta-env">Runner: —</div>
+        </div>
       </div>
     </div>
   </header>
 
-  <main class="container">
-    <section class="controls-bar" aria-label="Dashboard controls">
-      <label class="control">
-        <span>Run Snapshot</span>
-        <select id="run-selector"></select>
-      </label>
-      <label class="control">
-        <span>Metric</span>
-        <select id="metric-selector">
-          <option value="median_ms">Execution Median (ms)</option>
-          <option value="p95_ms">Execution p95 (ms)</option>
-          <option value="peak_rss_mib">Peak RSS (MiB)</option>
-        </select>
-      </label>
+  <main id="main-content" class="container">
+    <div class="stale-banner hidden" id="stale-banner" role="status"></div>
+    <div class="error-banner hidden" id="error-banner" role="alert"></div>
+
+    <nav class="view-nav" aria-label="Benchmark views">
+      <div class="tablist" role="tablist" id="view-tablist">
+        <button type="button" role="tab" id="tab-blood" aria-controls="panel-blood" aria-selected="true" data-view="blood" data-i18n="tab_blood">Official Blood</button>
+        <button type="button" role="tab" id="tab-mooncakes" aria-controls="panel-mooncakes" aria-selected="false" data-view="mooncakes" data-i18n="tab_mooncakes">Mooncakes</button>
+        <button type="button" role="tab" id="tab-targets" aria-controls="panel-targets" aria-selected="false" data-view="targets" data-i18n="tab_targets">By Target</button>
+        <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" data-view="history" data-i18n="tab_history">History</button>
+      </div>
+      <div class="controls-inline">
+        <label class="control">
+          <span data-i18n="label_snapshot">Run Snapshot</span>
+          <select id="run-selector"></select>
+        </label>
+      </div>
+    </nav>
+
+    <!-- View 1: Official Blood vs bmoon (Default) -->
+    <section id="panel-blood" role="tabpanel" aria-labelledby="tab-blood" class="view-panel">
+      <div class="summary-strip" id="blood-summary-strip"></div>
+
+      <section class="kpi-grid" id="blood-kpi-grid" aria-label="Official Blood key metrics"></section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="blood_plot_title">Official Blood vs bmoon native — Speed Ratio (ABBA Paired)</h2>
+            <p class="hint" data-i18n="blood_plot_hint">Speed Ratio (%) = Blood paired median ÷ bmoon paired median × 100. Dashed line = 100% parity; right of 100% = bmoon faster.</p>
+          </div>
+          <div class="legend" id="blood-plot-legend"></div>
+        </div>
+        <div class="chart-wrap" id="blood-dot-plot"></div>
+        <div class="sr-only" id="blood-dot-plot-sr"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="blood_table_title">Official Blood ABBA Paired Details</h2>
+            <p class="hint" data-i18n="blood_table_hint">Correctness verification is shown separately from speed ratios. Mismatched workloads are excluded from speed ranking.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="blood-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_workload">Workload</th>
+                <th data-i18n="col_correctness">Correctness</th>
+                <th data-i18n="col_neg_ctrl">Seed 1≠42</th>
+                <th class="num" data-i18n="col_blood_ms">Blood paired (ms)</th>
+                <th class="num" data-i18n="col_bmoon_ms">bmoon paired (ms)</th>
+                <th class="num" data-i18n="col_speed_pct">Speed Ratio (%)</th>
+                <th class="num" data-i18n="col_time_x">Time Ratio (×)</th>
+                <th data-i18n="col_source">Ratio Source</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Conditional Opt ON vs OFF panel (rendered ONLY when both are measured) -->
+      <section class="card hidden" id="opt-comparison-card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="opt_title">Optimization ON vs OFF (Paired)</h2>
+            <p class="hint" data-i18n="opt_hint">Shown only when both optimization-on and optimization-off measurements exist in the selected run.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="opt-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_workload">Workload</th>
+                <th class="num" data-i18n="col_opt_off">Opt OFF (ms)</th>
+                <th class="num" data-i18n="col_opt_on">Opt ON (ms)</th>
+                <th class="num" data-i18n="col_speed_pct">Speed Ratio (%)</th>
+                <th class="num" data-i18n="col_time_x">Time Ratio (×)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Reference: Handwritten bundled sample (#46-derived, non-independent) -->
+      <details class="card ref-details" id="handwritten-ref-card">
+        <summary class="ref-summary">
+          <span class="ref-title" data-i18n="ref_handwritten_title">Reference · Bundled Sample (#46-derived, non-independent) — Handwritten MoonBit</span>
+          <span class="badge neutral" id="ref-handwritten-badge"></span>
+        </summary>
+        <p class="hint ref-note" data-i18n="ref_handwritten_note">Handwritten MoonBit implementations bundled in PR #46 are authored in this repository and are not an independent third-party baseline. Shown for reference only.</p>
+        <div class="table-wrap">
+          <table id="handwritten-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_workload">Workload</th>
+                <th data-i18n="col_correctness">Correctness</th>
+                <th class="num" data-i18n="col_hw_ms">Handwritten (ms)</th>
+                <th class="num" data-i18n="col_bmoon_native_ms">bmoon native (ms)</th>
+                <th class="num" data-i18n="col_speed_pct">Speed Ratio (%)</th>
+                <th class="num" data-i18n="col_time_x">Time Ratio (×)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
     </section>
 
-    <section class="kpi-grid" id="kpi-grid" aria-label="Key metrics"></section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Workload Comparison by Target</h2>
-        <div class="legend" id="chart-legend"></div>
-      </div>
-      <div class="chart-wrap" id="bar-chart"></div>
+    <!-- View 2: Mooncakes Practical Comparisons -->
+    <section id="panel-mooncakes" role="tabpanel" aria-labelledby="tab-mooncakes" class="view-panel hidden">
+      <div class="summary-strip" id="mooncakes-summary-strip"></div>
+      <div id="mooncakes-content"></div>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Detailed Workload Breakdown</h2>
-        <span class="hint">ABBA interleaved · dynamic seed · seed=1 &amp; seed=42 cross-target match + negative control (answer(1) ≠ answer(42))</span>
+    <!-- View 3: Target Breakdown -->
+    <section id="panel-targets" role="tabpanel" aria-labelledby="tab-targets" class="view-panel hidden">
+      <div class="controls-bar">
+        <label class="control">
+          <span data-i18n="label_metric">Metric</span>
+          <select id="metric-selector">
+            <option value="median_ms" data-i18n="metric_median">Execution Median (ms)</option>
+            <option value="p95_ms" data-i18n="metric_p95">Execution p95 (ms)</option>
+            <option value="peak_rss_mib" data-i18n="metric_rss">Peak RSS (MiB)</option>
+          </select>
+        </label>
       </div>
-      <div class="table-wrap">
-        <table id="workload-table">
-          <thead>
-            <tr>
-              <th>Workload</th>
-              <th>Status</th>
-              <th class="num">Blood v0.0.28 (ms)</th>
-              <th class="num">bmoon native (ms)</th>
-              <th class="num">Blood / bmoon</th>
-              <th class="num">Handwritten (ms)</th>
-              <th class="num">bmoon wasm-gc (ms)</th>
-              <th class="num">bmoon js (ms)</th>
-              <th>Seed 1≠42</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
+
+      <section class="kpi-grid" id="targets-kpi-grid" aria-label="Target breakdown key metrics"></section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="targets_plot_title">bmoon Targets Relative to bmoon native (Time / Resource Ratio)</h2>
+            <p class="hint" data-i18n="targets_plot_hint">Time/Resource Ratio (×) = target ÷ bmoon native. Dashed line = 1.00× (bmoon native); smaller is lower latency / lower memory.</p>
+          </div>
+          <div class="legend" id="targets-plot-legend"></div>
+        </div>
+        <div class="chart-wrap" id="targets-dot-plot"></div>
+        <div class="sr-only" id="targets-dot-plot-sr"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="targets_table_title">Per-Workload Target Measurements</h2>
+        </div>
+        <div class="table-wrap">
+          <table id="targets-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_workload">Workload</th>
+                <th data-i18n="col_correctness">Correctness</th>
+                <th class="num" id="th-t-native">bmoon native</th>
+                <th class="num" id="th-t-wasm">bmoon wasm-gc</th>
+                <th class="num" data-i18n="col_wasm_ratio">wasm-gc ÷ native (×)</th>
+                <th class="num" id="th-t-js">bmoon js</th>
+                <th class="num" data-i18n="col_js_ratio">js ÷ native (×)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="build_table_title">Build Time &amp; Artifact Size</h2>
+            <p class="hint" data-i18n="build_table_hint">Single unified binary / module containing all workloads</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="build-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_target">Target</th>
+                <th data-i18n="col_status">Status</th>
+                <th class="num" data-i18n="col_transpile_ms">Transpile (ms)</th>
+                <th class="num" data-i18n="col_build_ms">Compile/Build (ms)</th>
+                <th class="num" data-i18n="col_size_kib">Artifact Size (KiB)</th>
+                <th data-i18n="col_flags">Flags</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Build Time &amp; Artifact Size</h2>
-        <span class="hint">Single unified binary / module containing all 6 workloads</span>
-      </div>
-      <div class="table-wrap">
-        <table id="build-table">
-          <thead>
-            <tr>
-              <th>Target</th>
-              <th>Status</th>
-              <th class="num">Transpile (ms)</th>
-              <th class="num">Compile/Build (ms)</th>
-              <th class="num">Artifact Size (KiB)</th>
-              <th>Flags</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
+    <!-- View 4: History -->
+    <section id="panel-history" role="tabpanel" aria-labelledby="tab-history" class="view-panel hidden">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="history_chart_title">Official Blood Speed Ratio Trend (%)</h2>
+            <p class="hint" id="history-hint"></p>
+          </div>
+          <span class="hint" id="history-count"></span>
+        </div>
+        <div class="chart-wrap" id="trend-chart"></div>
+        <div class="sr-only" id="trend-chart-sr"></div>
+        <div class="break-notes" id="history-break-notes"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="history_table_title">Recorded Runs</h2>
+        </div>
+        <div class="table-wrap">
+          <table id="history-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_timestamp">Measured (UTC)</th>
+                <th data-i18n="col_commit">Commit</th>
+                <th data-i18n="col_mode">Mode</th>
+                <th data-i18n="col_cpu">CPU</th>
+                <th data-i18n="col_status">Status</th>
+                <th class="num" data-i18n="col_speed_pct">Blood Speed Ratio (%)</th>
+                <th class="num" data-i18n="col_wasm_ratio">wasm-gc ÷ native (×)</th>
+                <th class="num" data-i18n="col_js_ratio">js ÷ native (×)</th>
+                <th data-i18n="col_run">Run</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>History Trend (Geomean Relative Speed)</h2>
-        <span class="hint" id="history-count">0 runs recorded (max 200)</span>
-      </div>
-      <div class="chart-wrap" id="trend-chart"></div>
-      <div class="table-wrap">
-        <table id="history-table">
-          <thead>
-            <tr>
-              <th>Timestamp (UTC)</th>
-              <th>Commit</th>
-              <th>Mode</th>
-              <th>Status</th>
-              <th class="num">Blood / bmoon</th>
-              <th class="num">Handwritten / bmoon</th>
-              <th class="num">wasm-gc / native</th>
-              <th class="num">js / native</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
+    <!-- Methodology & Raw Data (Consolidated) -->
+    <details class="card methodology-card" id="methodology-section">
+      <summary class="ref-summary">
+        <span class="ref-title" data-i18n="methodology_title">Methodology, ABBA Definition, Sources &amp; Raw JSON</span>
+      </summary>
+      <div class="methodology-grid" id="methodology-body"></div>
+    </details>
   </main>
 
   <footer class="site-footer">
     <div class="container">
-      <p>Generated automatically by <code>scripts/build_bench_site.mjs</code> in <code>f4ah6o/bmoon</code>. Zero external CDN dependencies.</p>
+      <p id="footer-text"></p>
     </div>
   </footer>
 

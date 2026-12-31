@@ -6,11 +6,20 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildBenchSite } from './build_bench_site.mjs';
+import {
+  buildHistorySegments,
+  computeSpeedRatioPct,
+  computeTimeRatio,
+  evaluateOfficialBloodWorkload,
+  hasOptimizationOnOffData,
+  isHistoryComparable,
+  summarizeOfficialBlood,
+} from '../bench/site/metrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-function makeSampleResult(sha, ts, ratio = 112.5) {
+function makeSampleResult(sha, ts, ratio = 112.5, cpuModel = 'Test CPU') {
   return {
     schema_version: '1.0.0',
     suite: 'blood_vs_bmoon_overflow_safe',
@@ -19,7 +28,11 @@ function makeSampleResult(sha, ts, ratio = 112.5) {
     environment: {
       git_sha: sha,
       timestamp_utc: ts,
-      cpu_model: 'Test CPU',
+      cpu_model: cpuModel,
+      moon_version: 'moon 0.1.20261218',
+    },
+    inputs: {
+      blood_workloads_sha256: '27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0',
     },
     summary: {
       workloads_total: 6,
@@ -29,14 +42,16 @@ function makeSampleResult(sha, ts, ratio = 112.5) {
       geomean_wasm_gc_over_bmoon_native_x: 1.85,
       geomean_js_over_bmoon_native_x: 2.35,
     },
-    targets: {},
+    targets: {
+      blood_native: { version: 'blood 0.0.28' },
+    },
     workloads: {},
   };
 }
 
 test('Zero-CDN invariant: static site files contain no external HTTP/HTTPS asset URLs', () => {
   const siteDir = path.join(REPO_ROOT, 'bench', 'site');
-  for (const name of ['index.html', 'styles.css', 'app.js']) {
+  for (const name of ['index.html', 'styles.css', 'app.js', 'metrics.mjs']) {
     const content = fs.readFileSync(path.join(siteDir, name), 'utf8');
     // Allow only the standard W3C SVG XML namespace URI (not a network/CDN request)
     const withoutSvgNs = content.replaceAll('http://www.w3.org/2000/svg', '');
@@ -48,7 +63,168 @@ test('Zero-CDN invariant: static site files contain no external HTTP/HTTPS asset
   }
 });
 
-test('fresh build writes static assets, .nojekyll, latest.json, history.json, and runs/<sha>.json', () => {
+test('ratio direction: speed ratio (%) is baseline/bmoon*100 and time ratio (x) is inverse bmoon/baseline', () => {
+  // Blood takes 10 ms, bmoon takes 5 ms -> bmoon is 200% speed (2x faster), time ratio 0.5x
+  assert.equal(computeSpeedRatioPct(10, 5), 200);
+  assert.equal(computeTimeRatio(5, 10), 0.5);
+  // Blood takes 4 ms, bmoon takes 8 ms -> bmoon is 50% speed, time ratio 2.0x
+  assert.equal(computeSpeedRatioPct(4, 8), 50);
+  assert.equal(computeTimeRatio(8, 4), 2);
+  // Invalid / zero / negative inputs return null (never NaN/Infinity/0)
+  assert.equal(computeSpeedRatioPct(10, 0), null);
+  assert.equal(computeSpeedRatioPct(null, 5), null);
+  assert.equal(computeTimeRatio(5, 0), null);
+});
+
+test('paired denominator: Official Blood uses abba_blood_vs_bmoon.bmoon_native_paired_median_ms before rounding', () => {
+  const workload = {
+    status: 'PASS',
+    verification: {
+      seed1_all_match: true,
+      seed42_all_match: true,
+      boundary_all_match: true,
+      negative_control_seed1_ne_seed42: true,
+    },
+    abba_blood_vs_bmoon: {
+      order: ['A', 'B', 'B', 'A'],
+      blood_median_ms: 2.9469015,
+      bmoon_native_paired_median_ms: 3.5777039999999998,
+    },
+    targets: {
+      blood_native: { median_ms: 2.9469015 },
+      // Deliberately different unpaired median; must NOT be used as denominator
+      bmoon_native: { median_ms: 3.288563 },
+    },
+    ratios: {
+      blood_over_bmoon_native_pct: 99.9,
+    },
+  };
+
+  const res = evaluateOfficialBloodWorkload('array_stencil', workload);
+  assert.equal(res.verified, true);
+  assert.equal(res.paired, true);
+  assert.equal(res.ratio_source, 'abba_paired');
+  assert.equal(res.bmoon_paired_ms, 3.5777039999999998);
+  const expectedPct = (2.9469015 / 3.5777039999999998) * 100;
+  assert.ok(Math.abs(res.speed_ratio_pct - expectedPct) < 1e-12);
+  assert.ok(Math.abs(res.time_ratio_x - (3.5777039999999998 / 2.9469015)) < 1e-12);
+});
+
+test('missing paired ABBA data (legacy): keeps stored ratio with provenance and leaves paired times null', () => {
+  const legacyWorkload = {
+    status: 'PASS',
+    verification: {
+      seed1_all_match: true,
+      seed42_all_match: true,
+      negative_control_seed1_ne_seed42: true,
+    },
+    targets: {
+      blood_native: { median_ms: 5.0 },
+      bmoon_native: { median_ms: 4.0 },
+    },
+    ratios: {
+      blood_over_bmoon_native_pct: 94.5,
+    },
+  };
+
+  const res = evaluateOfficialBloodWorkload('legacy_case', legacyWorkload);
+  assert.equal(res.verified, true);
+  assert.equal(res.paired, false);
+  assert.equal(res.ratio_source, 'stored_legacy_ratio');
+  assert.equal(res.blood_ms, null);
+  assert.equal(res.bmoon_paired_ms, null);
+  assert.equal(res.time_ratio_x, null);
+  assert.equal(res.speed_ratio_pct, 94.5);
+});
+
+test('mismatch exclusion: workloads with non-PASS or verification failure get no speed ratio or geomean weight', () => {
+  const run = {
+    workloads: {
+      good: {
+        status: 'PASS',
+        verification: { seed1_all_match: true, seed42_all_match: true, negative_control_seed1_ne_seed42: true },
+        abba_blood_vs_bmoon: { blood_median_ms: 10, bmoon_native_paired_median_ms: 10 },
+      },
+      bad_seed: {
+        status: 'PASS',
+        verification: { seed1_all_match: false, seed42_all_match: true, negative_control_seed1_ne_seed42: true },
+        abba_blood_vs_bmoon: { blood_median_ms: 100, bmoon_native_paired_median_ms: 1 },
+      },
+      bad_status: {
+        status: 'FAIL',
+        verification: { seed1_all_match: true, seed42_all_match: true, negative_control_seed1_ne_seed42: true },
+        abba_blood_vs_bmoon: { blood_median_ms: 100, bmoon_native_paired_median_ms: 1 },
+      },
+    },
+  };
+
+  const sum = summarizeOfficialBlood(run);
+  assert.equal(sum.total_count, 3);
+  assert.equal(sum.verified_count, 1);
+  assert.equal(sum.excluded_count, 2);
+  // Geomean must be exactly 100% (only 'good' included; 10000% mismatched cases excluded)
+  assert.ok(Math.abs(sum.geomean_speed_ratio_pct - 100) < 1e-12);
+  const badSeedRow = sum.rows.find((r) => r.name === 'bad_seed');
+  assert.equal(badSeedRow.verified, false);
+  assert.equal(badSeedRow.speed_ratio_pct, null);
+  assert.equal(badSeedRow.ratio_source, 'excluded_mismatch');
+});
+
+test('history compatibility: disconnects lines across condition changes and never plots missing values as 0', () => {
+  const baseCond = {
+    comparison_target: 'official_blood_v0_0_28',
+    input_hash: 'hashA',
+    target: 'bmoon_native',
+    mode: 'full',
+    method: 'abba_paired',
+    cpu_model: 'AMD EPYC 7763',
+    toolchain_version: 'moon 0.1 | blood 0.0.28',
+  };
+  const history = [
+    { run_id: '1', geomean_blood_over_bmoon_native_pct: 90, condition: { ...baseCond } },
+    { run_id: '2', geomean_blood_over_bmoon_native_pct: 95, condition: { ...baseCond } },
+    // Missing value -> must NOT become 0, must split segment
+    { run_id: '3', geomean_blood_over_bmoon_native_pct: null, condition: { ...baseCond } },
+    { run_id: '4', geomean_blood_over_bmoon_native_pct: 98, condition: { ...baseCond } },
+    // Different CPU -> must NOT connect to run 4
+    { run_id: '5', geomean_blood_over_bmoon_native_pct: 102, condition: { ...baseCond, cpu_model: 'Intel Xeon 6973P-C' } },
+    // Different mode -> must NOT connect to run 5
+    { run_id: '6', geomean_blood_over_bmoon_native_pct: 105, condition: { ...baseCond, cpu_model: 'Intel Xeon 6973P-C', mode: 'smoke' } },
+  ];
+
+  assert.equal(isHistoryComparable(history[0], history[1]), true);
+  assert.equal(isHistoryComparable(history[3], history[4]), false);
+
+  const built = buildHistorySegments(history, (h) => h.geomean_blood_over_bmoon_native_pct);
+  assert.equal(built.points[2].valid, false);
+  assert.equal(built.points[2].value, null);
+  assert.equal(built.segments.length, 4);
+  assert.deepEqual(built.segments.map((s) => s.map((p) => p.entry.run_id)), [
+    ['1', '2'],
+    ['4'],
+    ['5'],
+    ['6'],
+  ]);
+  assert.equal(built.breaks.length, 2);
+  assert.deepEqual(built.breaks[0].reasons, ['cpu_model']);
+  assert.deepEqual(built.breaks[1].reasons, ['mode']);
+});
+
+test('optimization ON/OFF visibility: only enabled when both sides have measured data', () => {
+  assert.equal(hasOptimizationOnOffData({}), false);
+  assert.equal(hasOptimizationOnOffData({ optimization_comparison: { opt_on: { a: { median_ms: 5 } }, opt_off: {} } }), false);
+  assert.equal(
+    hasOptimizationOnOffData({
+      optimization_comparison: {
+        opt_on: { a: { median_ms: 5 } },
+        opt_off: { a: { median_ms: 8 } },
+      },
+    }),
+    true,
+  );
+});
+
+test('fresh build writes static assets including metrics.mjs, .nojekyll, latest.json, history.json, and runs/<sha>.json', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-site-test-'));
   try {
     const inPath = path.join(tmp, 'results.json');
@@ -58,12 +234,14 @@ test('fresh build writes static assets, .nojekyll, latest.json, history.json, an
 
     const res = buildBenchSite({ inputPath: inPath, outDir, runId: 'run-1001', branch: 'main' });
     assert.equal(res.history_count, 1);
-    for (const rel of ['index.html', 'styles.css', 'app.js', '.nojekyll', 'data/latest.json', 'data/history.json', `data/runs/${sha}.json`]) {
+    for (const rel of ['index.html', 'styles.css', 'app.js', 'metrics.mjs', '.nojekyll', 'data/latest.json', 'data/history.json', `data/runs/${sha}.json`]) {
       assert.equal(fs.existsSync(path.join(outDir, rel)), true, `expected ${rel} to exist`);
     }
     const latest = JSON.parse(fs.readFileSync(path.join(outDir, 'data', 'latest.json'), 'utf8'));
     assert.equal(latest.run_id, 'run-1001');
     assert.equal(latest.git_sha, sha);
+    const hist = JSON.parse(fs.readFileSync(path.join(outDir, 'data', 'history.json'), 'utf8'));
+    assert.equal(hist[0].condition.cpu_model, 'Test CPU');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -86,6 +264,30 @@ test('run_id idempotency: rebuilding with the same run_id does not duplicate his
     const hist = JSON.parse(fs.readFileSync(path.join(out2, 'data', 'history.json'), 'utf8'));
     assert.equal(hist.length, 1);
     assert.equal(hist[0].geomean_blood_over_bmoon_native_pct, 110.0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('late-arriving older run appends to history without overwriting newer latest.json', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-site-late-'));
+  try {
+    const inNew = path.join(tmp, 'new.json');
+    const inOld = path.join(tmp, 'old.json');
+    const out1 = path.join(tmp, 'site1');
+    const out2 = path.join(tmp, 'site2');
+    const newSha = '2222222222222222222222222222222222222222';
+    const oldSha = '1111111111111111111111111111111111111111';
+    fs.writeFileSync(inNew, JSON.stringify(makeSampleResult(newSha, '2026-12-31T10:00:00Z', 115.0)), 'utf8');
+    fs.writeFileSync(inOld, JSON.stringify(makeSampleResult(oldSha, '2026-12-31T08:00:00Z', 95.0)), 'utf8');
+
+    buildBenchSite({ inputPath: inNew, outDir: out1, runId: 'run-new', branch: 'main' });
+    const res2 = buildBenchSite({ inputPath: inOld, outDir: out2, existingDir: out1, runId: 'run-old', branch: 'main' });
+
+    assert.equal(res2.history_count, 2);
+    assert.equal(res2.latest_preserved_newer, true);
+    const latest = JSON.parse(fs.readFileSync(path.join(out2, 'data', 'latest.json'), 'utf8'));
+    assert.equal(latest.git_sha, newSha);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -134,7 +336,6 @@ test('history cap: trims oldest entries beyond maxHistory (200) and prunes old r
     assert.equal(hist.length, 200);
     assert.equal(hist[0].run_id, 'seed-5');
     assert.equal(hist[199].run_id, 'run-205');
-    // Oldest pruned snapshot removed, newest preserved
     assert.equal(fs.existsSync(path.join(outDir, 'data', 'runs', `${'0'.padStart(40, '0')}.json`)), false);
     assert.equal(fs.existsSync(path.join(outDir, 'data', 'runs', `${newSha}.json`)), true);
   } finally {

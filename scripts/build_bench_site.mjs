@@ -2,6 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  evaluateHandwrittenReference,
+  evaluateTargetBreakdown,
+  normalizeMoonVersion,
+  summarizeOfficialBlood,
+} from '../bench/site/metrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -30,11 +36,60 @@ function sanitizeSha(sha) {
   return s || 'unknown';
 }
 
+function buildConditionFromPayload(raw, modeFallback = null) {
+  const env = raw?.environment || {};
+  const moonVer = normalizeMoonVersion(env.moon_version);
+  const bloodVer = raw?.targets?.blood_native?.version || null;
+  const toolchainVersion = [moonVer, bloodVer].filter(Boolean).join(' | ') || null;
+  const inputHash = raw?.inputs?.blood_workloads_sha256 || null;
+  const hasAbba = Object.values(raw?.workloads || {}).some(
+    (w) => w?.abba_blood_vs_bmoon && typeof w.abba_blood_vs_bmoon.bmoon_native_paired_median_ms === 'number',
+  );
+  return {
+    comparison_target: 'official_blood_v0_0_28',
+    input_hash: inputHash,
+    target: 'bmoon_native',
+    mode: raw?.mode || modeFallback || 'unknown',
+    method: hasAbba ? 'abba_paired' : 'unpaired_legacy',
+    cpu_model: env.cpu_model || null,
+    toolchain_version: toolchainVersion,
+  };
+}
+
+function enrichHistoryEntry(item, existingDir) {
+  if (!item || typeof item !== 'object') return item;
+  if (item.condition && item.condition.cpu_model && item.condition.toolchain_version) {
+    return item;
+  }
+  const sha = sanitizeSha(item.git_sha);
+  const snapPath = existingDir ? path.join(existingDir, 'data', 'runs', `${sha}.json`) : null;
+  const snap = safeReadJson(snapPath, null);
+  if (snap) {
+    return {
+      ...item,
+      condition: buildConditionFromPayload(snap, item.mode),
+    };
+  }
+  return {
+    ...item,
+    condition: item.condition || {
+      comparison_target: 'official_blood_v0_0_28',
+      input_hash: null,
+      target: 'bmoon_native',
+      mode: item.mode || 'unknown',
+      method: null,
+      cpu_model: null,
+      toolchain_version: null,
+    },
+  };
+}
+
 export function buildBenchSite({
   inputPath,
   outDir,
   existingDir = null,
   siteSrcDir = path.join(REPO_ROOT, 'bench', 'site'),
+  mooncakesInputPath = null,
   maxHistory = 200,
   runId = null,
   runUrl = null,
@@ -48,6 +103,27 @@ export function buildBenchSite({
   const timestampUtc = raw.environment?.timestamp_utc || raw.timestamp_utc || new Date().toISOString();
   const effectiveRunId = String(runId || process.env.GITHUB_RUN_ID || `${gitSha}-${timestampUtc}`);
 
+  const officialSummary = summarizeOfficialBlood(raw);
+  const hwSummary = evaluateHandwrittenReference(raw);
+  const targetsSummary = evaluateTargetBreakdown(raw, 'median_ms');
+
+  const computedGeomeanBlood =
+    officialSummary.total_count > 0
+      ? officialSummary.geomean_speed_ratio_pct
+      : (raw.summary?.geomean_blood_over_bmoon_native_pct ?? null);
+  const computedGeomeanHw =
+    officialSummary.total_count > 0
+      ? hwSummary.geomean_speed_ratio_pct
+      : (raw.summary?.geomean_handwritten_over_bmoon_native_pct ?? null);
+  const computedWasmX =
+    officialSummary.total_count > 0
+      ? targetsSummary.geomean_wasm_gc_time_ratio_x
+      : (raw.summary?.geomean_wasm_gc_over_bmoon_native_x ?? null);
+  const computedJsX =
+    officialSummary.total_count > 0
+      ? targetsSummary.geomean_js_time_ratio_x
+      : (raw.summary?.geomean_js_over_bmoon_native_x ?? null);
+
   const latestPayload = {
     ...raw,
     run_id: effectiveRunId,
@@ -58,6 +134,7 @@ export function buildBenchSite({
     timestamp_utc: timestampUtc,
   };
 
+  const condition = buildConditionFromPayload(raw, raw.mode);
   const historyEntry = {
     run_id: effectiveRunId,
     run_url: runUrl || null,
@@ -67,12 +144,13 @@ export function buildBenchSite({
     timestamp_utc: timestampUtc,
     mode: raw.mode || 'unknown',
     overall_status: raw.overall_status || 'UNKNOWN',
-    workloads_passed: raw.summary?.workloads_passed ?? 0,
-    workloads_total: raw.summary?.workloads_total ?? 0,
-    geomean_blood_over_bmoon_native_pct: raw.summary?.geomean_blood_over_bmoon_native_pct ?? null,
-    geomean_handwritten_over_bmoon_native_pct: raw.summary?.geomean_handwritten_over_bmoon_native_pct ?? null,
-    geomean_wasm_gc_over_bmoon_native_x: raw.summary?.geomean_wasm_gc_over_bmoon_native_x ?? null,
-    geomean_js_over_bmoon_native_x: raw.summary?.geomean_js_over_bmoon_native_x ?? null,
+    workloads_passed: officialSummary.total_count > 0 ? officialSummary.verified_count : (raw.summary?.workloads_passed ?? 0),
+    workloads_total: officialSummary.total_count > 0 ? officialSummary.total_count : (raw.summary?.workloads_total ?? 0),
+    geomean_blood_over_bmoon_native_pct: computedGeomeanBlood,
+    geomean_handwritten_over_bmoon_native_pct: computedGeomeanHw,
+    geomean_wasm_gc_over_bmoon_native_x: computedWasmX,
+    geomean_js_over_bmoon_native_x: computedJsX,
+    condition,
   };
 
   // Load existing history (gracefully handle missing or corrupt history.json)
@@ -80,11 +158,11 @@ export function buildBenchSite({
   const loadedHistory = safeReadJson(existingHistoryPath, []);
   const prevHistory = Array.isArray(loadedHistory) ? loadedHistory : [];
 
-  // Idempotent upsert by run_id
+  // Idempotent upsert by run_id + backfill condition metadata for legacy entries
   const byRunId = new Map();
   for (const item of prevHistory) {
     if (item && typeof item === 'object' && item.run_id) {
-      byRunId.set(String(item.run_id), item);
+      byRunId.set(String(item.run_id), enrichHistoryEntry(item, existingDir));
     }
   }
   byRunId.set(effectiveRunId, historyEntry);
@@ -102,7 +180,7 @@ export function buildBenchSite({
   fs.mkdirSync(runsDir, { recursive: true });
 
   // Copy static assets (Zero-CDN)
-  for (const asset of ['index.html', 'styles.css', 'app.js']) {
+  for (const asset of ['index.html', 'styles.css', 'app.js', 'metrics.mjs']) {
     const src = path.join(siteSrcDir, asset);
     if (!fs.existsSync(src)) {
       throw new Error(`Missing static site asset: ${src}`);
@@ -128,7 +206,41 @@ export function buildBenchSite({
     }
   }
 
-  fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify(latestPayload, null, 2) + '\n', 'utf8');
+  // Preserve or update Mooncakes dataset (versioned separately from Official Blood)
+  const existingMcDir = existingDir ? path.join(existingDir, 'data', 'mooncakes') : null;
+  const outMcDir = path.join(dataDir, 'mooncakes');
+  if (existingMcDir && fs.existsSync(existingMcDir)) {
+    copyDirFilesIfExists(existingMcDir, outMcDir);
+  }
+  if (mooncakesInputPath && fs.existsSync(mooncakesInputPath)) {
+    const mcRaw = safeReadJson(mooncakesInputPath, null);
+    if (mcRaw && typeof mcRaw === 'object') {
+      fs.mkdirSync(outMcDir, { recursive: true });
+      const mcPayload = {
+        ...mcRaw,
+        run_id: effectiveRunId,
+        run_url: runUrl || null,
+        branch: branch || 'main',
+        git_sha: gitSha,
+        short_sha: gitSha.slice(0, 8),
+        timestamp_utc: mcRaw.timestamp_utc || timestampUtc,
+      };
+      fs.writeFileSync(path.join(outMcDir, 'latest.json'), JSON.stringify(mcPayload, null, 2) + '\n', 'utf8');
+    }
+  }
+
+  // Guard against late-arriving older runs overwriting newer latest.json
+  const existingLatest = existingDir ? safeReadJson(path.join(existingDir, 'data', 'latest.json'), null) : null;
+  const existingTs = String(existingLatest?.timestamp_utc || '');
+  const isOlderLateArrival =
+    existingLatest &&
+    existingTs &&
+    existingTs > String(timestampUtc) &&
+    String(existingLatest.run_id || '') !== effectiveRunId;
+
+  const finalLatest = isOlderLateArrival ? existingLatest : latestPayload;
+
+  fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify(finalLatest, null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(dataDir, 'history.json'), JSON.stringify(cappedHistory, null, 2) + '\n', 'utf8');
 
   return {
@@ -136,6 +248,7 @@ export function buildBenchSite({
     run_id: effectiveRunId,
     git_sha: gitSha,
     history_count: cappedHistory.length,
+    latest_preserved_newer: Boolean(isOlderLateArrival),
     latest_path: path.join(dataDir, 'latest.json'),
     history_path: path.join(dataDir, 'history.json'),
     run_snapshot_path: path.join(runsDir, `${gitSha}.json`),
@@ -148,6 +261,7 @@ function parseCliArgs(argv) {
     outDir: '',
     existingDir: null,
     siteSrcDir: path.join(REPO_ROOT, 'bench', 'site'),
+    mooncakesInputPath: null,
     maxHistory: 200,
     runId: null,
     runUrl: null,
@@ -159,6 +273,7 @@ function parseCliArgs(argv) {
     else if (a === '--out') opts.outDir = path.resolve(argv[++i]);
     else if (a === '--existing-dir') opts.existingDir = path.resolve(argv[++i]);
     else if (a === '--site-src') opts.siteSrcDir = path.resolve(argv[++i]);
+    else if (a === '--mooncakes-input') opts.mooncakesInputPath = path.resolve(argv[++i]);
     else if (a === '--max-history') opts.maxHistory = Number(argv[++i]);
     else if (a === '--run-id') opts.runId = argv[++i];
     else if (a === '--run-url') opts.runUrl = argv[++i];
@@ -166,7 +281,7 @@ function parseCliArgs(argv) {
     else throw new Error(`Unknown option: ${a}`);
   }
   if (!opts.inputPath || !opts.outDir) {
-    throw new Error('Usage: build_bench_site.mjs --input <results.json> --out <site_dir> [--existing-dir <dir>] [--run-id <id>] [--run-url <url>] [--branch <name>] [--max-history 200]');
+    throw new Error('Usage: build_bench_site.mjs --input <results.json> --out <site_dir> [--existing-dir <dir>] [--mooncakes-input <mc.json>] [--run-id <id>] [--run-url <url>] [--branch <name>] [--max-history 200]');
   }
   return opts;
 }
