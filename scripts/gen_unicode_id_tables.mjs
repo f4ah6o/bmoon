@@ -72,12 +72,14 @@ function formatFlatArray(name, ranges) {
   return lines.join("\n");
 }
 
-const EXPECTED_UNICODE_VERSION = "16.0.0";
+const MIN_UNICODE_MAJOR = 16;
 
 export function generateMoonBitTables() {
-  if (process.versions.unicode !== EXPECTED_UNICODE_VERSION) {
+  const unicodeVer = process.versions.unicode || "";
+  const major = Number.parseInt(unicodeVer.split(".")[0], 10);
+  if (!Number.isFinite(major) || major < MIN_UNICODE_MAJOR) {
     throw new Error(
-      `Expected Node.js Unicode ${EXPECTED_UNICODE_VERSION}, got ${process.versions.unicode || "unknown"}`,
+      `Expected Node.js Unicode >= ${MIN_UNICODE_MAJOR}.0, got ${unicodeVer || "unknown"}`,
     );
   }
   const reStart = /^\p{ID_Start}$/u;
