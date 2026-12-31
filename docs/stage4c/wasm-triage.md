@@ -6,8 +6,8 @@
 - **Pinned Upstream**: `context-dot-dev/blood-browser@b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb` (kept unchanged; distinct from drift candidate `f0302b6f`).
 - **Classification**: **External runtime stack-size limitation (`moonrun` embedded V8 stack budget)** — **not** a `bmoon` codegen/lowering miscompilation.
 - **Outcome by Phase (`target=wasm`)**:
-  - `moon check --target wasm`: **PASS** (`CHECK_TIME_SEC target=wasm sec=2`)
-  - `moon build --target wasm --release`: **PASS** (`BUILD_TIME_SEC target=wasm sec=3`)
+  - `moon check generated/js --target wasm`: **PASS** (`CHECK_TIME_SEC target=wasm sec=2`)
+  - `moon build generated/js --target wasm --release`: **PASS** (`BUILD_TIME_SEC target=wasm sec=3`)
   - `moon test --target wasm --release`: **FAIL** (`rc=255`, `emitted=391`, `executed=376`, `passed=376`, `failed=0`, `TOTAL_TEST_TIME_SEC target=wasm sec=234`)
 
 ## Isolated Package-Level Results (`blood-browser@b19ecb0e`)
@@ -57,13 +57,21 @@ git -C /tmp/blood-browser-pin remote add origin https://github.com/context-dot-d
 git -C /tmp/blood-browser-pin fetch -q --depth 1 origin b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb
 git -C /tmp/blood-browser-pin checkout -q FETCH_HEAD
 
-# 2. Generate packages in bmoon repo
-moon run tools/corpus_check --target js -- /tmp/blood-browser-pin generated
+# 2. Generate packages in bmoon repo (matches .github/workflows/ci.yml)
+BMOON_CORPUS_DIR=/tmp/blood-browser-pin/pkg/engine/js \
+BMOON_VFS_ROOT=/tmp/blood-browser-pin \
+BMOON_CORPUS_STRICT=1 \
+BMOON_MAX_SKIPPED_TESTS=0 \
+BMOON_MIN_EMITTED_TESTS=391 \
+BMOON_OUT_DIR=generated \
+BMOON_EMIT_MODULES=js.regexp.data,js.json,js.num,js.big,js.date,js.regexp,js.parse,js \
+  moon run tools/corpus_check --target js
 
 # 3. Isolate check / release build / per-package wasm test
-moon check --target wasm
-moon build --target wasm --release
-moon test -v generated/js_regexp --target wasm --release   # Reproduces RangeError at module.mbt:4979
-moon test -v generated/js_regexp --target wasm-gc --release # PASS 15/15
-moon test -v generated/js_regexp --target native --release  # PASS 15/15
+moon check generated/js --target wasm
+moon build generated/js --target wasm --release
+moon test -v generated/js_regexp --target wasm --release     # Reproduces RangeError at module.mbt:4979
+moon test -v generated/js_regexp --target wasm-gc --release  # PASS 15/15
+moon test -v generated/js_regexp --target native --release   # PASS 15/15
+# Note: to reproduce the target=js PASS (15/15) column, run with a Node wrapper passing --stack-size=4096 (as in .github/workflows/ci.yml).
 ```
