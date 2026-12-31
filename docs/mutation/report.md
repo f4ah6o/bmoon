@@ -102,11 +102,10 @@
 | `MR-05` | Mut/Ref | `emit_expr.mbt` `std.slice.to_vec` `.copy()` drop | survived | **killed** | `assertion failed: (@runtime.len(orig) == 2UL) \| lhs=3 rhs=2` |
 | `MR-06` | Mut/Ref | `emit_expr.mbt` `Call` forward `ref_params` | survived | **killed** | `assertion failed: (counter == 22) \| lhs=15 rhs=22` |
 
-### 4.3 Remaining Survived ID & Reason
+### 4.3 Remaining Survived ID & Track 2 Follow-up (`TI-06` Killed -> 22/22, 100.00%)
 
-- **`TI-06` (`emit_expr_with_hint` Binary `lhint`/`rhint` → `@ir.Infer`)**:
-  - 残存理由: 回帰テストの `let hinted_byte: u8 = 10 + 20` では MoonBit 側に明示的な `: Byte` 型注釈が出力されるため、`bmoon` が二項式内部のヒント伝播を落としても MoonBit コンパイラ自身の双方向型推論が `10 + 20` を `Byte` として解決してしまう。
-  - 等価変異として除外しない理由: 外側に MoonBit 型注釈が付かない式文脈や文字リテラル混在式では振る舞いが変わり得るため、未到達・単一ケース吸収を理由とした等価除外は行わず `survived` として正直に計上した。
+- **Initial measurement (`f4acff93`)**: `TI-06` (`emit_expr_with_hint` Binary `lhint`/`rhint` -> `@ir.Infer`) survived because `let hinted_byte: u8 = 10 + 20` emitted an explicit `: Byte` annotation that MoonBit's bidirectional integer inference absorbed.
+- **Track 2 resolution**: Added `TI-06 behavioral kill: binary type-hint propagation without outer annotation` in `tools/codegen_regression/main.mbt` using `let xs = Vec.filled<u64>(1, (1 << 31) + 0); assert std.text.show(xs[0]) == "2147483648"`. Without an outer type annotation on `xs`, dropping `lhint`/`rhint` causes `(1 << 31) + 0` to infer as signed 32-bit `Int` (`-2147483648`) and fail behaviorally at `gen_test_app` (`status=killed`), bringing the common decidable mutation suite to **22 / 22 (100.00%)**.
 
 ---
 

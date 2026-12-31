@@ -1189,6 +1189,35 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
 }
 
 ///|
+fn split_dotted_tuple_indices(raw : String) -> Array[String]? {
+  let parts : Array[String] = []
+  let mut cur = StringBuilder()
+  let mut cur_len = 0
+  let mut saw_dot = false
+  for ch in raw {
+    if ch == '.' {
+      if cur_len == 0 {
+        return None
+      }
+      parts.push(cur.to_string())
+      cur = StringBuilder()
+      cur_len = 0
+      saw_dot = true
+    } else if ch >= '0' && ch <= '9' {
+      cur.write_char(ch)
+      cur_len = cur_len + 1
+    } else {
+      return None
+    }
+  }
+  if !saw_dot || cur_len == 0 {
+    return None
+  }
+  parts.push(cur.to_string())
+  Some(parts)
+}
+
+///|
 fn Parser::parse_postfix_tail(
   self : Parser,
   initial : Expr,
@@ -1209,6 +1238,19 @@ fn Parser::parse_postfix_tail(
             let _ = self.advance()
             expr = Field(expr, idx, dot_tok.span)
           }
+          FloatLit(raw) =>
+            match split_dotted_tuple_indices(raw) {
+              Some(parts) => {
+                let _ = self.advance()
+                for p in parts {
+                  expr = Field(expr, p, dot_tok.span)
+                }
+              }
+              None => {
+                self.push_error("expected field or method name after '.'", self.peek().span)
+                break
+              }
+            }
           _ => {
             self.push_error("expected field or method name after '.'", self.peek().span)
             break

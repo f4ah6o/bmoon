@@ -67,6 +67,7 @@ try {
     { name: 'cycle_err', code: 'BM2003' },
     { name: 'collision_err', code: 'BM2004' },
     { name: 'parse_err', code: 'BM1002' },
+    { name: 'tuple_oob_err', code: 'BM2005' },
   ];
   for (const neg of negatives) {
     const srcDir = path.join(FIXTURES, neg.name);

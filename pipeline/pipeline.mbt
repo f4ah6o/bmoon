@@ -113,6 +113,394 @@ fn emit_standalone_moon_work(runtime_dep_path : String) -> String {
 }
 
 ///|
+fn parse_tuple_idx_str(fname : String) -> Int? {
+  if fname.length() == 0 {
+    return None
+  }
+  let mut val = 0
+  for ch in fname {
+    if ch < '0' || ch > '9' {
+      return None
+    }
+    val = val * 10 + (ch.to_int() - '0'.to_int())
+  }
+  Some(val)
+}
+
+///|
+fn unwrap_tuple_lhs_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
+  match e {
+    Field(base, fname) =>
+      match parse_tuple_idx_str(fname) {
+        Some(idx) =>
+          match unwrap_tuple_lhs_chain(base) {
+            Some((root, idxs)) => {
+              idxs.push(idx)
+              Some((root, idxs))
+            }
+            None => Some((base, [idx]))
+          }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn resolve_ir_alias_depth(
+  ty : @ir.TypeRef,
+  aliases : Map[String, @ir.TypeRef],
+  depth : Int,
+) -> @ir.TypeRef {
+  if depth >= 8 {
+    return ty
+  }
+  match ty {
+    @ir.Named(n, args) if args.length() == 0 =>
+      match aliases.get(n) {
+        Some(t) => resolve_ir_alias_depth(t, aliases, depth + 1)
+        None => ty
+      }
+    _ => ty
+  }
+}
+
+///|
+fn infer_simple_tuple_type(
+  e : @ir.Expr,
+  var_types : Map[String, @ir.TypeRef],
+  aliases : Map[String, @ir.TypeRef],
+) -> @ir.TypeRef {
+  match e {
+    Var(name) =>
+      match var_types.get(name) {
+        Some(t) => resolve_ir_alias_depth(t, aliases, 0)
+        None => @ir.Infer
+      }
+    TupleExpr(es) => {
+      let elem_tys : Array[@ir.TypeRef] = []
+      for x in es {
+        elem_tys.push(infer_simple_tuple_type(x, var_types, aliases))
+      }
+      @ir.Tuple(elem_tys)
+    }
+    IntLit(_) => @ir.I32
+    FloatLit(_) => @ir.F64
+    StringLit(_) | StringInterp(_) => @ir.Str
+    BoolLit(_) => @ir.Bool
+    StructLit(name, _, _) => @ir.Named(name, [])
+    Field(base, fname) =>
+      match parse_tuple_idx_str(fname) {
+        Some(idx) =>
+          match infer_simple_tuple_type(base, var_types, aliases) {
+            @ir.Tuple(elems) if idx >= 0 && idx < elems.length() =>
+              resolve_ir_alias_depth(elems[idx], aliases, 0)
+            _ => @ir.Infer
+          }
+        None => @ir.Infer
+      }
+    _ => @ir.Infer
+  }
+}
+
+///|
+fn validate_tuple_assigns_expr(
+  e : @ir.Expr,
+  mod_name : String,
+  var_types : Map[String, @ir.TypeRef],
+  aliases : Map[String, @ir.TypeRef],
+  tuple_structs : Map[String, Array[@ir.TypeRef]],
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  match e {
+    BlockExpr(blk) | LoopExpr(_, blk) | WithContext(_, blk) =>
+      validate_tuple_assigns_block(
+        blk, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+    If(c, tb, eb) | IfLet(_, c, tb, eb) => {
+      validate_tuple_assigns_expr(
+        c, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      validate_tuple_assigns_block(
+        tb, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      match eb {
+        Some(x) =>
+          validate_tuple_assigns_expr(
+            x, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          )
+        None => ()
+      }
+    }
+    Match(scrut, arms) => {
+      validate_tuple_assigns_expr(
+        scrut, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      for arm in arms {
+        validate_tuple_assigns_expr(
+          arm.body, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+    }
+    TryCatch(blk, arms) => {
+      validate_tuple_assigns_block(
+        blk, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      for arm in arms {
+        validate_tuple_assigns_expr(
+          arm.body, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+    }
+    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+      validate_tuple_assigns_expr(
+        c, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      validate_tuple_assigns_block(
+        blk, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+    }
+    Closure(params, _, body) => {
+      let c_vars : Map[String, @ir.TypeRef] = Map([])
+      var_types.each(fn(k, v) { c_vars[k] = v })
+      for p in params {
+        c_vars[p.name] = p.ty
+      }
+      validate_tuple_assigns_expr(
+        body, mod_name, c_vars, aliases, tuple_structs, diagnostics,
+      )
+    }
+    Call(callee, _, args) => {
+      validate_tuple_assigns_expr(
+        callee, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      for a in args {
+        validate_tuple_assigns_expr(
+          a.value, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+    }
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      validate_tuple_assigns_expr(
+        a, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      validate_tuple_assigns_expr(
+        b, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+    }
+    Unary(_, inner)
+    | Field(inner, _)
+    | Cast(inner, _)
+    | TryResult(inner)
+    | Raise(inner)
+    | Propagate(inner)
+    | Assert(inner)
+    | Perform(inner) =>
+      validate_tuple_assigns_expr(
+        inner, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+    TupleExpr(es) | ArrayLit(es) =>
+      for x in es {
+        validate_tuple_assigns_expr(
+          x, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+    _ => ()
+  }
+}
+
+///|
+fn validate_tuple_assigns_block(
+  blk : @ir.Block,
+  mod_name : String,
+  outer_vars : Map[String, @ir.TypeRef],
+  aliases : Map[String, @ir.TypeRef],
+  tuple_structs : Map[String, Array[@ir.TypeRef]],
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  let var_types : Map[String, @ir.TypeRef] = Map([])
+  outer_vars.each(fn(k, v) { var_types[k] = v })
+  for stmt in blk.stmts {
+    match stmt {
+      Let(pat, _, ty, init_opt, else_opt) => {
+        match init_opt {
+          Some(init) =>
+            validate_tuple_assigns_expr(
+              init, mod_name, var_types, aliases, tuple_structs, diagnostics,
+            )
+          None => ()
+        }
+        match pat {
+          PatIdent(vname, _) => {
+            let resolved_ty = if ty != @ir.Infer {
+              ty
+            } else {
+              match init_opt {
+                Some(init) => infer_simple_tuple_type(init, var_types, aliases)
+                None => @ir.Infer
+              }
+            }
+            var_types[vname] = resolved_ty
+          }
+          _ => ()
+        }
+        match else_opt {
+          Some(eb) =>
+            validate_tuple_assigns_block(
+              eb, mod_name, var_types, aliases, tuple_structs, diagnostics,
+            )
+          None => ()
+        }
+      }
+      Assign(_, lhs, rhs) => {
+        match unwrap_tuple_lhs_chain(lhs) {
+          Some((root, indices)) => {
+            let mut cur = infer_simple_tuple_type(root, var_types, aliases)
+            for idx in indices {
+              cur = resolve_ir_alias_depth(cur, aliases, 0)
+              if cur == @ir.Infer {
+                break
+              }
+              match cur {
+                @ir.Tuple(elems) =>
+                  if idx < 0 || idx >= elems.length() {
+                    diagnostics.push({
+                      code: "BM2005",
+                      severity: Error,
+                      stage: "validate",
+                      file: mod_name,
+                      line: 0,
+                      col: 0,
+                      message: "tuple element assignment index " +
+                      idx.to_string() +
+                      " out of bounds for tuple of arity " +
+                      elems.length().to_string(),
+                    })
+                    break
+                  } else {
+                    cur = elems[idx]
+                  }
+                @ir.Named(sname, _) if tuple_structs.contains(sname) =>
+                  match tuple_structs.get(sname) {
+                    Some(elems) =>
+                      if idx < 0 || idx >= elems.length() {
+                        diagnostics.push({
+                          code: "BM2005",
+                          severity: Error,
+                          stage: "validate",
+                          file: mod_name,
+                          line: 0,
+                          col: 0,
+                          message: "tuple element assignment index " +
+                          idx.to_string() +
+                          " out of bounds for tuple struct '" +
+                          sname +
+                          "' of arity " +
+                          elems.length().to_string(),
+                        })
+                        break
+                      } else {
+                        cur = elems[idx]
+                      }
+                    None => break
+                  }
+                _ => {
+                  diagnostics.push({
+                    code: "BM2005",
+                    severity: Error,
+                    stage: "validate",
+                    file: mod_name,
+                    line: 0,
+                    col: 0,
+                    message: "tuple element assignment target is not a tuple type",
+                  })
+                  break
+                }
+              }
+            }
+          }
+          None => ()
+        }
+        validate_tuple_assigns_expr(
+          rhs, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+      TryFinally(body, defers) => {
+        validate_tuple_assigns_block(
+          body, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+        for d in defers {
+          validate_tuple_assigns_expr(
+            d, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          )
+        }
+      }
+      Return(Some(e)) | Break(_, Some(e)) | ExprStmt(e) =>
+        validate_tuple_assigns_expr(
+          e, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) => {
+        validate_tuple_assigns_expr(
+          c, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+        validate_tuple_assigns_block(
+          b, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+      Loop(_, b) =>
+        validate_tuple_assigns_block(
+          b, mod_name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      _ => ()
+    }
+  }
+}
+
+///|
+fn validate_tuple_assigns(
+  m : @ir.Module,
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  let aliases : Map[String, @ir.TypeRef] = Map([])
+  for ta in m.type_aliases {
+    aliases[ta.name] = ta.target
+  }
+  let tuple_structs : Map[String, Array[@ir.TypeRef]] = Map([])
+  for s in m.structs {
+    if s.tuple_fields.length() > 0 {
+      tuple_structs[s.name] = s.tuple_fields
+    }
+  }
+  for f in m.functions {
+    match f.body {
+      Some(body) => {
+        let var_types : Map[String, @ir.TypeRef] = Map([])
+        for p in f.params {
+          if p.ty != @ir.Infer {
+            var_types[p.name] = p.ty
+          }
+        }
+        validate_tuple_assigns_block(
+          body, m.name, var_types, aliases, tuple_structs, diagnostics,
+        )
+      }
+      None => ()
+    }
+  }
+  for t in m.tests {
+    let var_types : Map[String, @ir.TypeRef] = Map([])
+    for p in t.params {
+      if p.ty != @ir.Infer {
+        var_types[p.name] = p.ty
+      }
+    }
+    validate_tuple_assigns_block(
+      t.body, m.name, var_types, aliases, tuple_structs, diagnostics,
+    )
+  }
+}
+
+///|
 /// Pure end-to-end compilation pipeline:
 ///   inputs -> sort -> lex/parse -> lower -> dep_graph + Tarjan SCC -> package plan -> emit.
 /// Performs zero filesystem or process I/O.
@@ -277,6 +665,7 @@ pub fn compile_project(
       }
 
       for m in lowered.modules {
+        validate_tuple_assigns(m, diagnostics)
         let emit_mod = if options.prod_mode { { ..m, tests: [] } } else { m }
         let pkg_imports : Map[String, String] = Map([])
         let dep_pkgs : Array[String] = []
