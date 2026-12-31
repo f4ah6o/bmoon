@@ -1,0 +1,7 @@
+import {
+  "bench_mooncakes/corpus_regexp",
+  "moonbitlang/regexp",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

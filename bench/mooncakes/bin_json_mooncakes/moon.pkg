@@ -1,0 +1,7 @@
+import {
+  "bench_mooncakes/corpus_json",
+  "moonbitlang/core/json",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
