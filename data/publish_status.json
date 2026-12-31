@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "updated_utc": "2026-12-31T15:18:11.001Z",
+  "publish_run_id": "52988864763",
+  "publish_run_url": "https://github.com/f4ah6o/bmoon/actions/runs/52988864763",
+  "publish_branch": "main",
+  "official_blood": {
+    "status": "OK",
+    "last_success_utc": "2026-12-31T15:16:59.493Z",
+    "last_failure_utc": null,
+    "preserved_last_good": false
+  },
+  "mooncakes": {
+    "status": "OK",
+    "last_success_utc": "2026-12-31T15:17:26.651Z",
+    "last_failure_utc": null,
+    "preserved_last_good": false
+  }
+}

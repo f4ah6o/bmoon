@@ -112,6 +112,16 @@ const I18N = {
     mooncakes_col_candidate: 'Candidate Pair',
     mooncakes_col_status: 'Decision',
     mooncakes_col_reason: 'Reason',
+    mooncakes_col_case: 'Case',
+    mooncakes_col_ops: 'Ops / Batch',
+    mooncakes_col_mc_ms: 'Mooncakes (ms)',
+    mooncakes_col_bm_ms: 'bmoon (ms)',
+    mooncakes_col_mc_ns: 'Mooncakes ns/op',
+    mooncakes_col_bm_ns: 'bmoon ns/op',
+    mooncakes_col_samples: 'Samples',
+    empty_plot_msg: 'No verified measurements to plot.',
+    empty_hist_msg: 'No historical Official Blood speed ratio points yet.',
+    latest_prefix: 'Latest',
     mooncakes_no_aggregate_note: 'Each domain pair is evaluated independently. No overall or composite Mooncakes score is computed.',
     footer: 'Generated automatically by scripts/build_bench_site.mjs in f4ah6o/bmoon. Zero external CDN dependencies.',
     method_formulas_h: 'Formulas & Metrics',
@@ -219,7 +229,17 @@ const I18N = {
     mooncakes_excluded_title: '不成立・除外候補（数値補完なし）',
     mooncakes_col_candidate: '候補ペア',
     mooncakes_col_status: '判定',
-    mooncakes_col_reason: '除外理由',
+    mooncakes_col_reason: '除外・保留理由',
+    mooncakes_col_case: 'ケース',
+    mooncakes_col_ops: '操作数 / バッチ',
+    mooncakes_col_mc_ms: 'Mooncakes (ms)',
+    mooncakes_col_bm_ms: 'bmoon (ms)',
+    mooncakes_col_mc_ns: 'Mooncakes ns/op',
+    mooncakes_col_bm_ns: 'bmoon ns/op',
+    mooncakes_col_samples: 'サンプル数',
+    empty_plot_msg: 'プロット可能な検証済み測定値がありません。',
+    empty_hist_msg: '公式 Blood 速度比の履歴ポイントがまだありません。',
+    latest_prefix: '最新',
     mooncakes_no_aggregate_note: '各用途ペアを個別に比較します。Mooncakes 全体比や総合点は作成しません。',
     footer: 'f4ah6o/bmoon の scripts/build_bench_site.mjs により自動生成。外部 CDN 依存なし。',
     method_formulas_h: '計算式と単位の分離',
@@ -455,7 +475,7 @@ function renderHorizontalDotPlot(container, srContainer, {
 
   const validRows = rows.filter((r) => isPosNum(getValue(r)));
   if (validRows.length === 0) {
-    container.append(el('p', { class: 'hint' }, 'No verified measurements to plot.'));
+    container.append(el('p', { class: 'hint' }, t('empty_plot_msg')));
     return;
   }
 
@@ -641,7 +661,7 @@ function renderOfficialBloodView(run) {
     const tdVer = el('td');
     tdVer.append(statusBadge(r.verified ? 'PASS' : 'MISMATCH'));
     const tdNeg = el('td');
-    tdNeg.append(statusBadge(r.negative_control_ok ? 'PASS' : 'FAIL'));
+    tdNeg.append(r.negative_control_ok === null ? statusBadge('N/A') : statusBadge(r.negative_control_ok ? 'PASS' : 'FAIL'));
     const srcKey = `source_${r.ratio_source}`;
     tr.append(
       el('td', {}, r.name),
@@ -723,7 +743,7 @@ function renderMooncakesView() {
 
   const sha = (mc.git_sha || mc.environment?.git_sha || 'unknown').slice(0, 8);
   const date = fmtDateUtc(mc.timestamp_utc || mc.environment?.timestamp_utc || '');
-  const excluded = Array.isArray(mc.excluded_candidates) ? mc.excluded_candidates : [];
+  const excluded = [...(Array.isArray(mc.excluded_candidates) ? mc.excluded_candidates : []), ...(Array.isArray(mc.deferred_candidates) ? mc.deferred_candidates : [])];
   strip.textContent = t('mooncakes_summary', mc.pairs.length, excluded.length, sha, date);
 
   for (const pair of mc.pairs) {
@@ -732,7 +752,7 @@ function renderMooncakesView() {
     const titleBox = el('div');
     titleBox.append(
       el('h2', {}, `${pair.domain_label || pair.id}: ${pair.bmoon_module} vs ${pair.mooncakes_package}`),
-      el('p', { class: 'hint' }, `Compat mode: ${pair.compat_mode || 'blood-browser-js'} · Target: ${pair.target || 'native --release'} · ${pair.description || ''}`),
+      el('p', { class: 'hint' }, [`Compat mode: ${pair.compat_mode || 'blood-browser-js'}`, `Target: ${pair.target || 'native --release'}`, pair.description || pair.workload_label || ''].filter(Boolean).join(' · ')),
     );
     head.append(titleBox, statusBadge(pair.status || 'PASS'));
     card.append(head);
@@ -744,6 +764,11 @@ function renderMooncakesView() {
     if (pair.binary_sizes_bytes) {
       meta.append(
         el('span', {}, `Binary (separate): bmoon ${fmtNum(pair.binary_sizes_bytes.bmoon / 1024, 1, ' KiB')} / Mooncakes ${fmtNum(pair.binary_sizes_bytes.mooncakes / 1024, 1, ' KiB')}`),
+      );
+    }
+    if (pair.peak_rss_mib && (pair.peak_rss_mib.bmoon != null || pair.peak_rss_mib.mooncakes != null)) {
+      meta.append(
+        el('span', {}, `Peak RSS (separate): bmoon ${fmtNum(pair.peak_rss_mib.bmoon, 1, ' MiB')} / Mooncakes ${fmtNum(pair.peak_rss_mib.mooncakes, 1, ' MiB')}`),
       );
     }
     card.append(meta);
@@ -769,16 +794,16 @@ function renderMooncakesView() {
     const thead = el('thead');
     const htr = el('tr');
     for (const [label, isNum] of [
-      ['Case', false],
+      [t('mooncakes_col_case'), false],
       [t('col_correctness'), false],
-      ['Ops / Batch', true],
-      ['Mooncakes (ms)', true],
-      ['bmoon (ms)', true],
-      ['Mooncakes ns/op', true],
-      ['bmoon ns/op', true],
+      [t('mooncakes_col_ops'), true],
+      [t('mooncakes_col_mc_ms'), true],
+      [t('mooncakes_col_bm_ms'), true],
+      [t('mooncakes_col_mc_ns'), true],
+      [t('mooncakes_col_bm_ns'), true],
       [t('col_speed_pct'), true],
       [t('col_time_x'), true],
-      ['Samples', true],
+      [t('mooncakes_col_samples'), true],
     ]) {
       htr.append(el('th', isNum ? { class: 'num' } : {}, label));
     }
@@ -968,7 +993,7 @@ function renderHistoryView(history) {
 
   const validPoints = series.points.filter((p) => p.valid);
   if (validPoints.length === 0) {
-    wrap.append(el('p', { class: 'hint' }, 'No historical Official Blood speed ratio points yet.'));
+    wrap.append(el('p', { class: 'hint' }, t('empty_hist_msg')));
   } else {
     const width = 960;
     const height = 210;
@@ -1251,7 +1276,7 @@ async function init() {
   const selector = document.getElementById('run-selector');
   selector.replaceChildren();
   const latestSha = state.latest.git_sha || state.latest.environment?.git_sha || '';
-  selector.append(el('option', { value: '__latest__' }, `Latest (${latestSha.slice(0, 8)})`));
+  selector.append(el('option', { value: '__latest__' }, `${t('latest_prefix')} (${latestSha.slice(0, 8)})`));
   const seenShas = new Set();
   for (const item of [...state.history].reverse()) {
     const sha = item.git_sha || '';
