@@ -666,7 +666,12 @@ pub fn compile_project(
 
       for m in lowered.modules {
         validate_tuple_assigns(m, diagnostics)
-        let emit_mod = if options.prod_mode { { ..m, tests: [] } } else { m }
+        let opt_mod = @ir.optimize_module(m)
+        let emit_mod = if options.prod_mode {
+          { ..opt_mod, tests: [] }
+        } else {
+          opt_mod
+        }
         let pkg_imports : Map[String, String] = Map([])
         let dep_pkgs : Array[String] = []
         let dep_seen : Map[String, Bool] = Map([])
