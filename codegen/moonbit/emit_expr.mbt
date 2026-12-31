@@ -888,6 +888,15 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               return @ir.Named("std.bytes.Bytes", [])
             "std.utf16.utf8_to_utf16" => return @ir.Array(@ir.U16)
             "std.slice.cmp" => return @ir.Named("Ordering", [])
+            "std.slice.to_vec" =>
+              if args.length() == 1 {
+                match
+                  resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {
+                  @ir.Array(elem) | @ir.FixedArray(elem, _) =>
+                    return @ir.Array(elem)
+                  _ => return @ir.Array(@ir.U8)
+                }
+              }
             "std.simd.u8x16.load"
             | "std.simd.u8x16.load_slice"
             | "std.simd.u8x16.from_array"
@@ -4436,10 +4445,16 @@ fn emit_expr(
             return
           }
           if dotted == "std.slice.to_vec" && args.length() == 1 {
-            match infer_expr_type(args[0].value, ctx) {
+            match
+              resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {
               @ir.Array(_) => {
                 emit_operand_expr(buf, args[0].value, indent, ctx)
                 buf.write_string(".copy()")
+              }
+              @ir.FixedArray(elem, _) if elem != @ir.U8 => {
+                buf.write_string("Array::from_fixed_array(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_char(')')
               }
               _ => {
                 buf.write_string("@runtime.to_byte_array(")
