@@ -2157,3 +2157,62 @@ pub fn[T] array_partition_point(arr : Array[T], pred : (T) -> Bool) -> UInt64 {
   }
   lo.to_uint64()
 }
+
+///|
+pub fn BytesBuf::push_u64(self : BytesBuf, v : UInt64) -> Unit {
+  self.push_str(v.to_string())
+}
+
+///|
+pub fn bytes_filter_str(
+  s : String,
+  f : (Array[Byte], BytesBuf) -> Unit,
+) -> String {
+  let src = bytes_of_str(s)
+  let out = BytesBuf::new()
+  f(src, out)
+  out.to_str()
+}
+
+///|
+pub fn bytes_each_line(
+  src : Array[Byte],
+  out : BytesBuf,
+  f : (Array[Byte], BytesBuf) -> Unit,
+) -> Unit {
+  let n = src.length()
+  let mut at = 0
+  while at < n {
+    let mut end = at
+    while end < n && src[end] != b'\n' {
+      end = end + 1
+    }
+    let line_end = if end > at && src[end - 1] == b'\r' {
+      end - 1
+    } else {
+      end
+    }
+    let line : Array[Byte] = Array(capacity=line_end - at)
+    for i = at; i < line_end; i = i + 1 {
+      line.push(src[i])
+    }
+    f(line, out)
+    at = end + 1
+  }
+}
+
+///|
+pub fn os_filter(f : (Array[Byte], BytesBuf) -> Unit) -> Unit {
+  let out = BytesBuf::new()
+  f([], out)
+  ignore(out)
+}
+
+///|
+pub fn[T] vec_get_cloned(v : Array[T], idx : Int) -> T? {
+  if idx >= 0 && idx < v.length() {
+    Some(v[idx])
+  } else {
+    None
+  }
+}

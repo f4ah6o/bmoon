@@ -146,17 +146,19 @@ fn Parser::parse_stmt(self : Parser) -> Stmt {
     }
     Ident("continue") => {
       let _ = self.advance()
+      let args = self.parse_continue_args()
       if self.peek().kind == Semi {
         let _ = self.advance()
       }
-      Continue(None, start_span)
+      Continue(None, args, start_span)
     }
     Ident("while") => self.parse_while_stmt(None, start_span)
     Ident("for") => self.parse_for_stmt(None, start_span)
     Ident("loop") => {
       let _ = self.advance()
+      let bindings = self.parse_loop_bindings()
       let body = self.parse_block()
-      Loop(None, body, start_span)
+      Loop(None, bindings, body, start_span)
     }
     Ident("const")
     | Ident("static")
@@ -1301,12 +1303,15 @@ fn Parser::parse_postfix_tail(
         if allow_struct_lit && self.looks_like_trailing_closure() {
           let cl_span = self.peek().span
           let cl = self.parse_trailing_closure()
-          expr = Call(
-            expr,
-            [],
-            [{ is_mut: false, is_move: false, label: None, value: cl, span: cl_span }],
-            cl_span,
-          )
+          let cl_arg : CallArg = { is_mut: false, is_move: false, label: None, value: cl, span: cl_span }
+          expr = match expr {
+            Call(callee, targs, args, cspan) => {
+              let next_args = args.copy()
+              next_args.push(cl_arg)
+              Call(callee, targs, next_args, cspan)
+            }
+            _ => Call(expr, [], [cl_arg], cl_span)
+          }
         } else if allow_struct_lit && self.looks_like_struct_lit_body() {
           match expr_to_path(expr) {
             Some((path, shorthand)) =>
@@ -1533,7 +1538,8 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
     }
     Ident("continue") => {
       let _ = self.advance()
-      ContinueExpr(None, tok.span)
+      let args = self.parse_continue_args()
+      ContinueExpr(None, args, tok.span)
     }
     Ident("while") => {
       let _ = self.advance()
@@ -1553,8 +1559,9 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
     }
     Ident("loop") => {
       let _ = self.advance()
+      let bindings = self.parse_loop_bindings()
       let body = self.parse_block()
-      LoopExpr(None, body, tok.span)
+      LoopExpr(None, bindings, body, tok.span)
     }
     Ident(name) => {
       let _ = self.advance()
@@ -1566,6 +1573,91 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
       Tuple([], tok.span)
     }
   }
+}
+
+///|
+fn Parser::parse_loop_bindings(self : Parser) -> Array[LoopBinding] {
+  let bindings : Array[LoopBinding] = []
+  if self.peek().kind != LParen {
+    return bindings
+  }
+  let _ = self.advance() // consume `(`
+  while true {
+    self.skip_newlines()
+    if self.peek().kind == RParen || self.peek().kind == Eof {
+      if self.peek().kind == RParen {
+        let _ = self.advance()
+      }
+      break
+    }
+    let bspan = self.peek().span
+    if self.peek().kind == Ident("mut") {
+      let _ = self.advance()
+    }
+    let name = match self.peek().kind {
+      Ident(n) => {
+        let _ = self.advance()
+        n
+      }
+      _ => {
+        self.push_error("expected loop binding name", self.peek().span)
+        let _ = self.advance()
+        "_"
+      }
+    }
+    let ty : TypeExpr? = if self.peek().kind == Colon {
+      let _ = self.advance()
+      Some(self.parse_type())
+    } else {
+      None
+    }
+    if self.peek().kind == Eq {
+      let _ = self.advance()
+    } else {
+      self.push_error("expected '=' in loop binding", self.peek().span)
+    }
+    let init = self.parse_expr(true)
+    bindings.push({ name, ty, init, span: bspan })
+    self.skip_newlines()
+    if self.peek().kind == Comma {
+      let _ = self.advance()
+    } else if self.peek().kind == RParen {
+      let _ = self.advance()
+      break
+    } else {
+      break
+    }
+  }
+  bindings
+}
+
+///|
+fn Parser::parse_continue_args(self : Parser) -> Array[Expr] {
+  let args : Array[Expr] = []
+  if self.peek().kind != LParen {
+    return args
+  }
+  let _ = self.advance() // consume `(`
+  while true {
+    self.skip_newlines()
+    if self.peek().kind == RParen || self.peek().kind == Eof {
+      if self.peek().kind == RParen {
+        let _ = self.advance()
+      }
+      break
+    }
+    args.push(self.parse_expr(true))
+    self.skip_newlines()
+    if self.peek().kind == Comma {
+      let _ = self.advance()
+    } else if self.peek().kind == RParen {
+      let _ = self.advance()
+      break
+    } else {
+      break
+    }
+  }
+  args
 }
 
 ///|

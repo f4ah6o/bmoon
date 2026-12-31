@@ -236,8 +236,12 @@ fn walk_expr(
       walk_expr(cond, stmt_count, expr_count, fn_count, seen, refs)
       walk_block(blk, stmt_count, expr_count, fn_count, seen, refs)
     }
-    LoopExpr(_, blk, _) =>
+    LoopExpr(_, bindings, blk, _) => {
+      for lb in bindings {
+        walk_expr(lb.init, stmt_count, expr_count, fn_count, seen, refs)
+      }
       walk_block(blk, stmt_count, expr_count, fn_count, seen, refs)
+    }
     RangeExpr(s, e, _, _) => {
       match s {
         Some(x) => walk_expr(x, stmt_count, expr_count, fn_count, seen, refs)
@@ -256,7 +260,7 @@ fn walk_expr(
     | BoolLit(_, _)
     | Ident(_, _)
     | ShorthandVariant(_, _)
-    | ContinueExpr(_, _) => ()
+    | ContinueExpr(_, _, _) => ()
   }
 }
 
@@ -293,15 +297,19 @@ fn walk_block(
           Some(e) => walk_expr(e, stmt_count, expr_count, fn_count, seen, refs)
           None => ()
         }
-      Continue(_, _) => ()
+      Continue(_, args, _) => for a in args { walk_expr(a, stmt_count, expr_count, fn_count, seen, refs) }
       While(_, cond, body, _)
       | WhileLet(_, _, cond, body, _)
       | For(_, _, cond, body, _) => {
         walk_expr(cond, stmt_count, expr_count, fn_count, seen, refs)
         walk_block(body, stmt_count, expr_count, fn_count, seen, refs)
       }
-      Loop(_, body, _) =>
+      Loop(_, bindings, body, _) => {
+        for b in bindings {
+          walk_expr(b.init, stmt_count, expr_count, fn_count, seen, refs)
+        }
         walk_block(body, stmt_count, expr_count, fn_count, seen, refs)
+      }
       ItemStmt(item) =>
         walk_item(item, stmt_count, expr_count, fn_count, seen, refs)
     }

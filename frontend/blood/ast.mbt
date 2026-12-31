@@ -111,11 +111,11 @@ pub(all) enum Stmt {
   Defer(Expr, Span)
   Return(Expr?, Span)
   Break(String?, Expr?, Span)
-  Continue(String?, Span)
+  Continue(String?, Array[Expr], Span)
   While(String?, Expr, Block, Span)
   WhileLet(String?, Pattern, Expr, Block, Span)
   For(String?, Pattern, Expr, Block, Span)
-  Loop(String?, Block, Span)
+  Loop(String?, Array[LoopBinding], Block, Span)
   ExprStmt(Expr, Bool, Span)
   ItemStmt(Item)
 }
@@ -159,10 +159,10 @@ pub(all) enum Expr {
   FailExpr(Expr, Span)
   AssertExpr(Expr, Span)
   BreakExpr(String?, Expr?, Span)
-  ContinueExpr(String?, Span)
+  ContinueExpr(String?, Array[Expr], Span)
   WhileExpr(String?, Expr, Block, Span)
   ForExpr(String?, Pattern, Expr, Block, Span)
-  LoopExpr(String?, Block, Span)
+  LoopExpr(String?, Array[LoopBinding], Block, Span)
   RangeExpr(Expr?, Expr?, Bool, Span)
 }
 
@@ -392,4 +392,13 @@ pub fn Item::name(self : Item) -> String {
     ModItem(name) => name
     PackageItem => "Package"
   }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct LoopBinding {
+  name : String
+  ty : TypeExpr?
+  init : Expr
+  span : Span
 }

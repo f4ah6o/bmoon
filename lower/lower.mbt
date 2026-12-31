@@ -38,6 +38,7 @@ priv struct Lowerer {
   current_ns : String
   imports_set : Map[String, Bool]
   stats : LowerStats
+  loop_param_stack : Array[(String?, Array[String])]
 }
 
 ///|
@@ -321,7 +322,7 @@ fn collect_mutated_vars_stmt(stmt : @blood.Stmt, out : Map[String, Bool]) -> Uni
         Some(x) => collect_mutated_vars_expr(x, out)
         None => ()
       }
-    Continue(_, _) => ()
+    Continue(_, _, _) => ()
     While(_, cond, body, _) | WhileLet(_, _, cond, body, _) => {
       collect_mutated_vars_expr(cond, out)
       collect_mutated_vars_block(body, out)
@@ -330,7 +331,7 @@ fn collect_mutated_vars_stmt(stmt : @blood.Stmt, out : Map[String, Bool]) -> Uni
       collect_mutated_vars_expr(iter, out)
       collect_mutated_vars_block(body, out)
     }
-    Loop(_, body, _) => collect_mutated_vars_block(body, out)
+    Loop(_, _, body, _) => collect_mutated_vars_block(body, out)
     ExprStmt(e, _, _) => collect_mutated_vars_expr(e, out)
     ItemStmt(_) => ()
   }
@@ -488,7 +489,7 @@ fn collect_mutated_vars_expr(expr : @blood.Expr, out : Map[String, Bool]) -> Uni
       collect_mutated_vars_expr(iter, out)
       collect_mutated_vars_block(b, out)
     }
-    LoopExpr(_, b, _) => collect_mutated_vars_block(b, out)
+    LoopExpr(_, _, b, _) => collect_mutated_vars_block(b, out)
     RangeExpr(s, e, _, _) => {
       match s {
         Some(x) => collect_mutated_vars_expr(x, out)
@@ -572,6 +573,91 @@ fn Lowerer::lower_block(
 }
 
 ///|
+fn Lowerer::resolve_loop_params(
+  self : Lowerer,
+  lbl : String?,
+) -> Array[String]? {
+  let mut i = self.loop_param_stack.length() - 1
+  while i >= 0 {
+    let entry = self.loop_param_stack[i]
+    match lbl {
+      None => return Some(entry.1)
+      Some(want) =>
+        match entry.0 {
+          Some(have) if have == want => return Some(entry.1)
+          _ => ()
+        }
+    }
+    i = i - 1
+  }
+  None
+}
+
+///|
+fn Lowerer::lower_continue_with_args(
+  self : Lowerer,
+  lbl : String?,
+  args : Array[@blood.Expr],
+) -> @ir.Block {
+  let stmts : Array[@ir.Stmt] = []
+  match self.resolve_loop_params(lbl) {
+    Some(pnames) if pnames.length() == args.length() => {
+      for i = 0; i < args.length(); i = i + 1 {
+        let tmp = "_bmoon_lp_" + i.to_string()
+        stmts.push(
+          @ir.Let(
+            @ir.PatIdent(tmp, false),
+            false,
+            @ir.Infer,
+            Some(self.lower_expr(args[i], None)),
+            None,
+          ),
+        )
+      }
+      for i = 0; i < pnames.length(); i = i + 1 {
+        let tmp = "_bmoon_lp_" + i.to_string()
+        stmts.push(
+          @ir.Assign("=", @ir.Var(pnames[i]), @ir.Var(tmp)),
+        )
+      }
+    }
+    _ => ()
+  }
+  stmts.push(@ir.Continue(lbl))
+  { stmts, }
+}
+
+///|
+fn Lowerer::lower_param_loop(
+  self : Lowerer,
+  lbl : String?,
+  bindings : Array[@blood.LoopBinding],
+  body : @blood.Block,
+  as_expr : Bool,
+) -> @ir.Block {
+  let stmts : Array[@ir.Stmt] = []
+  let pnames : Array[String] = []
+  for b in bindings {
+    pnames.push(b.name)
+    let ty = match b.ty {
+      Some(t) => self.lower_type(t)
+      None => @ir.Infer
+    }
+    let init = self.lower_expr(b.init, None)
+    stmts.push(@ir.Let(@ir.PatIdent(b.name, true), true, ty, Some(init), None))
+  }
+  self.loop_param_stack.push((lbl, pnames))
+  let lowered_body = self.lower_block(body, None)
+  let _ = self.loop_param_stack.pop()
+  if as_expr {
+    stmts.push(@ir.ExprStmt(@ir.LoopExpr(lbl, lowered_body)))
+  } else {
+    stmts.push(@ir.Loop(lbl, lowered_body))
+  }
+  { stmts, }
+}
+
+///|
 fn Lowerer::lower_stmt(
   self : Lowerer,
   stmt : @blood.Stmt,
@@ -621,7 +707,12 @@ fn Lowerer::lower_stmt(
           None => None
         },
       )
-    Continue(lbl, _) => @ir.Continue(lbl)
+    Continue(lbl, args, _) =>
+      if args.length() == 0 {
+        @ir.Continue(lbl)
+      } else {
+        @ir.ExprStmt(@ir.BlockExpr(self.lower_continue_with_args(lbl, args)))
+      }
     While(lbl, cond, body, _) =>
       @ir.While(lbl, self.lower_expr(cond, None), self.lower_block(body, None))
     WhileLet(lbl, pat, expr, body, _) =>
@@ -638,7 +729,12 @@ fn Lowerer::lower_stmt(
         self.lower_expr(iter, None),
         self.lower_block(body, None),
       )
-    Loop(lbl, body, _) => @ir.Loop(lbl, self.lower_block(body, None))
+    Loop(lbl, bindings, body, _) =>
+      if bindings.length() == 0 {
+        @ir.Loop(lbl, self.lower_block(body, None))
+      } else {
+        @ir.ExprStmt(@ir.BlockExpr(self.lower_param_loop(lbl, bindings, body, false)))
+      }
     ExprStmt(e, _, _) =>
       match e {
         Binary(op, lhs, rhs, _) =>
@@ -1034,7 +1130,12 @@ fn Lowerer::lower_expr(
           None => None
         },
       )
-    ContinueExpr(lbl, _) => @ir.ContinueExpr(lbl)
+    ContinueExpr(lbl, args, _) =>
+      if args.length() == 0 {
+        @ir.ContinueExpr(lbl)
+      } else {
+        @ir.BlockExpr(self.lower_continue_with_args(lbl, args))
+      }
     WhileExpr(lbl, c, b, _) =>
       @ir.WhileExpr(lbl, self.lower_expr(c, None), self.lower_block(b, None))
     ForExpr(lbl, pat, iter, b, _) =>
@@ -1044,7 +1145,12 @@ fn Lowerer::lower_expr(
         self.lower_expr(iter, None),
         self.lower_block(b, None),
       )
-    LoopExpr(lbl, b, _) => @ir.LoopExpr(lbl, self.lower_block(b, None))
+    LoopExpr(lbl, bindings, b, _) =>
+      if bindings.length() == 0 {
+        @ir.LoopExpr(lbl, self.lower_block(b, None))
+      } else {
+        @ir.BlockExpr(self.lower_param_loop(lbl, bindings, b, true))
+      }
     RangeExpr(s, e, inc, _) =>
       @ir.Range(
         match s {
@@ -1106,6 +1212,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
       current_ns: ns,
       imports_set: Map([]),
       stats,
+      loop_param_stack: [],
     }
     let structs : Array[@ir.StructDef] = []
     let enums : Array[@ir.EnumDef] = []
