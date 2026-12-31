@@ -79,8 +79,8 @@ export const JSON_CORPUS = [
   ['escaped_strings', '{"quote":"He said \\"hello\\"","slash":"a\\\\b\\/c","ctrl":"line1\\nline2\\tindented\\r\\n","unicode":"\\u0041\\u00DF\\u6771\\u4EAC","empty":""}'],
   ['numeric_edge_valid', '{"zero":0,"neg_zero":-0,"int":-2147483648,"big":9007199254740991,"frac":0.000123456,"exp_pos":6.022e+23,"exp_neg":1.602176634e-19,"arr":[0,1,-1,2.5,-3.25e2]}'],
   ['deep_array_tree', '[[[[[[1,2,3],[4,5,6]],[[7,8,9],[10,11,12]]],[[[13,14],[15,16]],[[17,18],[19,20]]]]]]'],
-  ['package_manifest', '{"name":"demo-pkg","version":"1.4.2-rc.1","private\":false,"dependencies":{"core":"0.2.0","http":"1.1.0","json":"0.9.4","crypto":"2.0.1"},"scripts":{"build":"moon build --release","test":"moon test"},"engines":{"node":">=22"}}'],
-  ['geo_feature', '{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[139.6917,35.6895],[139.7000,35.6895],[139.7000,35.6950],[139.6917,35.6950],[139.6917,35.6895]]]},"properties":{"name":"Tokyo","population":14000000,"capital\":true,"notes":null}}'],
+  ['package_manifest', '{"name":"demo-pkg","version":"1.4.2-rc.1","private":false,"dependencies":{"core":"0.2.0","http":"1.1.0","json":"0.9.4","crypto":"2.0.1"},"scripts":{"build":"moon build --release","test":"moon test"},"engines":{"node":">=22"}}'],
+  ['geo_feature', '{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[139.6917,35.6895],[139.7000,35.6895],[139.7000,35.6950],[139.6917,35.6950],[139.6917,35.6895]]]},"properties":{"name":"Tokyo","population":14000000,"capital":true,"notes":null}}'],
   ['empty_containers', '{"obj":{},"arr":[],"nested":{"a":[{},[],{"b":null,"c":false,"d":true}]}}'],
   ['whitespace_heavy', '  \n\t { \r\n "a" : [ 1 , 2 , 3 , { "k" : "v" } ] , "b" : true , "c" : null } \n '],
   ['event_log_array', '[{"lvl":"INFO","msg":"boot","ms":12},{"lvl":"WARN","msg":"cache miss","ms":45},{"lvl":"ERROR","msg":"timeout","ms":1500,"retry":true},{"lvl":"INFO","msg":"recovered","ms":210}]'],
@@ -88,7 +88,7 @@ export const JSON_CORPUS = [
   ['invalid_trailing_comma', '{"a":1,"b":2,}'],
   ['invalid_unquoted_key', '{key:"value", "ok": true}'],
   ['invalid_unclosed_string', '{"msg":"hello world}'],
-  ['invalid_leading_zero', '{"port\":08080,"ok":true}'],
+  ['invalid_leading_zero', '{"port":08080,"ok":true}'],
 ];
 
 export const REGEXP_PATTERNS = [

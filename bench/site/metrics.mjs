@@ -93,7 +93,7 @@ export function evaluateOfficialBloodWorkload(name, workload) {
       time_ratio_x: null,
       ratio_source: 'excluded_mismatch',
       samples_per_side: null,
-      negative_control_ok: Boolean(workload?.verification?.negative_control_seed1_ne_seed42),
+      negative_control_ok: workload?.verification?.negative_control_seed1_ne_seed42 === undefined ? null : Boolean(workload.verification.negative_control_seed1_ne_seed42),
     };
   }
 

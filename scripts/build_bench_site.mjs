@@ -58,7 +58,17 @@ function buildConditionFromPayload(raw, modeFallback = null) {
 
 function enrichHistoryEntry(item, existingDir) {
   if (!item || typeof item !== 'object') return item;
-  if (item.condition && item.condition.cpu_model && item.condition.toolchain_version) {
+  const c = item.condition;
+  if (
+    c &&
+    c.comparison_target &&
+    c.input_hash &&
+    c.target &&
+    c.mode &&
+    c.method &&
+    c.cpu_model &&
+    c.toolchain_version
+  ) {
     return item;
   }
   const sha = sanitizeSha(item.git_sha);
@@ -84,23 +94,41 @@ function enrichHistoryEntry(item, existingDir) {
   };
 }
 
+function isTimestampNewer(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (!sa || !sb) return false;
+  const ta = Date.parse(sa);
+  const tb = Date.parse(sb);
+  if (Number.isFinite(ta) && Number.isFinite(tb)) {
+    return ta > tb;
+  }
+  return sa > sb;
+}
+
 export function buildBenchSite({
-  inputPath,
+  inputPath = null,
   outDir,
   existingDir = null,
   siteSrcDir = path.join(REPO_ROOT, 'bench', 'site'),
   mooncakesInputPath = null,
+  bloodFailed = false,
+  mooncakesFailed = false,
+  failureUtc = null,
   maxHistory = 200,
   runId = null,
   runUrl = null,
   branch = 'main',
 }) {
-  if (!inputPath || !fs.existsSync(inputPath)) {
-    throw new Error(`Input benchmark JSON not found: ${inputPath}`);
+  const nowUtc = failureUtc || new Date().toISOString();
+  const hasBloodInput = Boolean(inputPath && fs.existsSync(inputPath) && !bloodFailed);
+  const existingLatestPre = existingDir ? safeReadJson(path.join(existingDir, 'data', 'latest.json'), null) : null;
+  if (!hasBloodInput && !existingLatestPre) {
+    throw new Error(`Input benchmark JSON not found and no existing last-known-good data: ${inputPath}`);
   }
-  const raw = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+  const raw = hasBloodInput ? JSON.parse(fs.readFileSync(inputPath, 'utf8')) : existingLatestPre;
   const gitSha = sanitizeSha(raw.environment?.git_sha || raw.git_sha || 'unknown');
-  const timestampUtc = raw.environment?.timestamp_utc || raw.timestamp_utc || new Date().toISOString();
+  const timestampUtc = raw.environment?.timestamp_utc || raw.timestamp_utc || nowUtc;
   const effectiveRunId = String(runId || process.env.GITHUB_RUN_ID || `${gitSha}-${timestampUtc}`);
 
   const officialSummary = summarizeOfficialBlood(raw);
@@ -212,36 +240,89 @@ export function buildBenchSite({
   if (existingMcDir && fs.existsSync(existingMcDir)) {
     copyDirFilesIfExists(existingMcDir, outMcDir);
   }
-  if (mooncakesInputPath && fs.existsSync(mooncakesInputPath)) {
+  // Mooncakes dataset: update on fresh valid input (with late-arrival guard), preserve last-known-good on failure
+  const existingMcLatest = existingDir ? safeReadJson(path.join(existingDir, 'data', 'mooncakes', 'latest.json'), null) : null;
+  const hasMcInput = Boolean(mooncakesInputPath && fs.existsSync(mooncakesInputPath) && !mooncakesFailed);
+  let mcUpdated = false;
+  let mcPreservedNewer = false;
+  let mcSuccessUtc = existingMcLatest?.timestamp_utc || null;
+  if (hasMcInput) {
     const mcRaw = safeReadJson(mooncakesInputPath, null);
     if (mcRaw && typeof mcRaw === 'object') {
+      const mcTs = String(mcRaw.timestamp_utc || timestampUtc);
+      const isMcOlderLateArrival =
+        existingMcLatest &&
+        existingMcLatest.timestamp_utc &&
+        isTimestampNewer(existingMcLatest.timestamp_utc, mcTs) &&
+        String(existingMcLatest.run_id || '') !== effectiveRunId;
       fs.mkdirSync(outMcDir, { recursive: true });
-      const mcPayload = {
-        ...mcRaw,
-        run_id: effectiveRunId,
-        run_url: runUrl || null,
-        branch: branch || 'main',
-        git_sha: gitSha,
-        short_sha: gitSha.slice(0, 8),
-        timestamp_utc: mcRaw.timestamp_utc || timestampUtc,
-      };
-      fs.writeFileSync(path.join(outMcDir, 'latest.json'), JSON.stringify(mcPayload, null, 2) + '\n', 'utf8');
+      if (isMcOlderLateArrival) {
+        mcPreservedNewer = true;
+        fs.writeFileSync(path.join(outMcDir, 'latest.json'), JSON.stringify(existingMcLatest, null, 2) + '\n', 'utf8');
+      } else {
+        const mcPayload = {
+          ...mcRaw,
+          run_id: effectiveRunId,
+          run_url: runUrl || null,
+          branch: branch || 'main',
+          git_sha: mcRaw.generator_sha || gitSha,
+          short_sha: String(mcRaw.generator_sha || gitSha).slice(0, 8),
+          timestamp_utc: mcTs,
+        };
+        fs.writeFileSync(path.join(outMcDir, 'latest.json'), JSON.stringify(mcPayload, null, 2) + '\n', 'utf8');
+        mcUpdated = true;
+        mcSuccessUtc = mcTs;
+      }
     }
   }
 
-  // Guard against late-arriving older runs overwriting newer latest.json
-  const existingLatest = existingDir ? safeReadJson(path.join(existingDir, 'data', 'latest.json'), null) : null;
+  // Guard against late-arriving older runs overwriting newer latest.json (Date.parse chronological comparison)
+  const existingLatest = existingLatestPre;
   const existingTs = String(existingLatest?.timestamp_utc || '');
   const isOlderLateArrival =
-    existingLatest &&
-    existingTs &&
-    existingTs > String(timestampUtc) &&
-    String(existingLatest.run_id || '') !== effectiveRunId;
+    !hasBloodInput ||
+    Boolean(
+      existingLatest &&
+      existingTs &&
+      isTimestampNewer(existingTs, timestampUtc) &&
+      String(existingLatest.run_id || '') !== effectiveRunId
+    );
 
-  const finalLatest = isOlderLateArrival ? existingLatest : latestPayload;
+  const finalLatest = isOlderLateArrival && existingLatest ? existingLatest : latestPayload;
+
+  // Publish status tracking: distinguish last_success_utc vs last_failure_utc per dataset
+  const prevStatus = existingDir ? safeReadJson(path.join(existingDir, 'data', 'publish_status.json'), null) : null;
+  const publishStatus = {
+    schema_version: 1,
+    updated_utc: nowUtc,
+    publish_run_id: effectiveRunId,
+    publish_run_url: runUrl || null,
+    publish_branch: branch || 'main',
+    official_blood: {
+      status: bloodFailed ? 'FAILED_PRESERVED_LAST_GOOD' : 'OK',
+      last_success_utc: hasBloodInput ? String(finalLatest.timestamp_utc || timestampUtc) : (prevStatus?.official_blood?.last_success_utc || existingTs || null),
+      last_failure_utc: bloodFailed ? nowUtc : (prevStatus?.official_blood?.last_failure_utc || null),
+      preserved_last_good: Boolean(bloodFailed && existingLatest),
+    },
+    mooncakes: {
+      status: mooncakesFailed
+        ? 'FAILED_PRESERVED_LAST_GOOD'
+        : hasMcInput
+          ? 'OK'
+          : existingMcLatest
+            ? 'PRESERVED_EXISTING'
+            : 'NOT_MEASURED',
+      last_success_utc: mcUpdated
+        ? mcSuccessUtc
+        : (prevStatus?.mooncakes?.last_success_utc || existingMcLatest?.timestamp_utc || null),
+      last_failure_utc: mooncakesFailed ? nowUtc : (prevStatus?.mooncakes?.last_failure_utc || null),
+      preserved_last_good: Boolean(mooncakesFailed && existingMcLatest),
+    },
+  };
 
   fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify(finalLatest, null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(dataDir, 'history.json'), JSON.stringify(cappedHistory, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(path.join(dataDir, 'publish_status.json'), JSON.stringify(publishStatus, null, 2) + '\n', 'utf8');
 
   return {
     outDir,
@@ -249,8 +330,12 @@ export function buildBenchSite({
     git_sha: gitSha,
     history_count: cappedHistory.length,
     latest_preserved_newer: Boolean(isOlderLateArrival),
+    mooncakes_updated: mcUpdated,
+    mooncakes_preserved_newer: mcPreservedNewer,
+    publish_status: publishStatus,
     latest_path: path.join(dataDir, 'latest.json'),
     history_path: path.join(dataDir, 'history.json'),
+    publish_status_path: path.join(dataDir, 'publish_status.json'),
     run_snapshot_path: path.join(runsDir, `${gitSha}.json`),
   };
 }
@@ -262,6 +347,9 @@ function parseCliArgs(argv) {
     existingDir: null,
     siteSrcDir: path.join(REPO_ROOT, 'bench', 'site'),
     mooncakesInputPath: null,
+    bloodFailed: false,
+    mooncakesFailed: false,
+    failureUtc: null,
     maxHistory: 200,
     runId: null,
     runUrl: null,
@@ -274,13 +362,16 @@ function parseCliArgs(argv) {
     else if (a === '--existing-dir') opts.existingDir = path.resolve(argv[++i]);
     else if (a === '--site-src') opts.siteSrcDir = path.resolve(argv[++i]);
     else if (a === '--mooncakes-input') opts.mooncakesInputPath = path.resolve(argv[++i]);
+    else if (a === '--blood-failed') opts.bloodFailed = true;
+    else if (a === '--mooncakes-failed') opts.mooncakesFailed = true;
+    else if (a === '--failure-utc') opts.failureUtc = argv[++i];
     else if (a === '--max-history') opts.maxHistory = Number(argv[++i]);
     else if (a === '--run-id') opts.runId = argv[++i];
     else if (a === '--run-url') opts.runUrl = argv[++i];
     else if (a === '--branch') opts.branch = argv[++i];
     else throw new Error(`Unknown option: ${a}`);
   }
-  if (!opts.inputPath || !opts.outDir) {
+  if ((!opts.inputPath && !opts.existingDir) || !opts.outDir) {
     throw new Error('Usage: build_bench_site.mjs --input <results.json> --out <site_dir> [--existing-dir <dir>] [--mooncakes-input <mc.json>] [--run-id <id>] [--run-url <url>] [--branch <name>] [--max-history 200]');
   }
   return opts;

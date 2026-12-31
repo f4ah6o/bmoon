@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Benchmark mode (smoke, full, exec_full, blood_vs_bmoon, or abba)"
+        description: "Benchmark mode (smoke, full, exec_full, blood_vs_bmoon, mooncakes, or abba)"
         required: true
         default: "full"
         type: choice
@@ -17,6 +17,7 @@ on:
           - full
           - exec_full
           - blood_vs_bmoon
+          - mooncakes
           - abba
       publish_pages:
         description: "Publish updated benchmark dashboard to gh-pages"
@@ -30,6 +31,7 @@ concurrency:
 
 env:
   HEME_REF_COMMIT: 3eb6d71c209ac5b61f1ae6e5dd8d6cf382ca66ec
+  BLOOD_BROWSER_PIN: b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb
   BLOOD_REF_VERSION: 0.0.28
   BLOOD_REF_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
 
@@ -48,6 +50,16 @@ jobs:
 
       - name: Install MoonBit toolchain
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned blood-browser (for Mooncakes practical comparison)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'abba') }}
+        run: |
+          set -euo pipefail
+          git init -q /tmp/blood-browser-pin
+          git -C /tmp/blood-browser-pin remote add origin "https://github.com/context-dot-dev/blood-browser.git"
+          git -C /tmp/blood-browser-pin fetch -q --depth 1 origin "${BLOOD_BROWSER_PIN}"
+          git -C /tmp/blood-browser-pin checkout -q FETCH_HEAD
+          test "$(git -C /tmp/blood-browser-pin rev-parse HEAD)" = "${BLOOD_BROWSER_PIN}"
 
       - name: Checkout pinned heme, blood-browser, and pinned bmoon (full mode only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
@@ -68,7 +80,7 @@ jobs:
           checkout_pin "f4ah6o/bmoon" "${PINNED_BMOON}" /tmp/bmoon-pinned
 
       - name: Run transpilation performance harness
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'exec_full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'abba')) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'exec_full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'mooncakes' || inputs.mode == 'abba')) }}
         env:
           PERF_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
         run: |
@@ -80,7 +92,7 @@ jobs:
           node scripts/perf_harness.mjs "${PERF_MODE}" --out /tmp/perf-out "${EXTRA_ARGS[@]}"
 
       - name: Download and verify pinned Blood v0.0.28 reference compiler (exec modes)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'mooncakes' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/blood-ref
@@ -90,7 +102,7 @@ jobs:
           /tmp/blood-ref/blood --version
 
       - name: Run native execution performance harness (PR B / Round 2 PR D)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'abba')) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'mooncakes' || inputs.mode == 'abba')) }}
         env:
           EXEC_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'exec_full' && 'full' || 'smoke' }}
           BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
@@ -98,28 +110,61 @@ jobs:
           set -euo pipefail
           node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
 
-      - name: Run benchmark site builder unit tests
-        run: node --test scripts/build_bench_site_test.mjs
+      - name: Run benchmark site builder & Mooncakes comparator unit tests
+        run: node --test scripts/build_bench_site_test.mjs scripts/perf_mooncakes_test.mjs
 
       - name: Run Blood v0.0.28 vs bmoon multi-target benchmark
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'mooncakes' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
         env:
           BVB_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'exec_full' || inputs.publish_pages == true))) && 'full' || 'smoke' }}
           BLOOD_NATIVE_BIN: /tmp/blood-ref/blood
+          ALLOW_PARTIAL_PUBLISH: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_pages == true)) && '1' || '0' }}
         run: |
           set -euo pipefail
-          node scripts/perf_blood_vs_bmoon.mjs "${BVB_MODE}" --out /tmp/perf-out/blood_vs_bmoon
+          mkdir -p /tmp/perf-out
+          if node scripts/perf_blood_vs_bmoon.mjs "${BVB_MODE}" --out /tmp/perf-out/blood_vs_bmoon; then
+            echo "BLOOD_FAILED=0" >> /tmp/perf-out/status.env
+          else
+            echo "BLOOD_FAILED=1" >> /tmp/perf-out/status.env
+            if [ "${ALLOW_PARTIAL_PUBLISH}" != "1" ]; then
+              exit 1
+            fi
+          fi
+
+      - name: Run Mooncakes practical comparison benchmark (ABBA Native release)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'abba') }}
+        env:
+          MC_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'mooncakes' || inputs.mode == 'blood_vs_bmoon' || inputs.mode == 'exec_full' || inputs.mode == 'full' || inputs.publish_pages == true))) && 'full' || 'smoke' }}
+          ALLOW_PARTIAL_PUBLISH: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_pages == true)) && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/perf-out
+          if node scripts/perf_mooncakes.mjs "${MC_MODE}" --blood-dir /tmp/blood-browser-pin --out /tmp/perf-out/mooncakes; then
+            echo "MOONCAKES_FAILED=0" >> /tmp/perf-out/status.env
+          else
+            echo "MOONCAKES_FAILED=1" >> /tmp/perf-out/status.env
+            if [ "${ALLOW_PARTIAL_PUBLISH}" != "1" ]; then
+              exit 1
+            fi
+          fi
 
       - name: Build static benchmark dashboard preview
-        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
+        if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'mooncakes' || inputs.mode == 'abba') && inputs.publish_pages != true) }}
         run: |
           set -euo pipefail
-          node scripts/build_bench_site.mjs \
-            --input /tmp/perf-out/blood_vs_bmoon/results.json \
-            --out /tmp/perf-out/site-preview \
-            --run-id "${GITHUB_RUN_ID}" \
-            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            --branch "${GITHUB_REF_NAME}"
+          EXTRA_ARGS=()
+          if [ -f /tmp/perf-out/mooncakes/results.json ]; then
+            EXTRA_ARGS+=(--mooncakes-input /tmp/perf-out/mooncakes/results.json)
+          fi
+          if [ -f /tmp/perf-out/blood_vs_bmoon/results.json ]; then
+            node scripts/build_bench_site.mjs \
+              --input /tmp/perf-out/blood_vs_bmoon/results.json \
+              "${EXTRA_ARGS[@]}" \
+              --out /tmp/perf-out/site-preview \
+              --run-id "${GITHUB_RUN_ID}" \
+              --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+              --branch "${GITHUB_REF_NAME}"
+          fi
 
       - name: Run same-runner ABBA + A/A noise verification (PR C)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'abba' }}
@@ -170,16 +215,27 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
-      - name: Build updated static benchmark dashboard with history append
+      - name: Build updated static benchmark dashboard with history append & partial-failure preservation
         run: |
           set -euo pipefail
-          node scripts/build_bench_site.mjs \
-            --input /tmp/perf-in/blood_vs_bmoon/results.json \
-            --existing-dir _gh_pages_repo \
-            --out /tmp/gh-pages-out \
-            --run-id "${GITHUB_RUN_ID}" \
-            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            --branch "${GITHUB_REF_NAME}"
+          BLOOD_FAILED=0
+          MOONCAKES_FAILED=0
+          if [ -f /tmp/perf-in/status.env ]; then
+            # shellcheck disable=SC1091
+            source /tmp/perf-in/status.env
+          fi
+          ARGS=(--existing-dir _gh_pages_repo --out /tmp/gh-pages-out --run-id "${GITHUB_RUN_ID}" --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --branch "${GITHUB_REF_NAME}")
+          if [ "${BLOOD_FAILED}" = "1" ] || [ ! -f /tmp/perf-in/blood_vs_bmoon/results.json ]; then
+            ARGS+=(--blood-failed)
+          else
+            ARGS+=(--input /tmp/perf-in/blood_vs_bmoon/results.json)
+          fi
+          if [ "${MOONCAKES_FAILED}" = "1" ] || [ ! -f /tmp/perf-in/mooncakes/results.json ]; then
+            ARGS+=(--mooncakes-failed)
+          else
+            ARGS+=(--mooncakes-input /tmp/perf-in/mooncakes/results.json)
+          fi
+          node scripts/build_bench_site.mjs "${ARGS[@]}"
 
       - name: Publish static site to gh-pages
         run: |
