@@ -780,3 +780,125 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     true,
   )
 }
+
+///|
+test "optimize_module respects helper shadowing and reorder-safety guards" {
+  let helper_fn : @ir.Func = {
+    name: "step",
+    receiver: None,
+    is_pub: false,
+    type_params: [],
+    type_param_bounds: [],
+    params: [plain_param("x", I32)],
+    ret_type: I32,
+    effects: [],
+    errors: [],
+    body: Some({ stmts: [ExprStmt(Binary("+", Var("x"), IntLit("1")))] }),
+  }
+  // Parameter `step` shadows top-level helper `step`
+  let shadowed_caller : @ir.Func = {
+    name: "shadow_call",
+    receiver: None,
+    is_pub: true,
+    type_params: [],
+    type_param_bounds: [],
+    params: [plain_param("step", I32), plain_param("n", I32)],
+    ret_type: I32,
+    effects: [],
+    errors: [],
+    body: Some({
+      stmts: [
+        Let(PatIdent("acc", true), true, I32, Some(IntLit("0")), None),
+        Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
+        While(
+          None,
+          Binary("<", Var("i"), Var("n")),
+          {
+            stmts: [
+              Assign(
+                "=",
+                Var("acc"),
+                Call(Var("step"), [], [plain_arg(Var("acc"))]),
+              ),
+              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+            ],
+          },
+        ),
+        ExprStmt(Var("acc")),
+      ],
+    }),
+  }
+  // Impure `init_if` containing an opaque call must NOT sink past `let prev = x`
+  let op_enum : @ir.EnumDef = {
+    name: "Op",
+    is_pub: true,
+    type_params: [],
+    variants: [
+      { name: "Add", tuple_fields: [I32], record_fields: [] },
+      { name: "Swap", tuple_fields: [], record_fields: [] },
+    ],
+    derives: [],
+  }
+  let impure_fuse_fn : @ir.Func = {
+    name: "impure_fuse_guard",
+    receiver: None,
+    is_pub: true,
+    type_params: [],
+    type_param_bounds: [],
+    params: [plain_param("x", I32)],
+    ret_type: I32,
+    effects: [],
+    errors: [],
+    body: Some({
+      stmts: [
+        Let(
+          PatIdent("op", false),
+          false,
+          Named("Op", []),
+          Some(
+            If(
+              Binary("==", Var("x"), IntLit("0")),
+              {
+                stmts: [
+                  ExprStmt(
+                    Call(
+                      Field(Var("Op"), "Add"),
+                      [],
+                      [plain_arg(Call(Var("opaque_effect"), [], []))],
+                    ),
+                  ),
+                ],
+              },
+              Some(BlockExpr({ stmts: [ExprStmt(Field(Var("Op"), "Swap"))] })),
+            ),
+          ),
+          None,
+        ),
+        Let(PatIdent("prev", false), false, I32, Some(Var("x")), None),
+        ExprStmt(
+          Match(
+            Var("op"),
+            [
+              {
+                pat: PatVariant("Op", "Add", [PatIdent("v", false)], [], false),
+                guard_expr: None,
+                body: Binary("+", Var("prev"), Var("v")),
+              },
+              {
+                pat: PatVariant("Op", "Swap", [], [], false),
+                guard_expr: None,
+                body: Var("prev"),
+              },
+            ],
+          ),
+        ),
+      ],
+    }),
+  }
+  let orig = empty_module([], [op_enum], [helper_fn, shadowed_caller, impure_fuse_fn])
+  let opt = @ir.optimize_module(orig)
+  // Shadowed `step` call must remain intact
+  assert_eq(test_block_calls_name(opt.functions[1].body.unwrap(), "step"), true)
+  // Impure `init_if` must NOT be sunk past `let prev = x`
+  assert_eq(block_has_match(opt.functions[2].body.unwrap()), true)
+}

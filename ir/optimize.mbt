@@ -515,6 +515,7 @@ fn alpha_rename_expr(
 fn inline_helpers_block(
   blk : Block,
   helpers : Map[String, Func],
+  shadowed : Map[String, Int],
   ctx : OptCtx,
   in_loop : Bool,
   depth : Int,
@@ -522,7 +523,9 @@ fn inline_helpers_block(
 ) -> Block {
   let stmts : Array[Stmt] = []
   for stmt in blk.stmts {
-    stmts.push(inline_helpers_stmt(stmt, helpers, ctx, in_loop, depth, active))
+    stmts.push(
+      inline_helpers_stmt(stmt, helpers, shadowed, ctx, in_loop, depth, active),
+    )
   }
   { stmts, }
 }
@@ -531,6 +534,7 @@ fn inline_helpers_block(
 fn inline_helpers_stmt(
   stmt : Stmt,
   helpers : Map[String, Func],
+  shadowed : Map[String, Int],
   ctx : OptCtx,
   in_loop : Bool,
   depth : Int,
@@ -544,12 +548,20 @@ fn inline_helpers_stmt(
         ty,
         match init_opt {
           Some(e) =>
-            Some(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                e, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
         match else_opt {
           Some(b) =>
-            Some(inline_helpers_block(b, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_block(
+                b, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
@@ -557,25 +569,33 @@ fn inline_helpers_stmt(
       let new_defers : Array[Expr] = []
       for d in defers {
         new_defers.push(
-          inline_helpers_expr(d, helpers, ctx, in_loop, depth, active),
+          inline_helpers_expr(
+            d, helpers, shadowed, ctx, in_loop, depth, active,
+          ),
         )
       }
       TryFinally(
-        inline_helpers_block(body, helpers, ctx, in_loop, depth, active),
+        inline_helpers_block(
+          body, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         new_defers,
       )
     }
     Assign(op, lhs, rhs) =>
       Assign(
         op,
-        inline_helpers_expr(lhs, helpers, ctx, in_loop, depth, active),
-        inline_helpers_expr(rhs, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(lhs, helpers, shadowed, ctx, in_loop, depth, active),
+        inline_helpers_expr(rhs, helpers, shadowed, ctx, in_loop, depth, active),
       )
     Return(e_opt) =>
       Return(
         match e_opt {
           Some(e) =>
-            Some(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                e, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
@@ -584,7 +604,11 @@ fn inline_helpers_stmt(
         lbl,
         match e_opt {
           Some(e) =>
-            Some(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                e, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
@@ -592,27 +616,34 @@ fn inline_helpers_stmt(
     While(lbl, cond, body) =>
       While(
         lbl,
-        inline_helpers_expr(cond, helpers, ctx, true, depth, active),
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_expr(cond, helpers, shadowed, ctx, true, depth, active),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     WhileLet(lbl, pat, expr, body) =>
       WhileLet(
         lbl,
         pat,
-        inline_helpers_expr(expr, helpers, ctx, true, depth, active),
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_expr(expr, helpers, shadowed, ctx, true, depth, active),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     For(lbl, pat, iter, body) =>
       For(
         lbl,
         pat,
-        inline_helpers_expr(iter, helpers, ctx, in_loop, depth, active),
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_expr(
+          iter, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     Loop(lbl, body) =>
-      Loop(lbl, inline_helpers_block(body, helpers, ctx, true, depth, active))
+      Loop(
+        lbl,
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
+      )
     ExprStmt(e) =>
-      ExprStmt(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+      ExprStmt(
+        inline_helpers_expr(e, helpers, shadowed, ctx, in_loop, depth, active),
+      )
   }
 }
 
@@ -620,6 +651,7 @@ fn inline_helpers_stmt(
 fn inline_helpers_expr(
   expr : Expr,
   helpers : Map[String, Func],
+  shadowed : Map[String, Int],
   ctx : OptCtx,
   in_loop : Bool,
   depth : Int,
@@ -632,13 +664,13 @@ fn inline_helpers_expr(
         new_args.push({
           ..a,
           value: inline_helpers_expr(
-            a.value, helpers, ctx, in_loop, depth, active,
+            a.value, helpers, shadowed, ctx, in_loop, depth, active,
           ),
         })
       }
       if in_loop && depth < 3 && targs.length() == 0 {
         match callee {
-          Var(fname) if !active.contains(fname) =>
+          Var(fname) if !active.contains(fname) && !shadowed.contains(fname) =>
             match helpers.get(fname) {
               Some(f) if f.params.length() == new_args.length() => {
                 let mut all_plain = true
@@ -680,6 +712,7 @@ fn inline_helpers_expr(
                         inline_helpers_block(
                           { stmts, },
                           helpers,
+                          shadowed,
                           ctx,
                           true,
                           depth + 1,
@@ -697,54 +730,78 @@ fn inline_helpers_expr(
         }
       }
       Call(
-        inline_helpers_expr(callee, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(
+          callee, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         targs,
         new_args,
       )
     }
     Unary(op, inner) =>
-      Unary(op, inline_helpers_expr(inner, helpers, ctx, in_loop, depth, active))
+      Unary(
+        op,
+        inline_helpers_expr(
+          inner, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+      )
     Binary(op, a, b) =>
       Binary(
         op,
-        inline_helpers_expr(a, helpers, ctx, in_loop, depth, active),
-        inline_helpers_expr(b, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(a, helpers, shadowed, ctx, in_loop, depth, active),
+        inline_helpers_expr(b, helpers, shadowed, ctx, in_loop, depth, active),
       )
     Field(base, fname) =>
       Field(
-        inline_helpers_expr(base, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(
+          base, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         fname,
       )
     Index(a, b) =>
       Index(
-        inline_helpers_expr(a, helpers, ctx, in_loop, depth, active),
-        inline_helpers_expr(b, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(a, helpers, shadowed, ctx, in_loop, depth, active),
+        inline_helpers_expr(b, helpers, shadowed, ctx, in_loop, depth, active),
       )
     Cast(inner, ty) =>
-      Cast(inline_helpers_expr(inner, helpers, ctx, in_loop, depth, active), ty)
+      Cast(
+        inline_helpers_expr(
+          inner, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+        ty,
+      )
     IsPattern(inner, pat) =>
       IsPattern(
-        inline_helpers_expr(inner, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(
+          inner, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         pat,
       )
     TupleExpr(es) => {
       let out : Array[Expr] = []
       for e in es {
-        out.push(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+        out.push(
+          inline_helpers_expr(
+            e, helpers, shadowed, ctx, in_loop, depth, active,
+          ),
+        )
       }
       TupleExpr(out)
     }
     ArrayLit(es) => {
       let out : Array[Expr] = []
       for e in es {
-        out.push(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+        out.push(
+          inline_helpers_expr(
+            e, helpers, shadowed, ctx, in_loop, depth, active,
+          ),
+        )
       }
       ArrayLit(out)
     }
     ArrayRepeat(a, b) =>
       ArrayRepeat(
-        inline_helpers_expr(a, helpers, ctx, in_loop, depth, active),
-        inline_helpers_expr(b, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(a, helpers, shadowed, ctx, in_loop, depth, active),
+        inline_helpers_expr(b, helpers, shadowed, ctx, in_loop, depth, active),
       )
     StructLit(sname, fields, spread) => {
       let new_fields : Array[(String, Expr?)] = []
@@ -755,7 +812,9 @@ fn inline_helpers_expr(
             match f.1 {
               Some(v) =>
                 Some(
-                  inline_helpers_expr(v, helpers, ctx, in_loop, depth, active),
+                  inline_helpers_expr(
+                    v, helpers, shadowed, ctx, in_loop, depth, active,
+                  ),
                 )
               None => None
             },
@@ -767,31 +826,53 @@ fn inline_helpers_expr(
         new_fields,
         match spread {
           Some(s) =>
-            Some(inline_helpers_expr(s, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                s, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
     }
     BlockExpr(blk) =>
-      BlockExpr(inline_helpers_block(blk, helpers, ctx, in_loop, depth, active))
+      BlockExpr(
+        inline_helpers_block(
+          blk, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+      )
     If(c, tb, eb) =>
       If(
-        inline_helpers_expr(c, helpers, ctx, in_loop, depth, active),
-        inline_helpers_block(tb, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(c, helpers, shadowed, ctx, in_loop, depth, active),
+        inline_helpers_block(
+          tb, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         match eb {
           Some(e) =>
-            Some(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                e, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
     IfLet(pat, scrut, tb, eb) =>
       IfLet(
         pat,
-        inline_helpers_expr(scrut, helpers, ctx, in_loop, depth, active),
-        inline_helpers_block(tb, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(
+          scrut, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+        inline_helpers_block(
+          tb, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         match eb {
           Some(e) =>
-            Some(inline_helpers_expr(e, helpers, ctx, in_loop, depth, active))
+            Some(
+              inline_helpers_expr(
+                e, helpers, shadowed, ctx, in_loop, depth, active,
+              ),
+            )
           None => None
         },
       )
@@ -802,16 +883,22 @@ fn inline_helpers_expr(
           pat: arm.pat,
           guard_expr: match arm.guard_expr {
             Some(g) =>
-              Some(inline_helpers_expr(g, helpers, ctx, in_loop, depth, active))
+              Some(
+                inline_helpers_expr(
+                  g, helpers, shadowed, ctx, in_loop, depth, active,
+                ),
+              )
             None => None
           },
           body: inline_helpers_expr(
-            arm.body, helpers, ctx, in_loop, depth, active,
+            arm.body, helpers, shadowed, ctx, in_loop, depth, active,
           ),
         })
       }
       Match(
-        inline_helpers_expr(scrut, helpers, ctx, in_loop, depth, active),
+        inline_helpers_expr(
+          scrut, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         new_arms,
       )
     }
@@ -821,32 +908,36 @@ fn inline_helpers_expr(
         new_arms.push({
           pat: arm.pat,
           body: inline_helpers_expr(
-            arm.body, helpers, ctx, in_loop, depth, active,
+            arm.body, helpers, shadowed, ctx, in_loop, depth, active,
           ),
         })
       }
       TryCatch(
-        inline_helpers_block(blk, helpers, ctx, in_loop, depth, active),
+        inline_helpers_block(
+          blk, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
         new_arms,
       )
     }
     WhileExpr(lbl, cond, body) =>
       WhileExpr(
         lbl,
-        inline_helpers_expr(cond, helpers, ctx, true, depth, active),
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_expr(cond, helpers, shadowed, ctx, true, depth, active),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     ForExpr(lbl, pat, iter, body) =>
       ForExpr(
         lbl,
         pat,
-        inline_helpers_expr(iter, helpers, ctx, in_loop, depth, active),
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_expr(
+          iter, helpers, shadowed, ctx, in_loop, depth, active,
+        ),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     LoopExpr(lbl, body) =>
       LoopExpr(
         lbl,
-        inline_helpers_block(body, helpers, ctx, true, depth, active),
+        inline_helpers_block(body, helpers, shadowed, ctx, true, depth, active),
       )
     _ => expr
   }
@@ -892,11 +983,21 @@ fn flatten_single_expr_block(expr : Expr) -> Expr {
 }
 
 ///|
+fn is_simple_assign_lhs(lhs : Expr) -> Bool {
+  match lhs {
+    Var(_) => true
+    Field(Var(_), _) => true
+    _ => false
+  }
+}
+
+///|
 fn flatten_block_exprs(blk : Block) -> Block {
   let out : Array[Stmt] = []
   for stmt in blk.stmts {
     match stmt {
-      Assign("=", lhs, BlockExpr(inner)) if inner.stmts.length() >= 2 => {
+      Assign("=", lhs, BlockExpr(inner)) if inner.stmts.length() >= 2 &&
+        is_simple_assign_lhs(lhs) => {
         let flat_inner = flatten_block_exprs(inner)
         let n = flat_inner.stmts.length()
         let mut all_fresh_prefix = true
@@ -1906,6 +2007,87 @@ fn is_pure_local_snapshot_let(stmt : Stmt) -> Bool {
 }
 
 ///|
+fn expr_is_reorder_safe(
+  e : Expr,
+  enums : Map[String, Map[String, Int]],
+) -> Bool {
+  match e {
+    IntLit(_)
+    | FloatLit(_)
+    | StringLit(_)
+    | BytesLit(_)
+    | CharLit(_)
+    | BoolLit(_)
+    | UnitLit
+    | Var(_)
+    | EnumCtor(_, _) => true
+    Unary(_, a) | Field(a, _) | Cast(a, _) | IsPattern(a, _) =>
+      expr_is_reorder_safe(a, enums)
+    Binary(_, a, b) | ArrayRepeat(a, b) =>
+      expr_is_reorder_safe(a, enums) && expr_is_reorder_safe(b, enums)
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        if !expr_is_reorder_safe(x, enums) {
+          return false
+        }
+      }
+      true
+    }
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(v) =>
+            if !expr_is_reorder_safe(v, enums) {
+              return false
+            }
+          None => ()
+        }
+      }
+      match spread {
+        Some(s) => expr_is_reorder_safe(s, enums)
+        None => true
+      }
+    }
+    Call(_, _, _) =>
+      match extract_known_ctor(e, enums) {
+        Some((_, _, args)) => {
+          for a in args {
+            if !expr_is_reorder_safe(a, enums) {
+              return false
+            }
+          }
+          true
+        }
+        None => false
+      }
+    BlockExpr(b) => {
+      for s in b.stmts {
+        match s {
+          Let(_, false, _, Some(init), None) =>
+            if !expr_is_reorder_safe(init, enums) {
+              return false
+            }
+          ExprStmt(x) =>
+            if !expr_is_reorder_safe(x, enums) {
+              return false
+            }
+          _ => return false
+        }
+      }
+      true
+    }
+    If(c, tb, eb) =>
+      expr_is_reorder_safe(c, enums) &&
+      expr_is_reorder_safe(BlockExpr(tb), enums) &&
+      (match eb {
+        Some(x) => expr_is_reorder_safe(x, enums)
+        None => true
+      })
+    _ => false
+  }
+}
+
+///|
 fn fuse_match_over_if_block(
   blk : Block,
   enums : Map[String, Map[String, Int]],
@@ -1924,9 +2106,14 @@ fn fuse_match_over_if_block(
     match stmts[i] {
       Let(PatIdent(vname, false), false, _, Some(If(_, _, Some(_)) as init_if), None) => {
         // Look ahead past zero or more pure immutable local snapshots (e.g. `let prev = p`)
+        // only when `init_if` is guaranteed side-effect-free (reorder-safe).
         let mut j = i + 1
-        while j < n && is_pure_local_snapshot_let(stmts[j]) && count_var_refs_stmt(stmts[j], vname) == 0 {
-          j = j + 1
+        if expr_is_reorder_safe(init_if, enums) {
+          while j < n &&
+                is_pure_local_snapshot_let(stmts[j]) &&
+                count_var_refs_stmt(stmts[j], vname) == 0 {
+            j = j + 1
+          }
         }
         if j < n {
           let mut after_refs = 0
@@ -1936,6 +2123,7 @@ fn fuse_match_over_if_block(
           if after_refs == 0 {
             match stmts[j] {
               Assign(op, lhs, Match(Var(sv), arms)) if sv == vname &&
+                is_simple_assign_lhs(lhs) &&
                 count_var_refs_expr(lhs, vname) == 0 &&
                 count_var_refs_expr(Match(UnitLit, arms), vname) == 0 &&
                 can_fold_ctor_tree(init_if, arms, enums) => {
@@ -3196,12 +3384,25 @@ fn sra_optimize_block(
 fn optimize_block_all(
   blk : Block,
   params : Array[Param],
+  fn_name : String,
   helpers : Map[String, Func],
   enums : Map[String, Map[String, Int]],
   plain_structs : Map[String, StructDef],
   ctx : OptCtx,
 ) -> Block {
-  let b1 = inline_helpers_block(blk, helpers, ctx, false, 0, [])
+  let decl_counts : Map[String, Int] = Map([])
+  for p in params {
+    inc_decl_count(decl_counts, p.name)
+  }
+  count_decls_block(blk, decl_counts)
+  let init_active : Array[String] = if fn_name.length() > 0 {
+    [fn_name]
+  } else {
+    []
+  }
+  let b1 = inline_helpers_block(
+    blk, helpers, decl_counts, ctx, false, 0, init_active,
+  )
   let b2 = flatten_block_exprs(b1)
   let b3 = forward_fresh_aliases_block(b2)
   let b4 = fuse_match_over_if_block(b3, enums, ctx)
@@ -3255,7 +3456,7 @@ pub fn optimize_module(m : Module) -> Module {
     match f.body {
       Some(body) => {
         let opt_body = optimize_block_all(
-          body, f.params, helpers, enums, plain_structs, ctx,
+          body, f.params, f.name, helpers, enums, plain_structs, ctx,
         )
         new_fns.push({ ..f, body: Some(opt_body) })
       }
@@ -3265,7 +3466,7 @@ pub fn optimize_module(m : Module) -> Module {
   let new_tests : Array[TestDef] = []
   for t in m.tests {
     let opt_body = optimize_block_all(
-      t.body, t.params, helpers, enums, plain_structs, ctx,
+      t.body, t.params, "", helpers, enums, plain_structs, ctx,
     )
     new_tests.push({ ..t, body: opt_body })
   }
