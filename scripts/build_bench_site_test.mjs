@@ -38,8 +38,10 @@ test('Zero-CDN invariant: static site files contain no external HTTP/HTTPS asset
   const siteDir = path.join(REPO_ROOT, 'bench', 'site');
   for (const name of ['index.html', 'styles.css', 'app.js']) {
     const content = fs.readFileSync(path.join(siteDir, name), 'utf8');
+    // Allow only the standard W3C SVG XML namespace URI (not a network/CDN request)
+    const withoutSvgNs = content.replaceAll('http://www.w3.org/2000/svg', '');
     assert.equal(
-      /https?:\/\//i.test(content),
+      /https?:\/\//i.test(withoutSvgNs),
       false,
       `${name} must not reference external http(s):// CDN URLs`,
     );
