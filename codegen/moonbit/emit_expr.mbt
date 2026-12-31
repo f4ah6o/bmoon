@@ -684,14 +684,6 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       if fname == "programs" && ctx.pkg_imports.contains("js.parse") {
         return @ir.Array(@ir.Named("js.parse.Program", []))
       }
-      match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
-        @ir.Tuple(elems) =>
-          match parse_tuple_index(fname) {
-            Some(i) if i >= 0 && i < elems.length() => return elems[i]
-            _ => ()
-          }
-        _ => ()
-      }
       match infer_expr_type(recv, ctx) {
         Named("U64Wide", _) =>
           if fname == "hi" || fname == "lo" {
