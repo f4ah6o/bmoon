@@ -54,11 +54,11 @@ pub fn simd_u8x32_from_array(arr : FixedArray[Int]) -> SimdU8x32 {
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] simd_u8x32_load_slice(
+pub fn[B : ToByteView, T : BloodNum] simd_u8x32_load_slice(
   xs : B,
   offset : T,
 ) -> SimdU8x32 {
-  let bs = xs.to_byte_array()
+  let bs = xs.to_byte_view()
   let base = offset.blood_to_i32()
   let n = bs.length()
   SimdU8x32::{
@@ -138,10 +138,11 @@ pub fn simd_u16x16_from_array(arr : FixedArray[Int]) -> SimdU16x16 {
 }
 
 ///|
-pub fn simd_u16x16_load_slice(
-  xs : Array[UInt16],
+pub fn[B : ToU16View] simd_u16x16_load_slice(
+  xs : B,
   offset : UInt64,
 ) -> SimdU16x16 {
+  let xs = xs.to_u16_view()
   let base = offset.to_int()
   let n = xs.length()
   SimdU16x16::{
@@ -350,6 +351,22 @@ pub fn simd_boolx32_bitmask(m : SimdMask) -> UInt {
 }
 
 ///|
+///|
+pub trait ToU16View {
+  to_u16_view(Self) -> MutArrayView[UInt16]
+}
+
+///|
+pub impl ToU16View for Array[UInt16] with to_u16_view(self) {
+  self.mut_view()
+}
+
+///|
+pub impl ToU16View for MutArrayView[UInt16] with to_u16_view(self) {
+  self
+}
+
+///|
 pub(all) struct SimdU8x16 {
   lanes : FixedArray[Byte]
 }
@@ -365,11 +382,11 @@ pub fn simd_u8x16_from_array(arr : FixedArray[Byte]) -> SimdU8x16 {
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] simd_u8x16_load(
+pub fn[B : ToByteView, T : BloodNum] simd_u8x16_load(
   xs : B,
   offset : T,
 ) -> SimdU8x16 {
-  let bs = xs.to_byte_array()
+  let bs = xs.to_byte_view()
   let base = offset.blood_to_i32()
   let n = bs.length()
   SimdU8x16::{

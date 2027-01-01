@@ -6555,19 +6555,6 @@ fn emit_expr(
             )
             return
           }
-          if dotted == "std.simd.u16x16.load_slice" && args.length() == 2 {
-            match resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {
-              @ir.Slice(_) | @ir.Named("MutArrayView", _) => {
-                buf.write_string("@runtime.simd_u16x16_load_slice((")
-                emit_expr(buf, args[0].value, indent, ctx)
-                buf.write_string(").to_owned(), ")
-                emit_expr(buf, args[1].value, indent, ctx)
-                buf.write_char(')')
-                return
-              }
-              _ => ()
-            }
-          }
           match rewrite_std_callee(dotted) {
             Some(target) => {
               let num_hint : @ir.TypeRef = if dotted == "std.num.min" ||
