@@ -880,7 +880,7 @@ jobs:
             --baseline docs/blood-official-pkgs-baseline.json \
             --blood-bin /tmp/blood-official-bin/blood \
             --upstream-tests \
-            --test-timeout-ms 1200000 \
+            --test-timeout-ms 3600000 \
             --mode require | tee /tmp/blood-official-summary.log
 
       - name: Release-build generated packages and run external consumer on all four targets

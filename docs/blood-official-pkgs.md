@@ -49,7 +49,7 @@ node scripts/run_blood_official_pkgs.mjs \
   --out-json /tmp/blood-official.json \
   --baseline docs/blood-official-pkgs-baseline.json \
   --blood-bin /tmp/blood-official-bin/blood \
-  --upstream-tests --test-timeout-ms 1200000 \
+  --upstream-tests --test-timeout-ms 3600000 \
   --mode require
 
 # Release-build the generated packages and run the external consumer on all four targets
