@@ -214,8 +214,8 @@
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
       "function": "emit_expr (Binary mixed unsigned cmp)",
-      "old_text": "        if is_cmp && (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) && rt == @ir.U64 {",
-      "new_text": "        if false && is_cmp && (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) && rt == @ir.U64 {",
+      "old_text": "        if is_cmp &&\n          (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) &&\n          rt == @ir.U64 {",
+      "new_text": "        if false && is_cmp &&\n          (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) &&\n          rt == @ir.U64 {",
       "expected_semantic_change": "Narrow unsigned LHS compared against u64 RHS omits @runtime.to_u64 widening.",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id TI-07"
     },
@@ -269,8 +269,8 @@
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
       "function": "emit_expr (ArrayRepeat struct copy)",
-      "old_text": "    ArrayRepeat(val, len) => {\n      if is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
-      "new_text": "    ArrayRepeat(val, len) => {\n      if false && is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
+      "old_text": "    ArrayRepeat(val, len) =>\n      if is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
+      "new_text": "    ArrayRepeat(val, len) =>\n      if false && is_plain_struct_type(infer_expr_type(val, ctx), ctx) {",
       "expected_semantic_change": "Array repeat [S { ... }; N] aliases all elements to a single struct instance instead of copying per slot.",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-04"
     },
@@ -280,8 +280,8 @@
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
       "function": "emit_expr (std.slice.to_vec)",
-      "old_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match\n              resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\".copy()\")",
-      "new_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match\n              resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\"\")",
+      "old_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\".copy()\")",
+      "new_text": "          if dotted == \"std.slice.to_vec\" && args.length() == 1 {\n            match resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {\n              @ir.Array(_) => {\n                emit_operand_expr(buf, args[0].value, indent, ctx)\n                buf.write_string(\"\")",
       "expected_semantic_change": "std.slice.to_vec(xs) omits .copy(), silently aliasing mutations of the returned Vec back to xs.",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id MR-05"
     },

@@ -895,6 +895,22 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         Some(ty) => ty
         None => @ir.Infer
       }
+    EnumCtor(en, vn) => {
+      let mut owner = en
+      if owner.length() == 0 {
+        ctx.enum_variants.each(fn(k, vs) {
+          if owner.length() == 0 && vs.contains(vn) {
+            owner = k
+          }
+        })
+      }
+      if owner.length() > 0 { @ir.Named(owner, []) } else { @ir.Infer }
+    }
+    Field(Var(en), vn) if ctx.enum_defs.contains(en) =>
+      match ctx.enum_variants.get(en) {
+        Some(vs) if vs.contains(vn) => @ir.Named(en, [])
+        _ => @ir.Infer
+      }
     Cast(_, ty) => ty
     Unary(op, inner) =>
       if op == "!" {
@@ -1592,6 +1608,13 @@ fn emit_expr_with_hint_impl(
             buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
             buf.write_string("]).mut_view())")
           } else {
+            let annot = match elem {
+              @ir.U8 | @ir.U16 | @ir.I8 | @ir.I16 => true
+              _ => false
+            }
+            if annot {
+              buf.write_char('(')
+            }
             buf.write_char('[')
             for i = 0; i < es.length(); i = i + 1 {
               if i > 0 {
@@ -1600,10 +1623,22 @@ fn emit_expr_with_hint_impl(
               emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
             }
             buf.write_char(']')
+            if annot {
+              buf.write_string(" : Array[")
+              buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
+              buf.write_string("])")
+            }
             buf.write_string(".mut_view()")
           }
         }
         @ir.Array(elem) => {
+          let annot = match elem {
+            @ir.U8 | @ir.U16 | @ir.I8 | @ir.I16 => true
+            _ => false
+          }
+          if annot {
+            buf.write_char('(')
+          }
           buf.write_char('[')
           for i = 0; i < es.length(); i = i + 1 {
             if i > 0 {
@@ -1612,6 +1647,11 @@ fn emit_expr_with_hint_impl(
             emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
           }
           buf.write_char(']')
+          if annot {
+            buf.write_string(" : Array[")
+            buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
+            buf.write_string("])")
+          }
         }
         _ => emit_expr(buf, e, indent, ctx)
       }
@@ -5671,9 +5711,17 @@ fn emit_expr(
     BoolLit(b) => buf.write_string(if b { "true" } else { "false" })
     UnitLit => buf.write_string("()")
     Var(name) => {
-      match ctx.renamed_consts.get(name) {
+      let emitted_name = if ctx.var_types.contains(name) {
+        name
+      } else {
+        match ctx.fn_view_aliases.get(name) {
+          Some(vk) => vk
+          None => name
+        }
+      }
+      match ctx.renamed_consts.get(emitted_name) {
         Some(renamed) => buf.write_string(renamed)
-        None => buf.write_string(escape_ident(name))
+        None => buf.write_string(escape_ident(emitted_name))
       }
       if ctx.ref_params.contains(name) {
         buf.write_string(".val")

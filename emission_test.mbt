@@ -517,3 +517,22 @@ test "byte-view equality and slice arguments preserve aliasing across functions,
   assert_true(code.contains("f([1, 2].mut_view())"))
   assert_true(code.contains("_bmoon_iter[_bmoon_i] = p"))
 }
+
+///|
+test "enum-typed receivers and slice-function values resolve to view signatures" {
+  let source =
+    #|namespace audit2
+    #|enum E { A }
+    #|impl E { fn first(self, xs: [i32]) -> i32 { xs[0] } }
+    #|pub fn enum_var() -> i32 {
+    #|  let e = E::A
+    #|  e.first([1, 2])
+    #|}
+    #|pub fn bump(xs: [i32]) -> i32 { xs[0] }
+    #|pub fn apply(f: fn([i32]) -> i32, xs: [i32]) -> i32 { f(xs) }
+    #|pub fn use_fp() -> i32 { apply(bump, [1, 2]) }
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("e.first([1, 2].mut_view())"))
+  assert_true(code.contains("apply__bmoon_view(bump__bmoon_view, [1, 2].mut_view())"))
+}
