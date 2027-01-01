@@ -3092,6 +3092,31 @@ fn infer_loop_var_type_expr(
       @ir.Infer
     }
     BlockExpr(blk) => infer_loop_var_type_block(blk, vname, ctx)
+    Assert(inner) | Propagate(inner) | TryResult(inner) =>
+      infer_loop_var_type_expr(inner, vname, ctx)
+    Range(a, b, _) => {
+      let ta = match a {
+        Some(x) => infer_loop_var_type_expr(x, vname, ctx)
+        None => @ir.Infer
+      }
+      if ta != @ir.Infer {
+        ta
+      } else {
+        match b {
+          Some(x) => infer_loop_var_type_expr(x, vname, ctx)
+          None => @ir.Infer
+        }
+      }
+    }
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        let t = infer_loop_var_type_expr(x, vname, ctx)
+        if t != @ir.Infer {
+          return t
+        }
+      }
+      @ir.Infer
+    }
     _ => @ir.Infer
   }
 }
@@ -6254,6 +6279,142 @@ fn resolve_variant_owner(vn : String, argc : Int32, ctx : EmitCtx) -> String? {
     Some(found.val)
   } else {
     None
+  }
+}
+
+///|
+///|
+/// Heuristic for Blood's bidirectional integer literal typing: `for i in 0..n`
+/// gives `i` the type its body uses it as. When the range bounds are untyped
+/// numeric literals the loop variable defaults to MoonBit `Int`; if the body
+/// uses it where a `UInt64` is required, emit the range with `UInt64` bounds.
+fn loop_var_used_as_u64_block(blk : @ir.Block, name : String, ctx : EmitCtx) -> Bool {
+  for stmt in blk.stmts {
+    match stmt {
+      @ir.ExprStmt(e) =>
+        if loop_var_used_as_u64_expr(e, name, ctx) {
+          return true
+        }
+      @ir.Assign(_, _, e) =>
+        if loop_var_used_as_u64_expr(e, name, ctx) {
+          return true
+        }
+      @ir.Let(_, _, ty, init, _) => {
+        match init {
+          Some(init) => {
+            if ty == @ir.U64 && expr_mentions_var(init, name) {
+              return true
+            }
+            if loop_var_used_as_u64_expr(init, name, ctx) {
+              return true
+            }
+          }
+          None => ()
+        }
+      }
+      @ir.Return(Some(e)) =>
+        if loop_var_used_as_u64_expr(e, name, ctx) {
+          return true
+        }
+      @ir.While(_, c, b) =>
+        if loop_var_used_as_u64_expr(c, name, ctx) ||
+          loop_var_used_as_u64_block(b, name, ctx) {
+          return true
+        }
+      @ir.WhileLet(_, _, c, b) =>
+        if loop_var_used_as_u64_expr(c, name, ctx) ||
+          loop_var_used_as_u64_block(b, name, ctx) {
+          return true
+        }
+      @ir.For(_, _, it, b) =>
+        if loop_var_used_as_u64_expr(it, name, ctx) ||
+          loop_var_used_as_u64_block(b, name, ctx) {
+          return true
+        }
+      @ir.Loop(_, b) =>
+        if loop_var_used_as_u64_block(b, name, ctx) {
+          return true
+        }
+      @ir.TryFinally(_, b, _) =>
+        if loop_var_used_as_u64_block(b, name, ctx) {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn expr_mentions_var(e : @ir.Expr, name : String) -> Bool {
+  match e {
+    Var(v) => v == name
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) =>
+      expr_mentions_var(a, name) || expr_mentions_var(b, name)
+    Unary(_, x) | Field(x, _) | Cast(x, _) | IsPattern(x, _) | TryResult(x) =>
+      expr_mentions_var(x, name)
+    Call(callee, _, args) => {
+      let mut hit = expr_mentions_var(callee, name)
+      for a in args {
+        if expr_mentions_var(a.value, name) {
+          hit = true
+        }
+      }
+      hit
+    }
+    _ => false
+  }
+}
+
+///|
+fn loop_var_used_as_u64_expr(e : @ir.Expr, name : String, ctx : EmitCtx) -> Bool {
+  match e {
+    Binary(_, a, b) => {
+      let ta = infer_expr_type(a, ctx)
+      let tb = infer_expr_type(b, ctx)
+      if (a is @ir.Var(v) && v == name && tb == @ir.U64) ||
+        (b is @ir.Var(v) && v == name && ta == @ir.U64) {
+        return true
+      }
+      loop_var_used_as_u64_expr(a, name, ctx) ||
+      loop_var_used_as_u64_expr(b, name, ctx)
+    }
+    Call(callee, _, args) => {
+      let ptypes : Array[@ir.TypeRef]? = match callee {
+        @ir.Var(fname) => ctx.fn_param_types.get(fname)
+        @ir.Field(@ir.Var(recv), m) => ctx.fn_param_types.get(recv + "::" + m)
+        _ => None
+      }
+      for i = 0; i < args.length(); i = i + 1 {
+        if expr_mentions_var(args[i].value, name) {
+          match ptypes {
+            Some(pt) =>
+              if i < pt.length() && pt[i] == @ir.U64 {
+                return true
+              }
+            None => ()
+          }
+        }
+      }
+      for a in args {
+        if loop_var_used_as_u64_expr(a.value, name, ctx) {
+          return true
+        }
+      }
+      false
+    }
+    Unary(_, x) | Field(x, _) => loop_var_used_as_u64_expr(x, name, ctx)
+    Range(a, b, _) =>
+      (match a {
+        Some(x) => loop_var_used_as_u64_expr(x, name, ctx)
+        None => false
+      }) ||
+      (match b {
+        Some(x) => loop_var_used_as_u64_expr(x, name, ctx)
+        None => false
+      })
+    BlockExpr(b) => loop_var_used_as_u64_block(b, name, ctx)
+    _ => false
   }
 }
 
@@ -10572,7 +10733,31 @@ fn emit_expr(
       buf.write_string("for ")
       emit_pattern(buf, pat, ctx)
       buf.write_string(" in ")
-      emit_expr(buf, iter, indent, ctx)
+      let loop_var_u64 = match (pat, iter, infer_expr_type(iter, ctx)) {
+        (PatIdent(x, _), @ir.Range(Some(_), Some(_), _), @ir.Infer) =>
+          loop_var_used_as_u64_block(body, x, ctx)
+        _ => false
+      }
+      if loop_var_u64 {
+        match iter {
+          @ir.Range(lo, hi, inc) => {
+            match lo {
+              Some(x) =>
+                emit_expr_with_hint(buf, x, @ir.U64, indent, ctx, true)
+              None => ()
+            }
+            buf.write_string(if inc { "..=" } else { "..<" })
+            match hi {
+              Some(x) =>
+                emit_expr_with_hint(buf, x, @ir.U64, indent, ctx, true)
+              None => ()
+            }
+          }
+          _ => emit_expr(buf, iter, indent, ctx)
+        }
+      } else {
+        emit_expr(buf, iter, indent, ctx)
+      }
       buf.write_string(" {\n")
       let fe_ctx : EmitCtx = {
         ..ctx,
