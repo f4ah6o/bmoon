@@ -792,7 +792,8 @@ fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
   if hi <= lo {
     return ""
   }
-  let out : Array[Byte] = Array(capacity=hi - lo)
+  let want = hi - lo
+  let out : Array[Byte] = Array(capacity=if want < 65536 { want } else { 65536 })
   let n = s.length()
   let mut i = 0
   let mut pos = 0
