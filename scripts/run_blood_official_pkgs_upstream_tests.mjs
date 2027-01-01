@@ -9,10 +9,12 @@
  * A target PASSES only when:
  *   - the transpile succeeded,
  *   - moon test exited 0 and did not time out,
- *   - the number of `[demo/<pkg>_tests] test ... ok` lines equals the declared
- *     upstream test count (48 cbor / 81 toml / 104 lz4),
- *   - the moon test summary reports failed == 0 and passed == executed == declared,
- *   - zero tests, skipped tests, or missing name lines are FAIL.
+ *   - the executed test count equals the declared upstream test count
+ *     (48 cbor / 81 toml / 104 lz4), and every executed test has an ok line,
+ *   - the moon test summary total equals the executed count and the declared
+ *     count, passed equals the ok count, and failed == 0,
+ *   - zero tests, skipped tests, a count mismatch, a timeout or a missing
+ *     summary are FAIL.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -183,7 +185,7 @@ export function runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir, targets
     };
   }
   const targetsPassed = targets.filter((t) => perTarget[t]?.status === 'PASS');
-  const targetsExecuted = targets.filter((t) => perTarget[t] && (perTarget[t].counts?.executed ?? 0) > 0 || perTarget[t]?.status === 'PASS');
+  const targetsExecuted = targets.filter((t) => perTarget[t] && ((perTarget[t].counts?.executed ?? 0) > 0 || perTarget[t].status === 'PASS'));
   const status = transpileOk && targetsPassed.length === targets.length ? 'PASS' : 'FAIL';
   return {
     lane: 'upstream-tests',

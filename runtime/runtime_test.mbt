@@ -258,3 +258,17 @@ test "slice_copy_bytes bounds copies by destination length and returns the copie
   assert_eq(@runtime.slice_copy_bytes_range(dst2, 1UL, 9UL, src), 2UL)
   assert_eq(dst2, [0, 1, 2])
 }
+
+///|
+test "utf8_str_len and String slicing use UTF-8 byte offsets" {
+  let s = "aé日😀"
+  assert_eq(@runtime.utf8_str_len(s), 10)
+  assert_eq(@runtime.slice(s, 0, 10), s)
+  assert_eq(@runtime.slice(s, 1, 3), "é")
+  assert_eq(@runtime.slice(s, 3, 6), "日")
+  assert_eq(@runtime.slice(s, 6, 10), "😀")
+  assert_eq(@runtime.slice_from(s, 6), "😀")
+  assert_eq(@runtime.slice(s, 0, 0), "")
+  assert_eq(@runtime.slice(s, 2, 1), "")
+  assert_eq(@runtime.slice(s, 0, 100), s)
+}

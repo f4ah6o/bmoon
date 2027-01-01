@@ -696,11 +696,9 @@ pub impl[T] BloodLen for Set[T] with blood_cap(self) {
 }
 
 ///|
-///| Blood `Vec.cap`: capacity of a byte vector. MoonBit `Array` does not
-/// expose its capacity, but `Array::new(capacity=n)` keeps at least `n`
-/// slots, so `cap` for an array is its length unless a larger capacity is
-/// known. We preserve the requested capacity on a side map for the
-/// allocating constructors to make `cap()` faithful where tests rely on it.
+///| Blood `Vec.cap`: for `Array[T]` this maps to MoonBit `Array::capacity()`
+/// (so `Array::new(capacity=n)` / `reserve_capacity(n)` are reflected);
+/// other byte containers report their length.
 pub fn[T : BloodLen] cap(x : T) -> UInt64 {
   x.blood_cap()
 }

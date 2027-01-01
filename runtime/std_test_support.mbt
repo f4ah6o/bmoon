@@ -457,6 +457,9 @@ pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
 ///|
 /// Minimal JSON validity check used by `std.json.decode` call sites in the
 /// official package tests (`try std.json.decode<Value>(bytes) is .Ok(_)`).
+/// Caveat: this is a structural (bracket-balance plus basic token) check, not
+/// a full JSON validator; it exists for the upstream test shape that only
+/// inspects whether decoding fails.
 #warnings("-result_error_return")
 pub fn[A : ToByteArray] json_decode_ok(s : A) -> Result[Unit, Malformed] {
   let arr = s.to_byte_array()
