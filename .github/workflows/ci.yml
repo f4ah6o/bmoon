@@ -38,6 +38,12 @@ jobs:
       - name: moon test (all targets)
         run: moon test --target all
 
+      - name: Measure compiler test coverage
+        run: |
+          moon test --target js --enable-coverage
+          set -eo pipefail
+          moon coverage analyze --target js 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
   stage1-corpus:
     name: stage1 blood-browser JS engine parse ratchet
     runs-on: ubuntu-latest
@@ -774,6 +780,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/check_phase6_compat.mjs
+          node scripts/check_syntax_coverage.mjs
 
   phase7-blood-differential:
     name: phase7 Blood v0.0.28 vs bmoon 4-target semantic differential

@@ -1639,7 +1639,7 @@ fn stmt_uses_var(stmt : @ir.Stmt, name : String) -> Bool {
         Some(b) => block_uses_var(b, name)
         None => false
       })
-    TryFinally(body, defers) => {
+    TryFinally(_, body, defers) => {
       if block_uses_var(body, name) {
         return true
       }
@@ -1756,7 +1756,7 @@ fn block_uses_root_js(blk : @ir.Block) -> Bool {
           Some(b) => block_uses_root_js(b)
           None => false
         })
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         let mut dhit = block_uses_root_js(body)
         for d in defers {
           if expr_uses_root_js(d) {
@@ -1990,7 +1990,7 @@ fn stmt_directly_mutates_var(
         Some(b) => block_directly_mutates_var(b, name, ctx)
         None => false
       })
-    TryFinally(body, defers) => {
+    TryFinally(_, body, defers) => {
       if block_directly_mutates_var(body, name, ctx) {
         return true
       }
@@ -2771,7 +2771,7 @@ fn collect_stmt_mutations(
         None => ()
       }
     }
-    TryFinally(body, defers) => {
+    TryFinally(_, body, defers) => {
       collect_block_mutations(
         body, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
       )
@@ -2936,7 +2936,7 @@ fn collect_str_byte_in_loop_block(
           None => ()
         }
       }
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         collect_str_byte_in_loop_block(body, in_loop, shadowed, out)
         for d in defers {
           collect_str_byte_in_loop_expr(d, in_loop, shadowed, out)
@@ -3070,7 +3070,7 @@ fn emit_block_stmts_impl(
                 None => ()
               }
             }
-            TryFinally(body, defers) => {
+            TryFinally(_, body, defers) => {
               collect_str_byte_in_loop_block(
                 body, false, empty_shadow, live_byte_use,
               )
@@ -3610,15 +3610,20 @@ fn emit_stmt(
       }
       buf.write_char('\n')
     }
-    TryFinally(body, defers) => {
+    TryFinally(on_error, body, defers) => {
+      // Error-only actions must stay off the return/break/continue stack.
       let body_defers : Array[@ir.Expr] = ctx.active_defers.copy()
-      let mut push_i = defers.length() - 1
+      let mut push_i = if on_error { -1 } else { defers.length() - 1 }
       while push_i >= 0 {
         body_defers.push(defers[push_i])
         push_i = push_i - 1
       }
       let body_ctx : EmitCtx = { ..ctx, active_defers: body_defers }
       if !ctx.cur_fn_has_errors && !ctx.in_try_catch {
+        if on_error {
+          emit_block_stmts(buf, body, indent, ctx)
+          return
+        }
         emit_indent(buf, indent)
         buf.write_string("let _defer_res = {\n")
         emit_block_stmts(buf, body, indent + 1, body_ctx)
@@ -3650,6 +3655,10 @@ fn emit_stmt(
       emit_indent(buf, indent + 1)
       buf.write_string("}\n")
       emit_indent(buf, indent)
+      if on_error {
+        buf.write_string("}\n")
+        return
+      }
       buf.write_string("} noraise {\n")
       emit_indent(buf, indent + 1)
       buf.write_string("_defer_res => {\n")

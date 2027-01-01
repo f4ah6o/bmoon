@@ -565,7 +565,7 @@ fn inline_helpers_stmt(
           None => None
         },
       )
-    TryFinally(body, defers) => {
+    TryFinally(on_error, body, defers) => {
       let new_defers : Array[Expr] = []
       for d in defers {
         new_defers.push(
@@ -575,6 +575,7 @@ fn inline_helpers_stmt(
         )
       }
       TryFinally(
+        on_error,
         inline_helpers_block(
           body, helpers, shadowed, ctx, in_loop, depth, active,
         ),
@@ -1071,12 +1072,12 @@ fn flatten_stmt(stmt : Stmt) -> Stmt {
           None => None
         },
       )
-    TryFinally(body, defers) => {
+    TryFinally(on_error, body, defers) => {
       let ds : Array[Expr] = []
       for d in defers {
         ds.push(flatten_expr(d))
       }
-      TryFinally(flatten_block_exprs(body), ds)
+      TryFinally(on_error, flatten_block_exprs(body), ds)
     }
     Assign(op, lhs, rhs) => Assign(op, flatten_expr(lhs), flatten_expr(rhs))
     Return(Some(e)) => Return(Some(flatten_expr(e)))
@@ -1205,7 +1206,7 @@ fn collect_mutated_or_bound_stmt(stmt : Stmt, out : Map[String, Bool]) -> Unit {
       collect_mutated_expr(lhs, out)
       collect_mutated_expr(rhs, out)
     }
-    TryFinally(body, defers) => {
+    TryFinally(_, body, defers) => {
       collect_mutated_or_bound_block(body, out)
       for d in defers {
         collect_mutated_expr(d, out)
@@ -1376,12 +1377,12 @@ fn subst_var_stmt(stmt : Stmt, from : String, to : String) -> Stmt {
           None => None
         },
       )
-    TryFinally(body, defers) => {
+    TryFinally(on_error, body, defers) => {
       let ds : Array[Expr] = []
       for d in defers {
         ds.push(subst_var_expr(d, from, to))
       }
-      TryFinally(subst_var_block(body, from, to), ds)
+      TryFinally(on_error, subst_var_block(body, from, to), ds)
     }
     Assign(op, lhs, rhs) =>
       Assign(op, subst_var_expr(lhs, from, to), subst_var_expr(rhs, from, to))
@@ -1568,8 +1569,9 @@ fn forward_fresh_aliases_stmt(stmt : Stmt) -> Stmt {
           None => None
         },
       )
-    TryFinally(body, defers) =>
+    TryFinally(on_error, body, defers) =>
       TryFinally(
+        on_error,
         forward_fresh_aliases_block(body),
         defers.map(forward_fresh_aliases_expr),
       )
@@ -1971,7 +1973,7 @@ fn count_var_refs_stmt(stmt : Stmt, target : String) -> Int {
         Some(b) => count_var_refs_block(b, target)
         None => 0
       })
-    TryFinally(body, defers) => {
+    TryFinally(_, body, defers) => {
       let mut c = count_var_refs_block(body, target)
       for d in defers {
         c = c + count_var_refs_expr(d, target)
@@ -2184,8 +2186,9 @@ fn fuse_match_over_if_stmt(
           None => None
         },
       )
-    TryFinally(body, defers) =>
+    TryFinally(on_error, body, defers) =>
       TryFinally(
+        on_error,
         fuse_match_over_if_block(body, enums, ctx),
         defers.map(fn(d) { fuse_match_over_if_expr(d, enums, ctx) }),
       )
@@ -2344,7 +2347,7 @@ fn count_decls_block(blk : Block, counts : Map[String, Int]) -> Unit {
           None => ()
         }
       }
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         count_decls_block(body, counts)
         for d in defers {
           count_decls_expr(d, counts)
@@ -2524,7 +2527,7 @@ fn collect_sra_candidates_block(
       }
       While(_, _, b) | WhileLet(_, _, _, b) | For(_, _, _, b) | Loop(_, b) =>
         collect_sra_candidates_block(b, plain_structs, decl_counts, cands)
-      TryFinally(b, _) =>
+      TryFinally(_, b, _) =>
         collect_sra_candidates_block(b, plain_structs, decl_counts, cands)
       ExprStmt(e) | Assign(_, _, e) | Return(Some(e)) | Break(_, Some(e)) =>
         collect_sra_candidates_expr(e, plain_structs, decl_counts, cands)
@@ -2647,7 +2650,7 @@ fn check_sra_escapes_block(
             check_sra_escapes_expr(rhs, plain_structs, cands, escaped)
           }
         }
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         check_sra_escapes_block(body, plain_structs, cands, escaped)
         for d in defers {
           check_sra_escapes_expr(d, plain_structs, cands, escaped)
@@ -3128,9 +3131,10 @@ fn sra_rewrite_block(
             sra_rewrite_expr(rhs, plain_structs, cands, ctx),
           ),
         )
-      TryFinally(body, defers) =>
+      TryFinally(on_error, body, defers) =>
         out.push(
           TryFinally(
+            on_error,
             sra_rewrite_block(body, plain_structs, cands, ctx),
             defers.map(fn(d) { sra_rewrite_expr(d, plain_structs, cands, ctx) }),
           ),

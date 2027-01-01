@@ -132,6 +132,8 @@ fn Parser::parse_type_args(self : Parser) -> Array[TypeExpr] {
 ///|
 fn Parser::parse_type(self : Parser) -> TypeExpr {
   self.skip_newlines()
+  // The normalized tuple type loses the distinction between (A, B) and ((A, B)).
+  let mut arrow_params : Array[TypeExpr]? = None
   let mut ty : TypeExpr = match self.peek().kind {
     Ident("mut") => {
       let _ = self.advance()
@@ -169,6 +171,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
       self.skip_newlines()
       if self.peek().kind == RParen {
         let _ = self.advance()
+        arrow_params = Some([])
         Unit
       } else {
         let elems : Array[TypeExpr] = []
@@ -196,6 +199,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
             break
           }
         }
+        arrow_params = Some(elems)
         if !is_tuple && elems.length() == 1 {
           elems[0]
         } else {
@@ -319,8 +323,18 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
   while self.peek().kind == Question {
     let _ = self.advance()
     ty = Optional(ty)
+    arrow_params = None
   }
-  ty
+  if self.peek().kind == Arrow {
+    let _ = self.advance()
+    let params = match arrow_params {
+      Some(elems) => elems
+      None => [ty]
+    }
+    FnType(params, Some(self.parse_type()), [], [])
+  } else {
+    ty
+  }
 }
 
 ///|
