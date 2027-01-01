@@ -105,9 +105,10 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          base_commit="$(git rev-parse HEAD)"
           git commit -m "chore(release): ${TAG}"
           remote_main="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ "${remote_main}" != "$(git rev-parse HEAD)" ]; then
+          if [ "${remote_main}" != "${base_commit}" ]; then
             echo "::error::main moved while preparing the release. Re-run the workflow."
             exit 1
           fi
