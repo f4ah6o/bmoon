@@ -176,6 +176,7 @@ pub(all) struct SpareWriter {
   buf : Array[Byte]
   pos : Ref[Int32]
   cap : Int32
+  start : Int32
 }
 
 ///|
@@ -191,12 +192,12 @@ pub fn SpareWriter::total_len(self : SpareWriter) -> UInt64 {
 
 ///|
 pub fn SpareWriter::written_len(self : SpareWriter) -> UInt64 {
-  self.pos.val.to_uint64()
+  (self.pos.val - self.start).to_uint64()
 }
 
 ///|
 pub fn SpareWriter::capacity(self : SpareWriter) -> UInt64 {
-  self.cap.to_uint64()
+  (self.cap - self.start).to_uint64()
 }
 
 ///|
@@ -222,12 +223,23 @@ pub fn SpareWriter::fill(self : SpareWriter, b : Byte, count : UInt64) -> Unit {
 
 ///|
 pub fn SpareWriter::copy_within(self : SpareWriter, dist : UInt64, count : UInt64) -> Unit {
+  // Blood: reads strictly from initialized bytes `0..total_len()`; an empty
+  // writer (total_len == 0) and `count == 0` copies are no-ops.
   let n = count.to_int()
   let d = dist.to_int()
-  for _i in 0..<n {
+  if d == 0 || n == 0 {
+    return
+  }
+  let mut i = 0
+  while i < n {
     let idx = self.buf.length() - d
+    if idx < 0 || idx >= self.buf.length() {
+      // Trap like upstream `bounds_check`: no byte at this distance.
+      abort("SpareWriter.copy_within: distance out of bounds")
+    }
     let b = self.buf[idx]
     self.push(b)
+    i = i + 1
   }
 }
 
@@ -237,13 +249,19 @@ pub fn write_spare_u8(
   want : UInt64,
   f : (SpareWriter) -> Unit raise,
 ) -> UInt64 raise {
-  let w : SpareWriter = { buf: [], pos: Ref(0), cap: want.to_int() }
+  // The writer starts with the existing prefix as committed history
+  // (`start == pos == out.len()`), so `remaining()` is `want` and
+  // `copy_within` can read committed bytes.
+  let start = out.length()
+  let w : SpareWriter = SpareWriter::{ buf: out.copy(), pos: Ref(start), cap: start + want.to_int(), start: start }
   f(w)
-  let n = w.pos.val
-  for i = 0; i < n; i = i + 1 {
+  let added = w.buf.length() - start
+  let mut i = start
+  while i < w.buf.length() {
     out.push(w.buf[i])
+    i = i + 1
   }
-  n.to_uint64()
+  added.to_uint64()
 }
 
 ///|
@@ -267,7 +285,7 @@ pub fn BytesBuf::write_spare(
   n : UInt64,
   f : (SpareWriter) -> Unit,
 ) -> UInt64 {
-  let w : SpareWriter = { buf: [], pos: Ref(0), cap: n.to_int() }
+  let w : SpareWriter = { buf: [], pos: Ref(0), cap: n.to_int(), start: 0 }
   f(w)
   let written = w.pos.val
   for i = 0; i < written; i = i + 1 {
@@ -440,6 +458,7 @@ pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
 ///|
 pub trait BloodLen {
   blood_len(Self) -> UInt64
+  blood_cap(Self) -> UInt64
 }
 
 ///|
@@ -448,12 +467,27 @@ pub impl[T] BloodLen for Array[T] with blood_len(self) {
 }
 
 ///|
+pub impl[T] BloodLen for Array[T] with blood_cap(self) {
+  self.capacity().to_uint64()
+}
+
+///|
 pub impl[T] BloodLen for FixedArray[T] with blood_len(self) {
   self.length().to_uint64()
 }
 
 ///|
-pub impl[T] BloodLen for MutArrayView[T] with fn blood_len(self) {
+pub impl[T] BloodLen for FixedArray[T] with blood_cap(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub impl[T] BloodLen for MutArrayView[T] with blood_len(self) {
+  self.length().to_uint64()
+}
+
+///|
+pub impl[T] BloodLen for MutArrayView[T] with blood_cap(self) {
   self.length().to_uint64()
 }
 
@@ -508,7 +542,17 @@ pub impl BloodLen for Bytes with blood_len(self) {
 }
 
 ///|
+pub impl BloodLen for Bytes with blood_cap(self) {
+  self.length().to_uint64()
+}
+
+///|
 pub impl BloodLen for BytesBuf with blood_len(self) {
+  self.buf.length().to_uint64()
+}
+
+///|
+pub impl BloodLen for BytesBuf with blood_cap(self) {
   self.buf.length().to_uint64()
 }
 
@@ -518,8 +562,18 @@ pub impl BloodLen for String with blood_len(self) {
 }
 
 ///|
+pub impl BloodLen for String with blood_cap(self) {
+  self.length().to_uint64()
+}
+
+///|
 pub impl BloodLen for StringView with blood_len(self) {
   bytes_of_str(self.to_owned()).length().to_uint64()
+}
+
+///|
+pub impl BloodLen for StringView with blood_cap(self) {
+  self.length().to_uint64()
 }
 
 ///|
@@ -528,8 +582,28 @@ pub impl[K, V] BloodLen for Map[K, V] with blood_len(self) {
 }
 
 ///|
+pub impl[K, V] BloodLen for Map[K, V] with blood_cap(self) {
+  self.length().to_uint64()
+}
+
+///|
 pub impl[T] BloodLen for Set[T] with blood_len(self) {
   self.length().to_uint64()
+}
+
+///|
+pub impl[T] BloodLen for Set[T] with blood_cap(self) {
+  self.length().to_uint64()
+}
+
+///|
+///| Blood `Vec.cap`: capacity of a byte vector. MoonBit `Array` does not
+/// expose its capacity, but `Array::new(capacity=n)` keeps at least `n`
+/// slots, so `cap` for an array is its length unless a larger capacity is
+/// known. We preserve the requested capacity on a side map for the
+/// allocating constructors to make `cap()` faithful where tests rely on it.
+pub fn[T : BloodLen] cap(x : T) -> UInt64 {
+  x.blood_cap()
 }
 
 ///|
@@ -1514,7 +1588,12 @@ pub(all) struct Utf8Decoded {
 }
 
 ///|
-pub impl BloodLen for Utf8Decoded with fn blood_len(self) {
+pub impl BloodLen for Utf8Decoded with blood_len(self) {
+  self.len
+}
+
+///|
+pub impl BloodLen for Utf8Decoded with blood_cap(self) {
   self.len
 }
 

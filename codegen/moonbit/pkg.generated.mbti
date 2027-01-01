@@ -1,0 +1,49 @@
+// Generated file, DON'T EDIT IT
+package "f4ah6o/bmoon/codegen/moonbit"
+
+import {
+  "f4ah6o/bmoon/ir",
+}
+
+// Values
+pub fn collect_renamed_consts(@ir.Module) -> Map[String, String]
+
+pub fn emit_module(@ir.Module) -> String
+
+pub fn emit_module_with_ext(@ir.Module, Map[String, String], Map[String, String], Array[@ir.Module]) -> String
+
+pub fn emit_module_with_ext_info(@ir.Module, Map[String, String], Map[String, String], Array[@ir.Module]) -> EmittedModule
+
+pub fn emit_module_with_imports(@ir.Module, Map[String, String]) -> String
+
+pub fn emit_module_with_imports_and_consts(@ir.Module, Map[String, String], Map[String, String]) -> String
+
+pub fn emit_moon_pkg(@ir.Module, String) -> String
+
+pub fn emit_moon_pkg_with_deps(@ir.Module, String, Array[String]) -> String
+
+pub fn emit_moon_pkg_with_deps_and_runtime(@ir.Module, String, Array[String], Bool) -> String
+
+pub fn emit_vfs_init(Array[(String, String)]) -> String
+
+pub fn test_uses_root_js(@ir.TestDef) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) struct EmittedModule {
+  code : String
+  uses_runtime : Bool
+  emitted_tests : Int32
+  skipped_tests : Array[SkippedTest]
+}
+
+pub(all) struct SkippedTest {
+  module_name : String
+  name : String
+  reason : String
+}
+
+// Type aliases
+
+// Traits

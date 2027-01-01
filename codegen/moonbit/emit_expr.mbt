@@ -7946,7 +7946,8 @@ fn emit_expr(
               _ => false
             }
             if !has_user_method {
-              buf.write_string("@runtime.len(")
+              buf.write_string("@runtime.")
+              buf.write_string(if meth == "cap" { "cap(" } else { "len(" })
               emit_expr(buf, recv, indent, ctx)
               buf.write_char(')')
               return
