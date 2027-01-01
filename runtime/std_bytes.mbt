@@ -633,20 +633,26 @@ pub impl BloodLen for BytesBuf with blood_cap(self) {
 
 ///|
 pub fn utf8_str_len(s : String) -> Int {
-  let mut n = 0
-  for ch in s {
-    let cp = ch.to_int()
-    if cp <= 0x7f {
-      n = n + 1
-    } else if cp <= 0x7ff {
-      n = n + 2
-    } else if cp <= 0xffff {
-      n = n + 3
+  let n = s.length()
+  let mut i = 0
+  let mut total = 0
+  while i < n {
+    let u = s.at(i).to_int()
+    if u < 0x80 {
+      total = total + 1
+      i = i + 1
+    } else if u < 0x800 {
+      total = total + 2
+      i = i + 1
+    } else if u >= 0xd800 && u <= 0xdbff {
+      total = total + 4
+      i = i + 2
     } else {
-      n = n + 4
+      total = total + 3
+      i = i + 1
     }
   }
-  n
+  total
 }
 
 ///|
@@ -788,12 +794,17 @@ fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
     return ""
   }
   let out : Array[Byte] = Array(capacity=hi - lo)
+  let n = s.length()
+  let mut i = 0
   let mut pos = 0
-  for ch in s {
-    if pos >= hi {
-      break
+  while i < n && pos < hi {
+    let u = s.at(i).to_int()
+    let (cp, step) = if u >= 0xd800 && u <= 0xdbff && i + 1 < n {
+      let lo_u = s.at(i + 1).to_int()
+      (0x10000 + ((u - 0xd800) << 10) + (lo_u - 0xdc00), 2)
+    } else {
+      (u, 1)
     }
-    let cp = ch.to_int()
     let width = if cp <= 0x7f { 1 } else if cp <= 0x7ff { 2 } else if cp <= 0xffff { 3 } else { 4 }
     if pos >= lo {
       if cp <= 0x7f {
@@ -813,6 +824,7 @@ fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
       }
     }
     pos = pos + width
+    i = i + step
   }
   let buf : BytesBuf = { buf: out }
   buf.to_str()
