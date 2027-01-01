@@ -4518,6 +4518,34 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern, ctx : EmitCtx) -> Unit {
           None => ()
         }
       }
+      if owner.length() == 0 && args.length() > 0 {
+        let found = Ref("")
+        let count = Ref(0)
+        ctx.enum_variants.each(fn(en, vs) {
+          if vs.contains(variant_name) {
+            match ctx.enum_variant_record_fields.get(en + "::" + variant_name) {
+              Some(rfs) =>
+                if rfs.length() == args.length() {
+                  let mut ok = true
+                  for i = 0; i < args.length(); i = i + 1 {
+                    match args[i] {
+                      @ir.PatIdent(n, _) => if n != rfs[i] { ok = false }
+                      _ => ok = false
+                    }
+                  }
+                  if ok {
+                    found.val = en
+                    count.val = count.val + 1
+                  }
+                }
+              None => ()
+            }
+          }
+        })
+        if count.val == 1 {
+          owner = found.val
+        }
+      }
       if enum_name.length() == 0 && owner.length() > 0 {
         buf.write_string(escape_type_name(owner))
         buf.write_string("::")

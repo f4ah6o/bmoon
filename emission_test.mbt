@@ -390,7 +390,9 @@ test "string ordering, byte equality and shift counts use their own conversions"
     "v == @runtime.to_byte_array(s)", "@runtime.to_byte_array(s) != v", "v == @runtime.to_byte_array(b\"Ab\")",
     "@runtime.to_byte_array(b\"Ab\") != v",
   ])
-  assert_true(code.contains("(x << @runtime.to_i32(n)) | (x >> 24)"))
+  assert_true(
+    code.contains("(x << @runtime.to_i32(n)) | (x >> @runtime.to_i32(24))"),
+  )
 }
 
 ///|
