@@ -442,10 +442,11 @@ fn alpha_rename_expr(
     Unary(op, inner) => Unary(op, alpha_rename_expr(inner, ctx, env))
     Binary(op, a, b) =>
       if op == "&&" {
+        let local_env = clone_rename_map(env)
         Binary(
           op,
-          alpha_rename_and_expr(a, ctx, env),
-          alpha_rename_and_expr(b, ctx, env),
+          alpha_rename_and_expr(a, ctx, local_env),
+          alpha_rename_and_expr(b, ctx, local_env),
         )
       } else {
         Binary(
@@ -512,26 +513,44 @@ fn alpha_rename_expr(
       StructLit(sname, new_fields, new_spread)
     }
     BlockExpr(blk) => BlockExpr(alpha_rename_block(blk, ctx, env))
-    If(c, tb, eb) =>
+    If(c, tb, eb) => {
+      let then_env = clone_rename_map(env)
+      let new_c = alpha_rename_and_expr(c, ctx, then_env)
       If(
-        alpha_rename_expr(c, ctx, env),
-        alpha_rename_block(tb, ctx, env),
+        new_c,
+        alpha_rename_block(tb, ctx, then_env),
         match eb {
-          Some(e) => Some(alpha_rename_expr(e, ctx, env))
+          Some(e) => Some(alpha_rename_expr(e, ctx, clone_rename_map(env)))
           None => None
         },
       )
+    }
+    IfLet(pat, scrut, tb, eb) => {
+      let then_env = clone_rename_map(env)
+      let new_scrut = alpha_rename_expr(scrut, ctx, then_env)
+      let new_pat = alpha_rename_pattern(pat, ctx, then_env)
+      IfLet(
+        new_pat,
+        new_scrut,
+        alpha_rename_block(tb, ctx, then_env),
+        match eb {
+          Some(e) => Some(alpha_rename_expr(e, ctx, clone_rename_map(env)))
+          None => None
+        },
+      )
+    }
     Match(scrut, arms) => {
       let new_scrut = alpha_rename_expr(scrut, ctx, env)
       let new_arms : Array[MatchArm] = []
       for arm in arms {
         let arm_env = clone_rename_map(env)
         let new_pat = alpha_rename_pattern(arm.pat, ctx, arm_env)
+        let body_env = clone_rename_map(arm_env)
         let new_guard = match arm.guard_expr {
-          Some(g) => Some(alpha_rename_expr(g, ctx, arm_env))
+          Some(g) => Some(alpha_rename_and_expr(g, ctx, body_env))
           None => None
         }
-        let new_body = alpha_rename_expr(arm.body, ctx, arm_env)
+        let new_body = alpha_rename_expr(arm.body, ctx, body_env)
         new_arms.push({ pat: new_pat, guard_expr: new_guard, body: new_body })
       }
       Match(new_scrut, new_arms)

@@ -580,3 +580,36 @@ test "TOML residual patterns: let-else bindings, Option ctors, leading-dot and r
   assert_true(code.contains("Value::Float(v=n)"))
   assert_true(code.contains("SeekSeg::Index(index=index)"))
 }
+
+///|
+test "coalesce keeps fallible compound expressions and nested patterns use field hints" {
+  let source =
+    #|namespace p1regression
+    #|error Boom
+    #|fn boom(flag: bool) -> u64 fails { Boom } {
+    #|  if flag { fail Boom {} } else { 7u64 }
+    #|}
+    #|pub fn coalesce_binary(flag: bool) -> u64 {
+    #|  (boom(flag) + 1u64) ?? 0u64
+    #|}
+    #|enum Inner { A(u64), B }
+    #|enum Outer { A(Inner), C }
+    #|pub fn f(o: Outer) -> u64 {
+    #|  match o {
+    #|    .A(.A(n)) => n,
+    #|    .A(.B) => 1u64,
+    #|    .C => 0u64,
+    #|  }
+    #|}
+    #|pub fn second(xs: [u64]) -> u64 { xs.get(1) ?? 0u64 }
+    #|pub fn is_two(xs: [u64]) -> bool {
+    #|  xs.get(1) is Some(v) && v == 2u64
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("try {"))
+  assert_true(code.contains("boom(flag) + 1UL"))
+  assert_true(code.contains("Outer::A(Inner::A(n))"))
+  assert_true(code.contains("Outer::A(Inner::B)"))
+  assert_true(code.contains("@runtime.slice_get_opt(xs, @runtime.to_i32(1))"))
+}
