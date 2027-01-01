@@ -613,3 +613,16 @@ test "coalesce keeps fallible compound expressions and nested patterns use field
   assert_true(code.contains("Outer::A(Inner::B)"))
   assert_true(code.contains("@runtime.slice_get_opt(xs, @runtime.to_i32(1))"))
 }
+
+///|
+test "fixed-array get borrows as slice and returns Option" {
+  let source =
+    #|namespace fixedget
+    #|pub fn is_first(xs: [u64; 2]) -> bool {
+    #|  xs.get(0) is Some(v) && v == 1u64
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("@runtime.slice_get_opt((xs).mut_view(), @runtime.to_i32(0))"))
+  assert_false(code.contains("xs[@runtime.to_i32(0)] is Some"))
+}

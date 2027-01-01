@@ -1463,8 +1463,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "get" | "lookup" if args.length() == 1 =>
               match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
                 @ir.Named("Map", [_, v]) => @ir.Option(v)
-                @ir.Array(elem) | @ir.FixedArray(elem, _) => elem
-                @ir.Slice(elem) => @ir.Option(elem)
+                @ir.Array(elem) => elem
+                @ir.FixedArray(elem, _) | @ir.Slice(elem) => @ir.Option(elem)
                 _ => @ir.Infer
               }
             "str" if args.length() == 1 => @ir.Array(@ir.U8)
@@ -7582,7 +7582,7 @@ fn emit_expr(
           }
           if meth == "get" && args.length() == 1 {
             match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
-              @ir.Array(_) | @ir.FixedArray(_, _) => {
+              @ir.Array(_) => {
                 emit_operand_expr(buf, recv, indent, ctx)
                 buf.write_string("[@runtime.to_i32(")
                 emit_expr(buf, args[0].value, indent, ctx)
@@ -7593,6 +7593,14 @@ fn emit_expr(
                 buf.write_string("@runtime.slice_get_opt(")
                 emit_operand_expr(buf, recv, indent, ctx)
                 buf.write_string(", @runtime.to_i32(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string("))")
+                return
+              }
+              @ir.FixedArray(_, _) => {
+                buf.write_string("@runtime.slice_get_opt((")
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(").mut_view(), @runtime.to_i32(")
                 emit_expr(buf, args[0].value, indent, ctx)
                 buf.write_string("))")
                 return
@@ -9614,29 +9622,58 @@ fn emit_expr(
                       return
                     }
                   }
-                _ =>
-                  if (match arms[0].pat {
-                      None | Some(@ir.PatWildcard) => true
-                      _ => false
-                    }) &&
-                    !expr_can_raise(inner, ctx) &&
-                    (match inner {
-                      @ir.Call(callee, _, _) =>
+                _ => {
+                  let catchall = match arms[0].pat {
+                    None | Some(@ir.PatWildcard) => true
+                    _ => false
+                  }
+                  if catchall {
+                    match inner {
+                      @ir.Call(callee, _, args) =>
                         match callee {
                           @ir.Field(recv, "get") =>
-                            match
-                              resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
-                              @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) =>
-                                true
-                              _ => false
+                            if args.length() == 1 &&
+                              !expr_can_raise(recv, ctx) &&
+                              !expr_can_raise(args[0].value, ctx) {
+                              match
+                                resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+                                @ir.Array(_) => {
+                                  let elem_ty = infer_expr_type(inner, ctx)
+                                  buf.write_string("{ let _g_recv = ")
+                                  emit_expr(buf, recv, indent, ctx)
+                                  buf.write_string("; let _g_idx = @runtime.to_i32(")
+                                  emit_expr(buf, args[0].value, indent, ctx)
+                                  buf.write_string(
+                                    "); if _g_idx >= 0 && _g_idx < @runtime.len(_g_recv).to_int() { _g_recv[_g_idx] } else { ",
+                                  )
+                                  emit_expr_with_hint(
+                                    buf,
+                                    arms[0].body,
+                                    elem_ty,
+                                    indent,
+                                    ctx,
+                                    false,
+                                  )
+                                  buf.write_string(" } }")
+                                  return
+                                }
+                                _ => ()
+                              }
                             }
-                          _ => false
+                          _ => ()
                         }
-                      _ => true
-                    }) {
-                    emit_expr(buf, inner, indent, ctx)
-                    return
+                      _ => ()
+                    }
+                    if !expr_can_raise(inner, ctx) &&
+                      (match inner {
+                        @ir.Call(_, _, _) => false
+                        _ => true
+                      }) {
+                      emit_expr(buf, inner, indent, ctx)
+                      return
+                    }
                   }
+                }
               }
             _ => ()
           }
