@@ -623,5 +623,30 @@
       "cpu_model": "AMD EPYC 7763 64-Core Processor",
       "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
     }
+  },
+  {
+    "run_id": "53209797653",
+    "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/53209797653",
+    "branch": "main",
+    "git_sha": "bb6918be9e1d42526570afb9f1610327c7924a51",
+    "short_sha": "bb6918be",
+    "timestamp_utc": "2027-01-01T22:32:22.456Z",
+    "mode": "full",
+    "overall_status": "PASS",
+    "workloads_passed": 6,
+    "workloads_total": 6,
+    "geomean_blood_over_bmoon_native_pct": 102.08205699212233,
+    "geomean_handwritten_over_bmoon_native_pct": 123.6470335314597,
+    "geomean_wasm_gc_over_bmoon_native_x": 6.55680189520249,
+    "geomean_js_over_bmoon_native_x": 13.990210373352745,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   }
 ]
