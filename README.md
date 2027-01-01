@@ -83,7 +83,15 @@ BLOOD_BIN=/path/to/blood-0.0.28 node scripts/run_blood_differential.mjs --seed 2
 
 # Single-project CLI differential check against pinned Blood v0.0.28
 node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /path/to/blood-0.0.28 --json
+
+# Official Blood v0.0.30 package reproduction (production lane + separate upstream-test lane)
+node --test scripts/run_blood_official_pkgs_test.mjs
+node scripts/run_blood_official_pkgs.mjs --blood-src /tmp/blood-official \
+  --out-dir /tmp/blood-official-out --out-json /tmp/blood-official.json --mode report
 ```
+
+See [docs/blood-official-pkgs.md](docs/blood-official-pkgs.md) for the pinned
+upstream SHA, scope rules, baseline error counts, and log layout.
 
 ### Syntax and compiler coverage
 
