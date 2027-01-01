@@ -428,3 +428,53 @@ test "std.slice.to_vec preserves non-byte fixed array element types" {
   assert_true(code.contains("@runtime.to_byte_array(c_BYTES)"))
   assert_true(code.contains("v.copy()"))
 }
+
+///|
+test "match returning slice literals coerces every arm through a view" {
+  let source =
+    #|namespace slices
+    #|pub fn pick(c: bool) -> [i32] {
+    #|  match c { true => [1, 2], false => [3, 4] }
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("[1, 2].mut_view()"))
+  assert_true(code.contains("[3, 4].mut_view()"))
+}
+
+///|
+test "catch binding stays catch-all when direct fail mixes with known call errors" {
+  let source =
+    #|namespace errors
+    #|error ErrA { a: i32 }
+    #|error ErrB { b: i32 }
+    #|fn may_a() fails { ErrA } { fail ErrA { a: 1 } }
+    #|pub fn f(flag: bool) -> i32 {
+    #|  try { if flag { may_a()? } else { fail ErrB { b: 2 } }; 1 }
+    #|  catch { e => { let _ = e; 0 } }
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("e => {"))
+  assert_false(code.contains("ErrA::ErrA as e"))
+}
+
+///|
+test "for mut writeback covers field mutations and copy_from_slice owns views" {
+  let source =
+    #|namespace slices
+    #|struct P { x: i32 }
+    #|pub fn bump(ps: Vec<P>) -> i32 {
+    #|  for mut p in ps { p.x = p.x + 1 }
+    #|  ps[0].x
+    #|}
+    #|pub fn copy_u64(dst: Vec<u64>, src: [u64]) -> Unit {
+    #|  std.buf.copy_from_slice<u64>(mut dst, 0u64, src, 0u64, 2u64)
+    #|}
+    #|pub fn view_mut(b: Vec<u8>) -> [u8] { std.buf.slice_u8_mut(mut b, 0u64, 2u64) }
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("_bmoon_iter[_bmoon_i] = p"))
+  assert_true(code.contains("(src).to_owned()"))
+  assert_true(code.contains("b.mut_view(start="))
+}

@@ -522,6 +522,16 @@ fn resolve_alias_type(ty : @ir.TypeRef, ctx : EmitCtx) -> @ir.TypeRef {
 }
 
 ///|
+fn array_like_elem(ty : @ir.TypeRef) -> @ir.TypeRef? {
+  match ty {
+    @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) => Some(e)
+    @ir.Named(n, [e]) if n == "Array" || n.has_suffix(".Array") ||
+      n == "MutArrayView" || n.has_suffix(".MutArrayView") =>
+      Some(e)
+    _ => None
+  }
+}
+
 fn parse_tuple_index(fname : String) -> Int32? {
   if fname.length() == 0 {
     return None
@@ -1041,6 +1051,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               if args.length() == 1 {
                 return infer_expr_type(args[0].value, ctx)
               }
+            "std.mem.take" =>
+              if args.length() == 1 {
+                return infer_expr_type(args[0].value, ctx)
+              }
             "std.num.min" | "std.num.max" | "std.num.clamp" =>
               if args.length() >= 1 {
                 return infer_expr_type(args[0].value, ctx)
@@ -1135,12 +1149,29 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             _ => ()
           }
           match meth {
-            "mut_view" =>
-              match infer_expr_type(recv, ctx) {
-                @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) =>
-                  @ir.Slice(e)
-                _ => @ir.Infer
+            "mut_view" | "slice_mut" =>
+              match array_like_elem(resolve_alias_type(infer_expr_type(recv, ctx), ctx)) {
+                Some(e) => @ir.Slice(e)
+                None => @ir.Infer
               }
+            "slice" =>
+              match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+                @ir.Array(e) => @ir.Array(e)
+                @ir.Slice(e) => @ir.Slice(e)
+                @ir.FixedArray(e, _) => @ir.FixedArray(e, "")
+                @ir.Str => @ir.Str
+                other =>
+                  match array_like_elem(other) {
+                    Some(e) => @ir.Slice(e)
+                    None => @ir.Infer
+                  }
+              }
+            "to_owned" | "to_vec" => {
+              match array_like_elem(resolve_alias_type(infer_expr_type(recv, ctx), ctx)) {
+                Some(e) => @ir.Array(e)
+                None => @ir.Infer
+              }
+            }
             "len" | "cap" | "to_u64" | "to_u64_wrapping" | "bit_len" => @ir.U64
             "leading_zeros" | "trailing_zeros" | "count_ones" | "popcount" =>
               if infer_expr_type(recv, ctx) == @ir.U32 {
@@ -1150,7 +1181,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               }
             "split" | "lines" => @ir.Array(@ir.Str)
             "chars" => @ir.Array(@ir.U32)
-            "trim" | "trim_start" | "trim_end" => @ir.Str
+            "trim" | "trim_start" | "trim_end" | "replace" | "replace_all" =>
+              @ir.Str
             "strip_prefix" | "strip_suffix" => @ir.Option(@ir.Str)
             "to_bits" =>
               if infer_expr_type(recv, ctx) == @ir.F32 {
@@ -1237,10 +1269,17 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
     }
     Index(recv, idx) =>
       match idx {
-        Range(_, _, _) => infer_expr_type(recv, ctx)
+        Range(_, _, _) => {
+          let rt = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+          match array_like_elem(rt) {
+            Some(e) => @ir.Slice(e)
+            None => rt
+          }
+        }
         _ =>
           match infer_expr_type(recv, ctx) {
-            @ir.Array(elem) | @ir.FixedArray(elem, _) => elem
+            @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) => elem
+            @ir.Named("MutArrayView", [elem]) => elem
             _ => @ir.Infer
           }
       }
@@ -1462,15 +1501,32 @@ fn emit_expr_with_hint_impl(
     }
     ArrayLit(es) =>
       match hint {
-        @ir.Slice(elem) => {
+        @ir.Slice(elem) | @ir.Named("MutArrayView", [elem]) => {
           if es.length() == 0 {
             buf.write_string("(([] : Array[")
             buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
             buf.write_string("]).mut_view())")
           } else {
-            emit_expr(buf, e, indent, ctx)
+            buf.write_char('[')
+            for i = 0; i < es.length(); i = i + 1 {
+              if i > 0 {
+                buf.write_string(", ")
+              }
+              emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
+            }
+            buf.write_char(']')
             buf.write_string(".mut_view()")
           }
+        }
+        @ir.Array(elem) => {
+          buf.write_char('[')
+          for i = 0; i < es.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
+          }
+          buf.write_char(']')
         }
         _ => emit_expr(buf, e, indent, ctx)
       }
@@ -1534,20 +1590,28 @@ fn emit_expr_with_hint_impl(
     _ => ()
   }
   if (match hint {
-      @ir.Slice(_) => true
+      @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
       _ => false
     }) &&
     (match e {
       @ir.If(_, _, _) => false
-      @ir.Match(_, _) =>
-        match infer_expr_type(e, ctx) {
-          @ir.Infer | @ir.Unit | @ir.Never => false
-          _ => true
-        }
+      @ir.Match(_, _) => false
+      @ir.Raise(_)
+      | @ir.Propagate(_)
+      | @ir.ReturnExpr(_)
+      | @ir.BreakExpr(_, _)
+      | @ir.ContinueExpr(_)
+      | @ir.Resume(_) => false
       _ => true
     }) {
     match hint {
       @ir.Slice(elem) if elem == @ir.U8 => {
+        buf.write_string("@runtime.to_byte_view(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+        return
+      }
+      @ir.Named("MutArrayView", [@ir.U8]) => {
         buf.write_string("@runtime.to_byte_view(")
         emit_expr(buf, e, indent, ctx)
         buf.write_char(')')
@@ -1595,6 +1659,31 @@ fn emit_expr_with_hint_impl(
       if as_operand {
         buf.write_char(')')
       }
+    }
+    Match(scrut, arms) => {
+      let scrut_ty = infer_expr_type(scrut, ctx)
+      buf.write_string("match ")
+      emit_operand_expr(buf, scrut, indent, ctx)
+      buf.write_string(" {\n")
+      for arm in arms {
+        emit_indent(buf, indent + 1)
+        emit_pattern(buf, arm.pat, ctx)
+        let arm_undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, arm_undo)
+        match arm.guard_expr {
+          Some(g) => {
+            buf.write_string(" if ")
+            emit_expr(buf, g, indent + 1, ctx)
+          }
+          None => ()
+        }
+        buf.write_string(" => ")
+        emit_expr_with_hint(buf, arm.body, hint, indent + 1, ctx, false)
+        restore_var_scope(ctx.var_types, arm_undo)
+        buf.write_char('\n')
+      }
+      emit_indent(buf, indent)
+      buf.write_char('}')
     }
     _ =>
       if as_operand {
@@ -2172,6 +2261,36 @@ fn expr_directly_mutates_var(
       }
     _ => false
   }
+}
+
+///|
+fn lvalue_root_var(e : @ir.Expr) -> String? {
+  match e {
+    Var(v) => Some(v)
+    Field(inner, _) | Index(inner, _) => lvalue_root_var(inner)
+    Unary(op, inner) if op == "*" || op == "&" || op == "&mut" =>
+      lvalue_root_var(inner)
+    _ => None
+  }
+}
+
+///|
+fn block_mutates_field_root(blk : @ir.Block, name : String) -> Bool {
+  for stmt in blk.stmts {
+    match stmt {
+      Assign(_, lhs, _) =>
+        match lhs {
+          Field(_, _) =>
+            match lvalue_root_var(lhs) {
+              Some(v) => if v == name { return true }
+              None => ()
+            }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  false
 }
 
 ///|
@@ -4351,7 +4470,8 @@ fn emit_stmt(
             }
             emit_block_stmts(buf, body, indent + 2, ctx)
             restore_var_scope(ctx.var_types, undo)
-            if block_directly_mutates_var(body, vname, ctx) {
+            if block_directly_mutates_var(body, vname, ctx) ||
+              block_mutates_field_root(body, vname) {
               emit_indent(buf, indent + 2)
               buf.write_string("_bmoon_iter[_bmoon_i] = ")
               buf.write_string(escape_ident(vname))
@@ -4835,6 +4955,7 @@ fn emit_call_arg(
   indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
+  let expected_ty = param_api_type(expected_ty)
   let prev_hint = ctx.expr_enum_hint.val
   let hint_en = enum_hint_from_type(expected_ty, ctx)
   if hint_en.length() > 0 {
@@ -4857,15 +4978,26 @@ fn emit_call_arg(
       _ => ()
     }
     buf.write_string("@runtime.to_byte_array(")
-    emit_expr(buf, a.value, indent, ctx)
+    match a.value {
+      @ir.If(_, _, _) | @ir.Match(_, _) =>
+        emit_expr_with_hint(
+          buf,
+          a.value,
+          @ir.Slice(@ir.U8),
+          indent,
+          ctx,
+          false,
+        )
+      _ => emit_expr(buf, a.value, indent, ctx)
+    }
     buf.write_char(')')
   } else {
     let val_ty = infer_expr_type(a.value, ctx)
     match expected_ty {
-      @ir.Slice(elem) =>
+      @ir.Slice(elem) | @ir.Named("MutArrayView", [elem]) =>
         if elem == @ir.U8 {
           buf.write_string("@runtime.to_byte_view(")
-          emit_expr(buf, a.value, indent, ctx)
+          emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
           buf.write_char(')')
         } else {
           match (a.value, val_ty) {
@@ -4876,21 +5008,37 @@ fn emit_call_arg(
             }
             _ => {
               emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
-              buf.write_string(".mut_view()")
             }
           }
         }
-      @ir.Array(_) =>
+      @ir.Array(elem) =>
         match (a.value, val_ty) {
           (@ir.BytesLit(_), _) | (_, @ir.Str) => {
             buf.write_string("@runtime.to_byte_array(")
             emit_expr(buf, a.value, indent, ctx)
             buf.write_char(')')
           }
+          (@ir.If(_, _, _), _) | (@ir.Match(_, _), _) => {
+            buf.write_char('(')
+            emit_expr_with_hint(
+              buf,
+              a.value,
+              @ir.Slice(elem),
+              indent,
+              ctx,
+              false,
+            )
+            buf.write_string(").to_owned()")
+          }
           (_, @ir.FixedArray(_, _)) => {
             buf.write_string("Array::from_fixed_array(")
             emit_expr(buf, a.value, indent, ctx)
             buf.write_char(')')
+          }
+          (_, @ir.Slice(_)) | (_, @ir.Named("MutArrayView", _)) => {
+            buf.write_char('(')
+            emit_expr(buf, a.value, indent, ctx)
+            buf.write_string(").to_owned()")
           }
           _ =>
             emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
@@ -5090,6 +5238,20 @@ fn collect_errors_expr(e : @ir.Expr, ctx : EmitCtx, out : Map[String, Bool]) -> 
     }
     @ir.Propagate(inner) | @ir.Unary(_, inner) | @ir.Cast(inner, _) =>
       collect_errors_expr(inner, ctx, out)
+    @ir.Field(inner, _) | @ir.Assert(inner) | @ir.TryResult(inner) =>
+      collect_errors_expr(inner, ctx, out)
+    @ir.Raise(inner) | @ir.Perform(inner) => {
+      out["__unknown_error__"] = true
+      collect_errors_expr(inner, ctx, out)
+    }
+    @ir.ArrayLit(es) | @ir.TupleExpr(es) =>
+      for x in es {
+        collect_errors_expr(x, ctx, out)
+      }
+    @ir.ArrayRepeat(a, b) => {
+      collect_errors_expr(a, ctx, out)
+      collect_errors_expr(b, ctx, out)
+    }
     @ir.Binary(_, a, b) | @ir.Index(a, b) => {
       collect_errors_expr(a, ctx, out)
       collect_errors_expr(b, ctx, out)
@@ -5323,8 +5485,9 @@ fn emit_expr(
         buf.write_char(')')
       } else if op == "!" &&
         (match infer_expr_type(inner, ctx) {
-          @ir.Bool | @ir.Infer => false
-          _ => true
+          @ir.U8 | @ir.U16 | @ir.U32 | @ir.U64 | @ir.I8 | @ir.I16 | @ir.I32 |
+          @ir.I64 | @ir.Named("simd", _) => true
+          _ => false
         }) {
         match infer_expr_type(inner, ctx) {
           @ir.Named("simd", [@ir.Bool, _]) => {
@@ -5551,6 +5714,29 @@ fn emit_expr(
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
+        let is_u8view = fn(t : @ir.TypeRef) -> Bool {
+          match t {
+            @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+            _ => false
+          }
+        }
+        let lhs_str = lt == @ir.Str || (match lhs { @ir.BytesLit(_) => true; _ => false })
+        let rhs_str = rt == @ir.Str || (match rhs { @ir.BytesLit(_) => true; _ => false })
+        if (op == "==" || op == "!=") &&
+          ((is_u8view(lt) && rhs_str) || (lhs_str && is_u8view(rt))) {
+          if op == "!=" {
+            buf.write_string("!(")
+          }
+          buf.write_string("@runtime.bytes_eq(")
+          emit_expr(buf, lhs, indent, ctx)
+          buf.write_string(", ")
+          emit_expr(buf, rhs, indent, ctx)
+          buf.write_char(')')
+          if op == "!=" {
+            buf.write_char(')')
+          }
+          return
+        }
         if (op == "<" || op == "<=" || op == ">" || op == ">=") &&
           (lt == @ir.Str || rt == @ir.Str) {
           let cmp_fn = match op {
@@ -5859,6 +6045,15 @@ fn emit_expr(
             buf.write_string("; _old }")
             return
           }
+          if dotted == "std.buf.slice_u8_mut" && args.length() == 3 {
+            emit_operand_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(".mut_view(start=@runtime.to_i32(")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("), end=@runtime.to_i32(")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_string("))")
+            return
+          }
           if dotted == "std.mem.replace" && args.length() == 2 {
             buf.write_string("{ let _old = ")
             emit_expr(buf, args[0].value, indent, ctx)
@@ -6149,6 +6344,19 @@ fn emit_expr(
         Field(recv, meth) => {
           let recv_ty0 = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
           if meth == "copy" && args.length() == 0 {
+            let recv_is_mut_view = match recv {
+              @ir.Call(callee, _, _) =>
+                match ir_expr_chain_parts(callee) {
+                  Some(parts) => join_dot(parts).has_suffix("mut_view")
+                  None => false
+                }
+              _ => false
+            }
+            if recv_is_mut_view {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(".to_owned()")
+              return
+            }
             match recv_ty0 {
               @ir.Slice(_) | @ir.Named("MutArrayView", _) => {
                 emit_operand_expr(buf, recv, indent, ctx)
@@ -7564,14 +7772,63 @@ fn emit_expr(
                   infer_expr_type(args[0].value, ctx),
                   ctx,
                 )
+                let rslice = match rty {
+                  @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+                  _ => false
+                }
+                let aslice = match aty {
+                  @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+                  _ => false
+                }
+                let rarr = match rty {
+                  @ir.Array(_) | @ir.Named("Array", _) => true
+                  _ => false
+                }
+                let aarr = match aty {
+                  @ir.Array(_) | @ir.Named("Array", _) => true
+                  _ => false
+                }
+                let r_u8view = match rty {
+                  @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+                  _ => false
+                }
+                let a_u8view = match aty {
+                  @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+                  _ => false
+                }
+                let r_str = rty == @ir.Str
+                let a_str = aty == @ir.Str ||
+                  (match args[0].value {
+                    @ir.BytesLit(_) => true
+                    _ => false
+                  })
+                if (r_u8view && a_str) || (r_str && a_u8view) {
+                  buf.write_string("@runtime.bytes_eq(")
+                  emit_expr(buf, recv, indent, ctx)
+                  buf.write_string(", ")
+                  emit_expr(buf, args[0].value, indent, ctx)
+                  buf.write_char(')')
+                  return
+                }
                 buf.write_char('(')
-                emit_operand_expr(buf, recv, indent, ctx)
-                buf.write_string(" == ")
-                if rty == @ir.Array(@ir.U8) && aty == @ir.Str {
-                  buf.write_string("@runtime.to_byte_array(")
+                if rarr && aslice {
+                  buf.write_char('(')
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(").mut_view() == ")
+                  emit_operand_expr(buf, args[0].value, indent, ctx)
+                } else if rslice && aarr {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == (")
+                  emit_operand_expr(buf, args[0].value, indent, ctx)
+                  buf.write_string(").mut_view()")
+                } else if rty == @ir.Array(@ir.U8) && aty == @ir.Str {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == @runtime.to_byte_array(")
                   emit_expr(buf, args[0].value, indent, ctx)
                   buf.write_char(')')
                 } else {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == ")
                   emit_operand_expr(buf, args[0].value, indent, ctx)
                 }
                 buf.write_char(')')

@@ -715,6 +715,26 @@ pub impl ByteMutBuf for MutArrayView[Byte] with blood_set_byte(self, idx, b) {
 }
 
 ///|
+pub trait ByteBufLen {
+  blood_buf_len(Self) -> Int
+}
+
+///|
+pub impl ByteBufLen for Array[Byte] with blood_buf_len(self) {
+  self.length()
+}
+
+///|
+pub impl ByteBufLen for FixedArray[Byte] with blood_buf_len(self) {
+  self.length()
+}
+
+///|
+pub impl ByteBufLen for MutArrayView[Byte] with blood_buf_len(self) {
+  self.length()
+}
+
+///|
 pub fn[B : ByteMutBuf, T : BloodNum, C : BloodNum] bytes_encode_utf8_at(
   buf : B,
   offset : T,
@@ -2289,19 +2309,24 @@ pub fn[T] slice_sort_unstable_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Un
 }
 
 ///|
-pub fn[B : ByteMutBuf, S : ToByteArray] slice_copy_bytes(
+pub fn[B : ByteMutBuf + ByteBufLen, S : ToByteArray] slice_copy_bytes(
   dst : B,
   src : S,
 ) -> UInt64 {
   let ss = src.to_byte_array()
-  for i = 0; i < ss.length(); i = i + 1 {
-    dst.blood_set_byte(i, ss[i])
+  let n = if ByteBufLen::blood_buf_len(dst) < ss.length() {
+    ByteBufLen::blood_buf_len(dst)
+  } else {
+    ss.length()
   }
-  ss.length().to_uint64()
+  for i = 0; i < n; i = i + 1 {
+    ByteMutBuf::blood_set_byte(dst, i, ss[i])
+  }
+  n.to_uint64()
 }
 
 ///|
-pub fn[B : ByteMutBuf, S : ToByteArray, T : BloodNum, U : BloodNum] slice_copy_bytes_range(
+pub fn[B : ByteMutBuf + ByteBufLen, S : ToByteArray, T : BloodNum, U : BloodNum] slice_copy_bytes_range(
   dst : B,
   start : T,
   end : U,
@@ -2310,9 +2335,20 @@ pub fn[B : ByteMutBuf, S : ToByteArray, T : BloodNum, U : BloodNum] slice_copy_b
   let ss = src.to_byte_array()
   let lo = start.blood_to_i32()
   let hi = end.blood_to_i32()
-  let n = if ss.length() < hi - lo { ss.length() } else { hi - lo }
+  let span = if hi > lo { hi - lo } else { 0 }
+  let room = if ByteBufLen::blood_buf_len(dst) > lo {
+    ByteBufLen::blood_buf_len(dst) - lo
+  } else {
+    0
+  }
+  let n = if ss.length() < span {
+    ss.length()
+  } else {
+    span
+  }
+  let n = if room < n { room } else { n }
   for i = 0; i < n; i = i + 1 {
-    dst.blood_set_byte(lo + i, ss[i])
+    ByteMutBuf::blood_set_byte(dst, lo + i, ss[i])
   }
   n.to_uint64()
 }
@@ -2690,6 +2726,22 @@ pub impl BloodCmp for BigInt with blood_cmp_int(self, other) {
 
 ///|
 pub impl BloodCmp for Array[Byte] with blood_cmp_int(self, other) {
+  let n = if self.length() < other.length() {
+    self.length()
+  } else {
+    other.length()
+  }
+  for i = 0; i < n; i = i + 1 {
+    let c = self[i].compare(other[i])
+    if c != 0 {
+      return c
+    }
+  }
+  self.length().compare(other.length())
+}
+
+///|
+pub impl BloodCmp for MutArrayView[Byte] with blood_cmp_int(self, other) {
   let n = if self.length() < other.length() {
     self.length()
   } else {

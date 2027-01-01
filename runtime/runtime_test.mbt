@@ -247,3 +247,14 @@ test "perf_set_clock injects host clock provider and resets to deterministic cou
   let b = @runtime.perf_now_ns()
   assert_eq(b - a, 100_000UL)
 }
+
+///|
+test "slice_copy_bytes bounds copies by destination length and returns the copied count" {
+  let dst : Array[Byte] = [0, 0]
+  let src : Array[Byte] = [1, 2, 3, 4]
+  assert_eq(@runtime.slice_copy_bytes(dst, src), 2UL)
+  assert_eq(dst, [1, 2])
+  let dst2 : Array[Byte] = [0, 0, 0]
+  assert_eq(@runtime.slice_copy_bytes_range(dst2, 1UL, 9UL, src), 2UL)
+  assert_eq(dst2, [0, 1, 2])
+}

@@ -10,7 +10,7 @@ production scope only (`package.blood` and `*_tests.blood` excluded). All runs u
 | --- | ---: | ---: | ---: | ---: |
 | cbor | 7 | 275 | 397 | 0 |
 | lz4 | 4 | 64 | 155 | 0 |
-| toml | 17 | 440 | 1,297 | 31 |
+| toml | 17 | 440 | 1,297 | 30 |
 
 The same counts hold on `js`, `wasm`, and `wasm-gc`. LZ4 and CBOR type-check on
 all four targets. TOML residual is tracked for PR⑤ and listed below.
@@ -20,7 +20,10 @@ all four targets. TOML residual is tracked for PR⑤ and listed below.
 1. **Slice representation**: Blood `[T]` now lowers to a distinct `Slice` IR type and
    emits as `MutArrayView[T]`; `Vec<T>` remains `Array[T]`. `buf<T>` maps to
    `Array[T]`. Runtime implements `BloodLen`, `Sliceable`, `ToByteArray`,
-   `ByteMutBuf`, and `ToByteView` for views/byte buffers.
+   `ByteMutBuf`, and `ToByteView` for views/byte buffers. To keep the pinned
+   heme engine's Array-based API compatible, ordinary functions and struct methods
+   expose `Array[T]` for slice parameters and shadow them as `MutArrayView[T]`
+   inside the body; enum/suberror methods keep `MutArrayView[T]`.
 2. **Error enums and error structs**: Blood enums used in `fails` clauses emit as
    MoonBit `suberror` variants; error structs emit as single-constructor suberrors;
    typed catch arms, `try` results, and error field assignment are generated for the
@@ -42,10 +45,20 @@ all four targets. TOML residual is tracked for PR⑤ and listed below.
    tuple destructuring type hints, `Ref.view`, `Set.contains_str`, string push methods,
    and SRA disabled in closure-capturing functions.
 8. **Parser/IR tests updated** for the new `Slice` type and shift coercion.
+9. **Audit follow-ups**: complete error-set collection (direct `fail` keeps the
+   catch binding catch-all), slice hints for `match` arms, bounded
+   `slice_copy_bytes`, mutable-loop field writeback, `std.buf.slice_u8_mut`
+   path form, and focused regression tests for these cases.
+
+## Compatibility gates
+
+- `moon test --target all`: 144/144 native, wasm, wasm-gc; 148/148 js.
+- `scripts/check_heme_compat.mjs`: PASS, unclassified diffs 0; runtime 11/11,
+  engine 14/14, consumer 2/2.
 
 ## TOML residual (PR⑤)
 
-The remaining 31 TOML errors are concentrated in:
+The remaining 30 TOML errors are concentrated in:
 - ambiguous `Applied`/`Table`/`Array`/`Bool`/`Float` patterns without enough
   expected-type information (`OpStep`, `Child`, `Value`, `ScalarToken`);
 - Option/`??` inference on `UInt64?` values;
