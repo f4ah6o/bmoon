@@ -7254,11 +7254,26 @@ fn emit_expr(
           }
           if meth == "get" && args.length() == 1 {
             match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
-              @ir.Array(_) | @ir.FixedArray(_, _) => {
+              @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) => {
                 emit_operand_expr(buf, recv, indent, ctx)
-                buf.write_string(".get(@runtime.to_i32(")
+                buf.write_string("[@runtime.to_i32(")
                 emit_expr(buf, args[0].value, indent, ctx)
-                buf.write_string("))")
+                buf.write_string(")]")
+                return
+              }
+              _ => ()
+            }
+          }
+          if meth == "set" && args.length() == 2 {
+            match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+              @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) => {
+                buf.write_string("{ ")
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string("[@runtime.to_i32(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string(")] = ")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_string(" }")
                 return
               }
               _ => ()
