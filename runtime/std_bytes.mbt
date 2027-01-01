@@ -406,6 +406,32 @@ pub impl ToByteArray for MutArrayView[Byte] with fn to_byte_array(self) {
 }
 
 ///|
+pub trait ByteAt {
+  byte_at(Self, Int) -> Byte
+}
+
+///|
+pub impl ByteAt for Array[Byte] with fn byte_at(self, i) { self[i] }
+
+///|
+pub impl ByteAt for FixedArray[Byte] with fn byte_at(self, i) { self[i] }
+
+///|
+pub impl ByteAt for MutArrayView[Byte] with fn byte_at(self, i) { self[i] }
+
+///|
+pub impl ByteAt for Bytes with fn byte_at(self, i) { self[i] }
+
+///|
+pub impl ByteAt for BytesBuf with fn byte_at(self, i) { self.buf[i] }
+
+///|
+pub impl ByteAt for String with fn byte_at(self, i) { bytes_of_str(self)[i] }
+
+///|
+pub impl ByteAt for StringView with fn byte_at(self, i) { bytes_of_str(self.to_owned())[i] }
+
+///|
 pub trait ByteSink {
   blood_push_bytes(Self, Array[Byte]) -> Unit
 }
@@ -1622,86 +1648,80 @@ fn bytes_decode_utf8_at_arr(
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u16_le(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_int()
-  let b1 = bs[off + 1].to_int()
+  let b0 = ByteAt::byte_at(buf, off).to_int()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_int()
   (b0 | (b1 << 8)).to_uint16()
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_le(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u32_le(
   buf : B,
   offset : T,
 ) -> UInt {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
+  let b2 = ByteAt::byte_at(buf, off + 2).to_uint()
+  let b3 = ByteAt::byte_at(buf, off + 3).to_uint()
   b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_le(
+pub fn[B : ByteAt + BloodLen, T : BloodNum] bytes_load_u64_le(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = BloodLen::blood_len(buf).to_int()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = acc | (bs[off + i].to_uint64() << (i * 8))
+      acc = acc | (ByteAt::byte_at(buf, off + i).to_uint64() << (i * 8))
     }
   }
   acc
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_be(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u16_be(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
   ((b0 << 8) | b1).to_uint16()
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_be(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u32_be(
   buf : B,
   offset : T,
 ) -> UInt32 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
+  let b2 = ByteAt::byte_at(buf, off + 2).to_uint()
+  let b3 = ByteAt::byte_at(buf, off + 3).to_uint()
   (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_be(
+pub fn[B : ByteAt + BloodLen, T : BloodNum] bytes_load_u64_be(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = BloodLen::blood_len(buf).to_int()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = (acc << 8) | bs[off + i].to_uint64()
+      acc = (acc << 8) | ByteAt::byte_at(buf, off + i).to_uint64()
     }
   }
   acc

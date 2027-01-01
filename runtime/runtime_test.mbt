@@ -258,3 +258,12 @@ test "slice_copy_bytes bounds copies by destination length and returns the copie
   assert_eq(@runtime.slice_copy_bytes_range(dst2, 1UL, 9UL, src), 2UL)
   assert_eq(dst2, [0, 1, 2])
 }
+
+///|
+test "bytes_load helpers read MutArrayView slices in place" {
+  let buf : Array[Byte] = [b'\x00', b'\x11', b'\x22', b'\x33', b'\x44', b'\x55', b'\x66', b'\x77', b'\x88']
+  let v = buf.mut_view(start=1, end=9)
+  assert_eq(@runtime.bytes_load_u16_le(v, 0), 0x2211U.to_uint16())
+  assert_eq(@runtime.bytes_load_u32_le(v, 0), 0x44332211U)
+  assert_eq(@runtime.bytes_load_u64_le(v, 0), 0x8877665544332211UL)
+}
