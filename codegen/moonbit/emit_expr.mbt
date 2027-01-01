@@ -1533,6 +1533,7 @@ fn emit_expr_with_hint_impl(
     }) &&
     (match e {
       @ir.If(_, _, _) => false
+      @ir.Match(_, _) => false
       _ => true
     }) {
     match hint {
