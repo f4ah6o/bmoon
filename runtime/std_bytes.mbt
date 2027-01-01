@@ -632,23 +632,41 @@ pub impl BloodLen for BytesBuf with blood_cap(self) {
 }
 
 ///|
+pub fn utf8_str_len(s : String) -> Int {
+  let mut n = 0
+  for ch in s {
+    let cp = ch.to_int()
+    if cp <= 0x7f {
+      n = n + 1
+    } else if cp <= 0x7ff {
+      n = n + 2
+    } else if cp <= 0xffff {
+      n = n + 3
+    } else {
+      n = n + 4
+    }
+  }
+  n
+}
+
+///|
 pub impl BloodLen for String with blood_len(self) {
-  bytes_of_str(self).length().to_uint64()
+  utf8_str_len(self).to_uint64()
 }
 
 ///|
 pub impl BloodLen for String with blood_cap(self) {
-  self.length().to_uint64()
+  utf8_str_len(self).to_uint64()
 }
 
 ///|
 pub impl BloodLen for StringView with blood_len(self) {
-  bytes_of_str(self.to_owned()).length().to_uint64()
+  utf8_str_len(self.to_owned()).to_uint64()
 }
 
 ///|
 pub impl BloodLen for StringView with blood_cap(self) {
-  self.length().to_uint64()
+  utf8_str_len(self.to_owned()).to_uint64()
 }
 
 ///|
