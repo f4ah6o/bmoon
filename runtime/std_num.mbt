@@ -491,7 +491,41 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   try {
     @string.parse_double(s_clean)
   } catch {
-    _ => raise Malformed(at=0UL)
+    _ => {
+    // Fall back to a canonical scientific spelling: MoonBit's parser rejects
+    // some bare mantissas that still fit binary64 (e.g. 17976931348623157e+308).
+    let sb = StringBuilder()
+    let mut j = 0
+    if bs[j] == b'-' || bs[j] == b'+' {
+      if bs[j] == b'-' {
+        sb.write_char('-')
+      }
+      j = j + 1
+    }
+    let mut first = true
+    let mut written = false
+    while j < n && bs[j] != b'e' && bs[j] != b'E' {
+      if bs[j] != b'.' {
+        if first {
+          sb.write_char(bs[j].to_char())
+          first = false
+        } else {
+          if !written {
+            sb.write_char('.')
+            written = true
+          }
+          sb.write_char(bs[j].to_char())
+        }
+      }
+      j = j + 1
+    }
+    let norm = sb.to_string() + "e" + exp10.to_string()
+    try {
+      @string.parse_double(norm)
+    } catch {
+      _ => raise Malformed(at=0UL)
+    }
+    }
   }
 }
 
