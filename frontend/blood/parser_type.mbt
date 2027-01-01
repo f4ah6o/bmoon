@@ -131,15 +131,22 @@ fn Parser::parse_type_args(self : Parser) -> Array[TypeExpr] {
 
 ///|
 fn Parser::parse_type(self : Parser) -> TypeExpr {
+  self.parse_type_with_arrow(true)
+}
+
+///|
+fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr {
   self.skip_newlines()
+  // The normalized tuple type loses the distinction between (A, B) and ((A, B)).
+  let mut arrow_params : Array[TypeExpr]? = None
   let mut ty : TypeExpr = match self.peek().kind {
     Ident("mut") => {
       let _ = self.advance()
-      Ref(true, self.parse_type())
+      Ref(true, self.parse_type_with_arrow(false))
     }
     Ident("own") | Ident("linear") | Ident("affine") | Ident("view") => {
       let _ = self.advance()
-      self.parse_type()
+      self.parse_type_with_arrow(false)
     }
     Amp => {
       let _ = self.advance()
@@ -149,7 +156,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
       } else {
         false
       }
-      Ref(is_mut, self.parse_type())
+      Ref(is_mut, self.parse_type_with_arrow(false))
     }
     Star => {
       let _ = self.advance()
@@ -162,13 +169,14 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
       } else {
         false
       }
-      Ref(is_mut, self.parse_type())
+      Ref(is_mut, self.parse_type_with_arrow(false))
     }
     LParen => {
       let open_tok = self.advance()
       self.skip_newlines()
       if self.peek().kind == RParen {
         let _ = self.advance()
+        arrow_params = Some([])
         Unit
       } else {
         let elems : Array[TypeExpr] = []
@@ -196,6 +204,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
             break
           }
         }
+        arrow_params = Some(elems)
         if !is_tuple && elems.length() == 1 {
           elems[0]
         } else {
@@ -319,10 +328,14 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
   while self.peek().kind == Question {
     let _ = self.advance()
     ty = Optional(ty)
+    arrow_params = None
   }
-  // Blood function types are written `A -> B` (with optional effect clauses).
-  if self.peek().kind == Arrow && !self.in_closure_params {
+  if allow_arrow && self.peek().kind == Arrow {
     let _ = self.advance()
+    let params = match arrow_params {
+      Some(elems) => elems
+      None => [ty]
+    }
     let ret = self.parse_type()
     let needs : Array[TypeExpr] = []
     let fails : Array[TypeExpr] = []
@@ -352,9 +365,10 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
         }
       }
     }
-    ty = FnType([ty], Some(ret), needs, fails)
+    FnType(params, Some(ret), needs, fails)
+  } else {
+    ty
   }
-  ty
 }
 
 ///|

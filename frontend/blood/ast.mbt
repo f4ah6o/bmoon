@@ -109,6 +109,7 @@ pub(all) struct Block {
 pub(all) enum Stmt {
   Let(Pattern, Bool, TypeExpr?, Expr?, Block?, Span)
   Defer(Expr, Span)
+  ErrDefer(Expr, Span)
   Return(Expr?, Span)
   Break(String?, Expr?, Span)
   Continue(String?, Array[Expr], Span)

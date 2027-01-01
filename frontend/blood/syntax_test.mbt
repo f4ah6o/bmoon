@@ -440,6 +440,48 @@ test "parse_tokens matches parse including unknown tokens and synthetic eof" {
 }
 
 ///|
+test "arrow types associate right and preserve a single tuple argument" {
+  let file = @blood.parse(
+    "fn apply(f: i32 -> u8 -> bool, g: ((i32, u8)) -> bool) {}",
+  )
+  assert_eq(file.errors, [])
+  guard file.items[0].kind is FnItem(decl) else { fail("expected apply") }
+  let i : @blood.TypeExpr = Named(["i32"], [])
+  let u : @blood.TypeExpr = Named(["u8"], [])
+  let b : @blood.TypeExpr = Named(["bool"], [])
+  assert_eq(
+    decl.params[0].ty,
+    Some(FnType([i], Some(FnType([u], Some(b), [], [])), [], [])),
+  )
+  assert_eq(decl.params[1].ty, Some(FnType([Tuple([i, u])], Some(b), [], [])))
+}
+
+///|
+test "an implicit trailing closure keeps existing call arguments and type arguments" {
+  let (expr, errors) = @blood.parse_expr_str("apply<i32>(1) { 42 }")
+  assert_eq(errors, [])
+  guard expr is Call(Ident("apply", _), [ty], [arg, callback], _) else {
+    fail("expected a call with two arguments")
+  }
+  assert_eq(ty, Named(["i32"], []))
+  guard arg.value is IntLit("1", _) else { fail("expected the original argument") }
+  guard callback.value is Closure([], None, BlockExpr(body), _) else {
+    fail("expected a zero-argument closure")
+  }
+  assert_eq(body.stmts.length(), 1)
+}
+
+///|
+test "a view prefix leaves the closure return arrow outside the parameter" {
+  let (expr, errors) = @blood.parse_expr_str("apply { x: view i32 -> i32 => x }")
+  assert_eq(errors, [])
+  guard expr is Call(_, _, [arg], _) else { fail("expected apply") }
+  guard arg.value is Closure([x], ret, _, _) else { fail("expected callback") }
+  assert_eq(x.ty, Some(Named(["i32"], [])))
+  assert_eq(ret, x.ty)
+}
+
+///|
 test "generic Blood syntax used by official packages: typed for, is-struct patterns, continuations, function types" {
   let src =
     #|pub fn scan(opt: Option<u64>, cb: Event -> () from { cb }) -> u64 {
@@ -569,4 +611,24 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   )
   assert_eq(errors, [])
   assert_true(if_array is If(Binary("&&", IsPattern(_, Array(_), _), _, _), _, Some(_), _))
+}
+
+///|
+test "an enclosing brace cannot turn a one-expression then block into fields" {
+  let file = @blood.parse("fn f(x: T) { if x is .None { value } }")
+  assert_eq(file.errors, [])
+}
+
+///|
+test "arrow effects keep multiple callback arguments and closure result types" {
+  let file = @blood.parse(
+    "fn f(cb: (i32, u8) -> bool from { cb } needs { Log } fails { Bad }) {}",
+  )
+  assert_eq(file.errors, [])
+  guard file.items[0].kind is FnItem(decl) else { fail("expected f") }
+  guard decl.params[0].ty is Some(FnType([_, _], Some(_), [need], [err])) else {
+    fail("expected a two-argument callback with both effects")
+  }
+  assert_eq(need, Named(["Log"], []))
+  assert_eq(err, Named(["Bad"], []))
 }

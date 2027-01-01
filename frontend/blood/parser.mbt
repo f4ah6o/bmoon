@@ -3,14 +3,12 @@ priv struct Parser {
   tokens : Array[Token]
   mut pos : Int
   mut gt_pending : Int
-  mut cond_ctx : Int
-  mut in_closure_params : Bool
   errors : Array[ParseError]
 }
 
 ///|
 fn Parser::new(tokens : Array[Token]) -> Parser {
-  { tokens, pos: 0, gt_pending: 0, cond_ctx: 0, in_closure_params: false, errors: [] }
+  { tokens, pos: 0, gt_pending: 0, errors: [] }
 }
 
 ///|

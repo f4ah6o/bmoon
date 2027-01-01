@@ -55,7 +55,7 @@ test "lower defer statements into reverse-order TryFinally" {
     Some(blk) => {
       assert_eq(blk.stmts.length(), 1)
       match blk.stmts[0] {
-        @ir.TryFinally(outer_body, outer_defers) => {
+        @ir.TryFinally(false, outer_body, outer_defers) => {
           // Outer TryFinally wraps statements after `defer cleanup_a()`
           assert_eq(outer_defers.length(), 1)
           match outer_defers[0] {
@@ -64,7 +64,7 @@ test "lower defer statements into reverse-order TryFinally" {
           }
           assert_eq(outer_body.stmts.length(), 2)
           match outer_body.stmts[1] {
-            @ir.TryFinally(inner_body, inner_defers) => {
+            @ir.TryFinally(false, inner_body, inner_defers) => {
               assert_eq(inner_body.stmts.length(), 1)
               assert_eq(inner_defers.length(), 1)
               match inner_defers[0] {
@@ -100,7 +100,7 @@ test "lower consecutive defer statements into single LIFO TryFinally" {
     Some(blk) => {
       assert_eq(blk.stmts.length(), 1)
       match blk.stmts[0] {
-        @ir.TryFinally(body, defers) => {
+        @ir.TryFinally(false, body, defers) => {
           assert_eq(body.stmts.length(), 1)
           assert_eq(defers.length(), 2)
           match (defers[0], defers[1]) {
@@ -180,4 +180,33 @@ test "resolve prelude Option, Result, and Ordering shorthands" {
   assert_eq(res.errors.length(), 0)
   assert_eq(res.stats.shorthand_total, 4)
   assert_eq(res.stats.shorthand_resolved, 4)
+}
+
+///|
+test "mixed exit policies keep their registration order" {
+  let src =
+    #|namespace cleanup
+    #|fn work() {
+    #|    defer first()
+    #|    errdefer second()
+    #|    defer third()
+    #|    run()
+    #|}
+  let sf = @blood.parse(src)
+  assert_eq(sf.errors, [])
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors, [])
+  assert_eq(res.stats.defers_desugared, 3)
+  guard res.modules[0].functions[0].body is Some(block) else {
+    fail("expected work body")
+  }
+  guard block.stmts is [@ir.TryFinally(false, outer, [_])] else {
+    fail("first cleanup runs on all exits")
+  }
+  guard outer.stmts is [@ir.TryFinally(true, middle, [_])] else {
+    fail("second cleanup runs on failure")
+  }
+  guard middle.stmts is [@ir.TryFinally(false, _, [_])] else {
+    fail("third cleanup runs on all exits")
+  }
 }

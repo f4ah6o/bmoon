@@ -106,7 +106,7 @@ fn collect_block_locals(b : @ir.Block, out : Map[String, Bool]) -> Unit {
           None => ()
         }
       }
-      TryFinally(body, _) => collect_block_locals(body, out)
+      TryFinally(_, body, _) => collect_block_locals(body, out)
       While(_, _, body) | Loop(_, body) => collect_block_locals(body, out)
       WhileLet(_, p, _, body) | For(_, p, _, body) => {
         collect_pat_locals(p, out)
@@ -322,8 +322,9 @@ fn rename_stmt(
         init_opt.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
         else_opt.map(fn(b) { rename_block(b, tmap, vmap, locals) }),
       )
-    TryFinally(body, defers) =>
+    TryFinally(on_error, body, defers) =>
       TryFinally(
+        on_error,
         rename_block(body, tmap, vmap, locals),
         defers.map(fn(d) { rename_expr(d, tmap, vmap, locals) }),
       )
@@ -711,8 +712,9 @@ fn qualify_stmt_for_mod(
           qualify_block_for_mod(b, mod_name, tmap, vals, locals, used_vals)
         }),
       )
-    TryFinally(body, defers) =>
+    TryFinally(on_error, body, defers) =>
       TryFinally(
+        on_error,
         qualify_block_for_mod(body, mod_name, tmap, vals, locals, used_vals),
         defers.map(fn(d) {
           qualify_expr_for_mod(d, mod_name, tmap, vals, locals, used_vals)

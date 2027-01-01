@@ -425,7 +425,7 @@ fn validate_tuple_assigns_block(
           rhs, mod_name, var_types, aliases, tuple_structs, diagnostics,
         )
       }
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         validate_tuple_assigns_block(
           body, mod_name, var_types, aliases, tuple_structs, diagnostics,
         )
