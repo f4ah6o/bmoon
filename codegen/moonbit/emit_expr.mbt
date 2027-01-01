@@ -3117,14 +3117,25 @@ fn collect_stmt_mutations(
       match lhs {
         Var(v) => last_uncond[v] = stmt_idx
         Field(Var(v), _) =>
-          match infer_expr_type(@ir.Var(v), ctx) {
-            @ir.Named(t, _) =>
-              if ctx.error_types.contains(
-                rewrite_pkg_qualified(t, ctx.pkg_imports, Map([])),
-              ) {
-                last_uncond[v] = stmt_idx
+          match unwrap_tuple_field_chain(lhs) {
+            Some((@ir.Var(v2), indices)) =>
+              if op == "=" {
+                match tuple_muts.get(v2) {
+                  Some(arr) => arr.push((stmt_idx, indices))
+                  None => tuple_muts[v2] = [(stmt_idx, indices)]
+                }
               }
-            _ => ()
+            Some(_) => ()
+            None =>
+              match infer_expr_type(@ir.Var(v), ctx) {
+                @ir.Named(t, _) =>
+                  if ctx.error_types.contains(
+                    rewrite_pkg_qualified(t, ctx.pkg_imports, Map([])),
+                  ) {
+                    last_uncond[v] = stmt_idx
+                  }
+                _ => ()
+              }
           }
         _ if op == "=" =>
           match unwrap_tuple_field_chain(lhs) {
