@@ -25,6 +25,12 @@ git -C /tmp/blood-official remote add origin https://github.com/anomalyco/blood.
 git -C /tmp/blood-official fetch --depth 1 origin c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
 git -C /tmp/blood-official checkout FETCH_HEAD
 
+# Pinned Blood v0.0.30 compiler (Linux x86_64, SHA-256 verified)
+mkdir -p /tmp/blood-official-bin
+curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz -o /tmp/blood-official-bin.tar.gz
+echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  /tmp/blood-official-bin.tar.gz" | sha256sum -c -
+tar -xzf /tmp/blood-official-bin.tar.gz -C /tmp/blood-official-bin
+
 # Unit tests for scope/error parsing helpers
 node --test scripts/run_blood_official_pkgs_test.mjs
 
