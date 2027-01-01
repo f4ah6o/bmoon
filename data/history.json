@@ -598,5 +598,30 @@
       "cpu_model": "Intel(R) Xeon(R) 6975P-C",
       "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
     }
+  },
+  {
+    "run_id": "53196182468",
+    "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/53196182468",
+    "branch": "main",
+    "git_sha": "1a845b6af8573335efb220c4cf1f6c251c424197",
+    "short_sha": "1a845b6a",
+    "timestamp_utc": "2027-01-01T20:37:59.411Z",
+    "mode": "full",
+    "overall_status": "PASS",
+    "workloads_passed": 6,
+    "workloads_total": 6,
+    "geomean_blood_over_bmoon_native_pct": 100.38473091349323,
+    "geomean_handwritten_over_bmoon_native_pct": 125.04661496293107,
+    "geomean_wasm_gc_over_bmoon_native_x": 6.776395318148166,
+    "geomean_js_over_bmoon_native_x": 15.69430530333071,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   }
 ]
