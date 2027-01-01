@@ -31,8 +31,8 @@ curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.
 echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  /tmp/blood-official-bin.tar.gz" | sha256sum -c -
 tar -xzf /tmp/blood-official-bin.tar.gz -C /tmp/blood-official-bin
 
-# Unit tests for scope/error parsing helpers
-node --test scripts/run_blood_official_pkgs_test.mjs
+# Unit tests for scope/error parsing and execution gate helpers
+node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs
 
 # Re-measure production lane and collect the upstream-test lane separately
 node scripts/run_blood_official_pkgs.mjs \
@@ -42,13 +42,19 @@ node scripts/run_blood_official_pkgs.mjs \
   --blood-bin /tmp/blood-official-bin/blood \
   --mode report
 
-# Later integration gate: fail unless all selected targets type-check
+# Integration gate: require L3 type-check on all four targets and enforce the baseline ratchet
 node scripts/run_blood_official_pkgs.mjs \
   --blood-src /tmp/blood-official \
   --out-dir /tmp/blood-official-out \
   --out-json /tmp/blood-official.json \
+  --baseline docs/blood-official-pkgs-baseline.json \
   --blood-bin /tmp/blood-official-bin/blood \
   --mode require
+
+# Release-build the generated packages and run the external consumer on all four targets
+node scripts/verify_blood_official_pkgs_exec.mjs \
+  --out-dir /tmp/blood-official-out \
+  --out-json /tmp/blood-official-exec.json
 ```
 
 The JSON report contains the pinned SHA, per-file SHA-256, bmoon check and
@@ -72,18 +78,43 @@ unverified parity are never promoted as PASS:
 | --- | --- | --- |
 | `L1_PARSE` | `bmoon check --compat generic` PASS | PASS / PASS / PASS |
 | `L2_TRANSPILE` | `L1_PARSE` + `bmoon transpile --compat generic` PASS | PASS / PASS / PASS |
-| `L3_MOON_CHECK` | `L2_TRANSPILE` + `moon check --target <t>` 0 errors on all 4 targets | FAIL (397 / 1,297 / 155) |
+| `L3_MOON_CHECK` | `L2_TRANSPILE` + `moon check --target <t>` 0 errors on all 4 targets | PASS (0 / 0 / 0) |
 | `L4_MOON_TEST` | `L3_MOON_CHECK` + upstream `*_tests.blood` executed & PASS | `NOT_RUN` (`COLLECTED_NOT_RUN`) |
 | `L5_CROSS_TARGET_EXEC` | `L4_MOON_TEST` across `native`, `js`, `wasm`, `wasm-gc` | `NOT_RUN` |
 | `L6_OFFICIAL_PARITY` | `L5_CROSS_TARGET_EXEC` + differential parity vs pinned official Blood binary | `NOT_RUN` |
 
-CI enforces `docs/blood-official-pkgs-baseline.json` via `--baseline` so
-attained levels (`L2_TRANSPILE`), parsed/lowered production file & function
+CI enforces `docs/blood-official-pkgs-baseline.json` via `--baseline --mode require`
+so attained levels (`L3_MOON_CHECK`), parsed/lowered production file & function
 counts (`28` files / `779` functions), upstream test inventory (`233` tests),
-and per-target `moon check` error ceilings (`397` / `1,297` / `155`) cannot
-regress.
+and per-target `moon check` error ceilings (0) cannot regress. The same CI job
+also runs `scripts/verify_blood_official_pkgs_exec.mjs`: every generated package
+module is release-built on all four targets, and an external consumer module that
+imports only the generated package APIs passes its cbor/toml/lz4 tests on all
+four targets.
 
-## Baseline at bmoon `42e7322` (#61 follow-up)
+## Current status at bmoon `6f52d1e` (PR⑤ + PR⑥)
+
+`moon check --target <t>` reports **0 errors on all four targets** for the
+unmodified `pkg/cbor`, `pkg/toml`, and `pkg/lz4` (28 production files / 779
+functions). `OFFICIAL_TOTALS production_errors_sum_across_targets=0`
+(native warnings 121, js 124, wasm 121, wasm-gc 121). All three packages attain
+`L3_MOON_CHECK`; `L4_MOON_TEST` through `L6_OFFICIAL_PARITY` remain
+`COLLECTED_NOT_RUN` / `NOT_RUN`.
+
+Release builds: `moon build --target <t> --release` passes for all three
+generated package modules on `native`, `js`, `wasm`, and `wasm-gc` (12/12).
+External consumer: the independent `demo/official_consumer` module importing only
+`demo/cbor/cbor`, `demo/toml/toml`, and `demo/lz4/lz4` passes its 3 tests on all
+four targets (4/4 targets, 12/12 test runs).
+
+```sh
+node scripts/verify_blood_official_pkgs_exec.mjs \
+  --out-dir /tmp/blood-official-out \
+  --out-json /tmp/blood-official-exec.json
+# OFFICIAL_EXEC_SUMMARY status=PASS release_builds=12/12 consumer_targets=4/4
+```
+
+## Historical baseline at bmoon `42e7322` (#61 follow-up)
 
 `bmoon check --compat generic` passes for all three production inputs. The
 unmodified generated MoonBit fails `moon check` on all four targets at this
@@ -97,9 +128,9 @@ HEAD:
 | **Total** | **28** | **779** | **1,849** | **1,849** |
 
 At base `42e7322` the same script already reproduces 397 / 1,297 / 155, so
-#61's recorded 391 / 1,303 values are not reproducible at that base. They
-remain historical until PR⑥ updates the benchmark metadata. JS, wasm, and
-wasm-gc currently report the same error counts as native.
+#61's recorded 391 / 1,303 values are not reproducible at that base. They are
+historical baseline metadata; the current status above records 0 errors on all
+four targets.
 
 Upstream-test inventory (separate lane, not part of the production totals):
 
@@ -110,5 +141,6 @@ Upstream-test inventory (separate lane, not part of the production totals):
 | `pkg/lz4` | 6 | 104 | `COLLECTED_NOT_RUN` |
 | **Total** | **13** | **233** | `COLLECTED_NOT_RUN` |
 
-Until the generated modules type-check, paired ABBA timing, external consumer
-execution, and speed ratios remain `NOT_RUN` / `null`.
+Paired ABBA timing against the pinned official Blood binary and speed ratios
+remain `NOT_RUN` / `null` until L4–L6 execution is implemented; they are not
+claimed here.
