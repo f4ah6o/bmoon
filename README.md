@@ -36,7 +36,7 @@ node scripts/bmoon.mjs test --differential tests/fixtures/general/single_file --
 - `--compat generic` (default): pure general-purpose transpilation (never applies `blood-browser` JS package merges or test hoisting, even if a project defines `js`, `js.ast`, or `js.parse`).
 - `--compat blood-browser-js`: explicit compatibility mode for `blood-browser` / `f4ah6o/heme`.
 - Destructive-write protection (`BM4002`, exit code `2`): refuses to write into a non-empty directory that lacks a `.bmoon-generated` marker unless `--force` is passed.
-- Runtime dependency resolution: when generated code uses `@runtime`, `bmoon` emits both `moon.mod` (`import { "f4ah6o/bmoon@0.1.0", }`) and `moon.work` pointing to `--runtime-path` (defaults to the `bmoon` repo root).
+- Runtime dependency resolution: when generated code uses `@runtime`, `bmoon` emits both `moon.mod` (`import { "f4ah6o/bmoon@0.1.1", }`) and `moon.work` pointing to `--runtime-path` (defaults to the `bmoon` repo root).
 
 ### Diagnostic Codes
 
