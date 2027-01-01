@@ -30,16 +30,16 @@ pub const FNV32_BASIS : UInt32 = 2166136261U
 pub const FNV32_PRIME : UInt32 = 16777619U
 
 ///|
-pub fn fnv1a_from(start : UInt64, data : Array[Byte]) -> UInt64 {
+pub fn[A : ToByteArray] fnv1a_from(start : UInt64, data : A) -> UInt64 {
   let mut h = start
-  for b in data {
+  for b in data.to_byte_array() {
     h = (h ^ b.to_uint64()) * FNV_PRIME
   }
   h
 }
 
 ///|
-pub fn fnv1a(data : Array[Byte]) -> UInt64 {
+pub fn[A : ToByteArray] fnv1a(data : A) -> UInt64 {
   fnv1a_from(FNV_BASIS, data)
 }
 

@@ -1924,6 +1924,16 @@ fn emit_expr_with_hint_impl(
             }
             buf.write_string(".mut_view()")
           }
+        @ir.FixedArray(elem, _) => {
+          buf.write_char('[')
+          for i = 0; i < es.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
+          }
+          buf.write_char(']')
+        }
         @ir.Array(elem) => {
           let annot = match elem {
             @ir.U8 | @ir.U16 | @ir.I8 | @ir.I16 => true
@@ -3583,7 +3593,26 @@ fn collect_expr_mutations(
       collect_expr_mutations(
         inner, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
       )
-    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+    Binary(op, a, b) => {
+      if (op == "+=" || op == "-=" || op == "*=" || op == "/=" ||
+          op == "%=" || op == "=") &&
+        (match a {
+          Var(v) => {
+            last_uncond[v] = stmt_idx
+            true
+          }
+          _ => false
+        }) {
+        ()
+      }
+      collect_expr_mutations(
+        a, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+      collect_expr_mutations(
+        b, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
+      )
+    }
+    Index(a, b) | ArrayRepeat(a, b) => {
       collect_expr_mutations(
         a, stmt_idx, ctx, last_uncond, last_str_push, tuple_muts,
       )
@@ -7410,6 +7439,14 @@ fn emit_expr(
             }
             if meth == "push_str" && args.length() == 1 {
               buf.write_string("@runtime.bytes_push_str(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_hex_decoded" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_hex_decoded(")
               emit_expr(buf, recv, indent, ctx)
               buf.write_string(", ")
               emit_expr(buf, args[0].value, indent, ctx)
