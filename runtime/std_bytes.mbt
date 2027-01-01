@@ -21,12 +21,12 @@ pub(all) struct BytesBuf {
 
 ///|
 pub fn BytesBuf::new() -> BytesBuf {
-  { buf: [] }
+  { buf: [], }
 }
 
 ///|
 pub fn[T : BloodNum] BytesBuf::with_capacity(n : T) -> BytesBuf {
-  { buf: Array(capacity=n.blood_to_i32()) }
+  { buf: Array(capacity=n.blood_to_i32()), }
 }
 
 ///|
@@ -35,7 +35,7 @@ pub fn BytesBuf::view_of(self : BytesBuf) -> Array[Byte] {
 }
 
 ///|
-pub fn BytesBuf::truncate(self : BytesBuf, n : Int) -> Unit {
+pub fn BytesBuf::truncate(self : BytesBuf, n : Int32) -> Unit {
   while self.buf.length() > n {
     ignore(self.buf.pop())
   }
@@ -181,7 +181,11 @@ pub(all) struct SpareWriter {
 ///|
 pub fn SpareWriter::remaining(self : SpareWriter) -> UInt64 {
   let rem = self.cap - self.pos.val
-  if rem > 0 { rem.to_uint64() } else { 0UL }
+  if rem > 0 {
+    rem.to_uint64()
+  } else {
+    0UL
+  }
 }
 
 ///|
@@ -206,7 +210,10 @@ pub fn SpareWriter::push(self : SpareWriter, b : Byte) -> Unit {
 }
 
 ///|
-pub fn[B : ToByteArray] SpareWriter::push_bytes(self : SpareWriter, bs : B) -> Unit {
+pub fn[B : ToByteArray] SpareWriter::push_bytes(
+  self : SpareWriter,
+  bs : B,
+) -> Unit {
   for b in bs.to_byte_array() {
     self.push(b)
   }
@@ -221,7 +228,11 @@ pub fn SpareWriter::fill(self : SpareWriter, b : Byte, count : UInt64) -> Unit {
 }
 
 ///|
-pub fn SpareWriter::copy_within(self : SpareWriter, dist : UInt64, count : UInt64) -> Unit {
+pub fn SpareWriter::copy_within(
+  self : SpareWriter,
+  dist : UInt64,
+  count : UInt64,
+) -> Unit {
   let n = count.to_int()
   let d = dist.to_int()
   for _i in 0..<n {
@@ -237,7 +248,7 @@ pub fn write_spare_u8(
   want : UInt64,
   f : (SpareWriter) -> Unit raise,
 ) -> UInt64 raise {
-  let w : SpareWriter = { buf: [], pos: Ref(0), cap: want.to_int() }
+  let w : SpareWriter = { buf: [], pos: Ref(0), cap: want.to_int(), }
   f(w)
   let n = w.pos.val
   for i = 0; i < n; i = i + 1 {
@@ -267,7 +278,7 @@ pub fn BytesBuf::write_spare(
   n : UInt64,
   f : (SpareWriter) -> Unit,
 ) -> UInt64 {
-  let w : SpareWriter = { buf: [], pos: Ref(0), cap: n.to_int() }
+  let w : SpareWriter = { buf: [], pos: Ref(0), cap: n.to_int(), }
   f(w)
   let written = w.pos.val
   for i = 0; i < written; i = i + 1 {
@@ -300,7 +311,7 @@ pub fn BytesBuf::as_bytes(self : BytesBuf) -> Array[Byte] {
 }
 
 ///|
-pub fn BytesBuf::length(self : BytesBuf) -> Int {
+pub fn BytesBuf::length(self : BytesBuf) -> Int32 {
   self.buf.length()
 }
 
@@ -312,7 +323,7 @@ pub fn BytesBuf::to_str(self : BytesBuf) -> String {
   while i < n {
     try {
       let dec = bytes_decode_utf8_at(self.buf, i)
-      buf.write_char(Int::unsafe_to_char(dec.c.reinterpret_as_int()))
+      buf.write_char(Int32::unsafe_to_char(dec.c.reinterpret_as_int()))
       i = i + dec.len
     } catch {
       _ => {
@@ -359,36 +370,36 @@ pub fn bytes_to_array(b : Bytes) -> Array[Byte] {
 
 ///|
 pub trait ToByteArray {
-  to_byte_array(Self) -> Array[Byte]
+  fn to_byte_array(Self) -> Array[Byte]
 }
 
 ///|
-pub impl ToByteArray for Array[Byte] with to_byte_array(self) {
+pub impl ToByteArray for Array[Byte] with fn to_byte_array(self) {
   self
 }
 
 ///|
-pub impl ToByteArray for String with to_byte_array(self) {
+pub impl ToByteArray for String with fn to_byte_array(self) {
   bytes_of_str(self)
 }
 
 ///|
-pub impl ToByteArray for StringView with to_byte_array(self) {
+pub impl ToByteArray for StringView with fn to_byte_array(self) {
   bytes_of_str(self.to_owned())
 }
 
 ///|
-pub impl ToByteArray for Bytes with to_byte_array(self) {
+pub impl ToByteArray for Bytes with fn to_byte_array(self) {
   bytes_to_array(self)
 }
 
 ///|
-pub impl ToByteArray for BytesBuf with to_byte_array(self) {
+pub impl ToByteArray for BytesBuf with fn to_byte_array(self) {
   self.buf
 }
 
 ///|
-pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
+pub impl ToByteArray for FixedArray[Byte] with fn to_byte_array(self) {
   let out : Array[Byte] = Array(capacity=self.length())
   for i = 0; i < self.length(); i = i + 1 {
     out.push(self[i])
@@ -406,19 +417,59 @@ pub impl ToByteArray for MutArrayView[Byte] with fn to_byte_array(self) {
 }
 
 ///|
-pub trait ByteSink {
-  blood_push_bytes(Self, Array[Byte]) -> Unit
+pub trait ByteAt {
+  fn byte_at(Self, Int32) -> Byte
 }
 
 ///|
-pub impl ByteSink for Array[Byte] with blood_push_bytes(self, bs) {
+pub impl ByteAt for Array[Byte] with fn byte_at(self, i) {
+  self[i]
+}
+
+///|
+pub impl ByteAt for FixedArray[Byte] with fn byte_at(self, i) {
+  self[i]
+}
+
+///|
+pub impl ByteAt for MutArrayView[Byte] with fn byte_at(self, i) {
+  self[i]
+}
+
+///|
+pub impl ByteAt for Bytes with fn byte_at(self, i) {
+  self[i]
+}
+
+///|
+pub impl ByteAt for BytesBuf with fn byte_at(self, i) {
+  self.buf[i]
+}
+
+///|
+pub impl ByteAt for String with fn byte_at(self, i) {
+  bytes_of_str(self)[i]
+}
+
+///|
+pub impl ByteAt for StringView with fn byte_at(self, i) {
+  bytes_of_str(self.to_owned())[i]
+}
+
+///|
+pub trait ByteSink {
+  fn blood_push_bytes(Self, Array[Byte]) -> Unit
+}
+
+///|
+pub impl ByteSink for Array[Byte] with fn blood_push_bytes(self, bs) {
   for b in bs {
     self.push(b)
   }
 }
 
 ///|
-pub impl ByteSink for BytesBuf with blood_push_bytes(self, bs) {
+pub impl ByteSink for BytesBuf with fn blood_push_bytes(self, bs) {
   self.push_bytes(bs)
 }
 
@@ -439,16 +490,16 @@ pub fn[T : ToByteArray] to_byte_array(x : T) -> Array[Byte] {
 
 ///|
 pub trait BloodLen {
-  blood_len(Self) -> UInt64
+  fn blood_len(Self) -> UInt64
 }
 
 ///|
-pub impl[T] BloodLen for Array[T] with blood_len(self) {
+pub impl[T] BloodLen for Array[T] with fn blood_len(self) {
   self.length().to_uint64()
 }
 
 ///|
-pub impl[T] BloodLen for FixedArray[T] with blood_len(self) {
+pub impl[T] BloodLen for FixedArray[T] with fn blood_len(self) {
   self.length().to_uint64()
 }
 
@@ -503,32 +554,32 @@ pub fn[T : ToByteView] to_byte_view(x : T) -> MutArrayView[Byte] {
 }
 
 ///|
-pub impl BloodLen for Bytes with blood_len(self) {
+pub impl BloodLen for Bytes with fn blood_len(self) {
   self.length().to_uint64()
 }
 
 ///|
-pub impl BloodLen for BytesBuf with blood_len(self) {
+pub impl BloodLen for BytesBuf with fn blood_len(self) {
   self.buf.length().to_uint64()
 }
 
 ///|
-pub impl BloodLen for String with blood_len(self) {
+pub impl BloodLen for String with fn blood_len(self) {
   bytes_of_str(self).length().to_uint64()
 }
 
 ///|
-pub impl BloodLen for StringView with blood_len(self) {
+pub impl BloodLen for StringView with fn blood_len(self) {
   bytes_of_str(self.to_owned()).length().to_uint64()
 }
 
 ///|
-pub impl[K, V] BloodLen for Map[K, V] with blood_len(self) {
+pub impl[K, V] BloodLen for Map[K, V] with fn blood_len(self) {
   self.length().to_uint64()
 }
 
 ///|
-pub impl[T] BloodLen for Set[T] with blood_len(self) {
+pub impl[T] BloodLen for Set[T] with fn blood_len(self) {
   self.length().to_uint64()
 }
 
@@ -539,12 +590,12 @@ pub fn[T : BloodLen] len(x : T) -> UInt64 {
 
 ///|
 pub trait Sliceable {
-  blood_slice(Self, Int, Int) -> Self
-  blood_slice_from(Self, Int) -> Self
+  fn blood_slice(Self, Int32, Int32) -> Self
+  fn blood_slice_from(Self, Int32) -> Self
 }
 
 ///|
-pub impl[T] Sliceable for Array[T] with blood_slice(self, start, end) {
+pub impl[T] Sliceable for Array[T] with fn blood_slice(self, start, end) {
   let out : Array[T] = []
   let lo = if start < 0 { 0 } else { start }
   let hi = if end > self.length() { self.length() } else { end }
@@ -555,12 +606,12 @@ pub impl[T] Sliceable for Array[T] with blood_slice(self, start, end) {
 }
 
 ///|
-pub impl[T] Sliceable for Array[T] with blood_slice_from(self, start) {
+pub impl[T] Sliceable for Array[T] with fn blood_slice_from(self, start) {
   Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
-pub impl[T] Sliceable for FixedArray[T] with blood_slice(self, start, end) {
+pub impl[T] Sliceable for FixedArray[T] with fn blood_slice(self, start, end) {
   let lo = if start < 0 {
     0
   } else if start > self.length() {
@@ -583,12 +634,12 @@ pub impl[T] Sliceable for FixedArray[T] with blood_slice(self, start, end) {
 }
 
 ///|
-pub impl[T] Sliceable for FixedArray[T] with blood_slice_from(self, start) {
+pub impl[T] Sliceable for FixedArray[T] with fn blood_slice_from(self, start) {
   Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
-pub impl Sliceable for Bytes with blood_slice(self, start, end) {
+pub impl Sliceable for Bytes with fn blood_slice(self, start, end) {
   let lo = if start < 0 {
     0
   } else if start > self.length() {
@@ -608,12 +659,12 @@ pub impl Sliceable for Bytes with blood_slice(self, start, end) {
 }
 
 ///|
-pub impl Sliceable for Bytes with blood_slice_from(self, start) {
+pub impl Sliceable for Bytes with fn blood_slice_from(self, start) {
   Sliceable::blood_slice(self, start, self.length())
 }
 
 ///|
-fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
+fn utf8_slice_str(s : String, start : Int32, end : Int32) -> String {
   let bs = bytes_of_str(s)
   let n = bs.length()
   let lo = if start < 0 { 0 } else if start > n { n } else { start }
@@ -622,7 +673,7 @@ fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
   for i = lo; i < hi; i = i + 1 {
     sub.push(bs[i])
   }
-  let buf : BytesBuf = { buf: sub }
+  let buf : BytesBuf = { buf: sub, }
   buf.to_str()
 }
 
@@ -637,41 +688,41 @@ pub impl Sliceable for MutArrayView[Byte] with fn blood_slice_from(self, start) 
 }
 
 ///|
-pub impl Sliceable for String with blood_slice(self, start, end) {
+pub impl Sliceable for String with fn blood_slice(self, start, end) {
   utf8_slice_str(self, start, end)
 }
 
 ///|
-pub impl Sliceable for String with blood_slice_from(self, start) {
+pub impl Sliceable for String with fn blood_slice_from(self, start) {
   utf8_slice_str(self, start, bytes_of_str(self).length())
 }
 
 ///|
-pub impl Sliceable for StringView with blood_slice(self, start, end) {
+pub impl Sliceable for StringView with fn blood_slice(self, start, end) {
   let out = utf8_slice_str(self.to_owned(), start, end)
   out.clamped_view(start=0, end=out.length())
 }
 
 ///|
-pub impl Sliceable for StringView with blood_slice_from(self, start) {
+pub impl Sliceable for StringView with fn blood_slice_from(self, start) {
   let s = self.to_owned()
   let out = utf8_slice_str(s, start, bytes_of_str(s).length())
   out.clamped_view(start=0, end=out.length())
 }
 
 ///|
-pub fn[T : Sliceable] slice(x : T, start : Int, end : Int) -> T {
+pub fn[T : Sliceable] slice(x : T, start : Int32, end : Int32) -> T {
   x.blood_slice(start, end)
 }
 
 ///|
-pub fn[T : Sliceable] slice_from(x : T, start : Int) -> T {
+pub fn[T : Sliceable] slice_from(x : T, start : Int32) -> T {
   x.blood_slice_from(start)
 }
 
 ///|
-pub fn str_chars(s : String) -> Array[UInt] {
-  let out : Array[UInt] = []
+pub fn str_chars(s : String) -> Array[UInt32] {
+  let out : Array[UInt32] = []
   for ch in s {
     out.push(ch.to_int().reinterpret_as_uint())
   }
@@ -679,10 +730,7 @@ pub fn str_chars(s : String) -> Array[UInt] {
 }
 
 ///|
-pub fn[B : ToByteArray] bytes_rfind_byte_u64(
-  buf : B,
-  target : Byte,
-) -> UInt64? {
+pub fn[B : ToByteArray] bytes_rfind_byte_u64(buf : B, target : Byte) -> UInt64? {
   let bs = buf.to_byte_array()
   let mut i = bs.length() - 1
   while i >= 0 {
@@ -696,41 +744,41 @@ pub fn[B : ToByteArray] bytes_rfind_byte_u64(
 
 ///|
 pub trait ByteMutBuf {
-  blood_set_byte(Self, Int, Byte) -> Unit
+  fn blood_set_byte(Self, Int32, Byte) -> Unit
 }
 
 ///|
-pub impl ByteMutBuf for Array[Byte] with blood_set_byte(self, idx, b) {
+pub impl ByteMutBuf for Array[Byte] with fn blood_set_byte(self, idx, b) {
   self[idx] = b
 }
 
 ///|
-pub impl ByteMutBuf for FixedArray[Byte] with blood_set_byte(self, idx, b) {
+pub impl ByteMutBuf for FixedArray[Byte] with fn blood_set_byte(self, idx, b) {
   self[idx] = b
 }
 
 ///|
-pub impl ByteMutBuf for MutArrayView[Byte] with blood_set_byte(self, idx, b) {
+pub impl ByteMutBuf for MutArrayView[Byte] with fn blood_set_byte(self, idx, b) {
   self[idx] = b
 }
 
 ///|
 pub trait ByteBufLen {
-  blood_buf_len(Self) -> Int
+  fn blood_buf_len(Self) -> Int32
 }
 
 ///|
-pub impl ByteBufLen for Array[Byte] with blood_buf_len(self) {
+pub impl ByteBufLen for Array[Byte] with fn blood_buf_len(self) {
   self.length()
 }
 
 ///|
-pub impl ByteBufLen for FixedArray[Byte] with blood_buf_len(self) {
+pub impl ByteBufLen for FixedArray[Byte] with fn blood_buf_len(self) {
   self.length()
 }
 
 ///|
-pub impl ByteBufLen for MutArrayView[Byte] with blood_buf_len(self) {
+pub impl ByteBufLen for MutArrayView[Byte] with fn blood_buf_len(self) {
   self.length()
 }
 
@@ -770,8 +818,10 @@ pub fn[B : ToByteArray] enc_hex_str(b : B) -> String {
   let sb = StringBuilder()
   for byte in bs {
     let v = byte.to_int()
-    sb.write_char(Int::unsafe_to_char(hex.code_unit_at((v >> 4) & 0xf).to_int()))
-    sb.write_char(Int::unsafe_to_char(hex.code_unit_at(v & 0xf).to_int()))
+    sb.write_char(
+      Int32::unsafe_to_char(hex.code_unit_at((v >> 4) & 0xf).to_int()),
+    )
+    sb.write_char(Int32::unsafe_to_char(hex.code_unit_at(v & 0xf).to_int()))
   }
   sb.to_string()
 }
@@ -786,22 +836,22 @@ pub(all) enum Base64Mode {
 }
 
 ///|
-pub fn str_byte(s : String, i : Int) -> Byte {
+pub fn str_byte(s : String, i : Int32) -> Byte {
   bytes_of_str(s)[i]
 }
 
 ///|
 pub trait BloodStr {
-  blood_to_string(Self) -> String
+  fn blood_to_string(Self) -> String
 }
 
 ///|
-pub impl BloodStr for String with blood_to_string(self) {
+pub impl BloodStr for String with fn blood_to_string(self) {
   self
 }
 
 ///|
-pub impl BloodStr for StringView with blood_to_string(self) {
+pub impl BloodStr for StringView with fn blood_to_string(self) {
   self.to_owned()
 }
 
@@ -868,8 +918,8 @@ pub fn[K : Hash + Eq, V] map_push_entry(
 }
 
 ///|
-fn utf8_decode_cps(bs : Array[Byte]) -> Array[(Int, Int)] {
-  let out : Array[(Int, Int)] = []
+fn utf8_decode_cps(bs : Array[Byte]) -> Array[(Int32, Int32)] {
+  let out : Array[(Int32, Int32)] = []
   let n = bs.length().to_uint64()
   let mut i = 0UL
   while i < n {
@@ -889,7 +939,7 @@ fn utf8_decode_cps(bs : Array[Byte]) -> Array[(Int, Int)] {
 }
 
 ///|
-fn is_grapheme_extend(cp : Int) -> Bool {
+fn is_grapheme_extend(cp : Int32) -> Bool {
   (cp >= 0x0300 && cp <= 0x036f) ||
   (cp >= 0x1ab0 && cp <= 0x1aff) ||
   (cp >= 0x1dc0 && cp <= 0x1dff) ||
@@ -903,7 +953,7 @@ fn is_grapheme_extend(cp : Int) -> Bool {
 }
 
 ///|
-fn is_seg_ws(cp : Int) -> Bool {
+fn is_seg_ws(cp : Int32) -> Bool {
   cp == 0x20 ||
   cp == 0x09 ||
   cp == 0x0a ||
@@ -917,7 +967,7 @@ fn is_seg_ws(cp : Int) -> Bool {
 }
 
 ///|
-fn is_sentence_term(cp : Int) -> Bool {
+fn is_sentence_term(cp : Int32) -> Bool {
   cp == 0x2e ||
   cp == 0x21 ||
   cp == 0x3f ||
@@ -927,7 +977,7 @@ fn is_sentence_term(cp : Int) -> Bool {
 }
 
 ///|
-fn is_sentence_close(cp : Int) -> Bool {
+fn is_sentence_close(cp : Int32) -> Bool {
   cp == 0x22 ||
   cp == 0x27 ||
   cp == 0x29 ||
@@ -1050,7 +1100,11 @@ pub fn[S : BloodStr] fonts_grapheme_breaks(s : S) -> Array[UInt64] {
 }
 
 ///|
-fn bytes_find_sub(hay : Array[Byte], needle : Array[Byte], from : Int) -> Int? {
+fn bytes_find_sub(
+  hay : Array[Byte],
+  needle : Array[Byte],
+  from : Int32,
+) -> Int32? {
   let hlen = hay.length()
   let nlen = needle.length()
   if from < 0 || from > hlen {
@@ -1079,7 +1133,7 @@ fn bytes_find_sub(hay : Array[Byte], needle : Array[Byte], from : Int) -> Int? {
 }
 
 ///|
-fn bytes_rfind_sub(hay : Array[Byte], needle : Array[Byte]) -> Int? {
+fn bytes_rfind_sub(hay : Array[Byte], needle : Array[Byte]) -> Int32? {
   let hlen = hay.length()
   let nlen = needle.length()
   if nlen == 0 {
@@ -1185,11 +1239,11 @@ pub fn[S : BloodStr] str_strip_suffix(s : S, pat : String) -> String? {
 
 ///|
 pub trait BloodSaturatingSub {
-  blood_saturating_sub(Self, Self) -> Self
+  fn blood_saturating_sub(Self, Self) -> Self
 }
 
 ///|
-pub impl BloodSaturatingSub for UInt64 with blood_saturating_sub(self, other) {
+pub impl BloodSaturatingSub for UInt64 with fn blood_saturating_sub(self, other) {
   if self > other {
     self - other
   } else {
@@ -1198,7 +1252,7 @@ pub impl BloodSaturatingSub for UInt64 with blood_saturating_sub(self, other) {
 }
 
 ///|
-pub impl BloodSaturatingSub for UInt with blood_saturating_sub(self, other) {
+pub impl BloodSaturatingSub for UInt32 with fn blood_saturating_sub(self, other) {
   if self > other {
     self - other
   } else {
@@ -1207,7 +1261,7 @@ pub impl BloodSaturatingSub for UInt with blood_saturating_sub(self, other) {
 }
 
 ///|
-pub impl BloodSaturatingSub for Int with blood_saturating_sub(self, other) {
+pub impl BloodSaturatingSub for Int32 with fn blood_saturating_sub(self, other) {
   if self > other {
     self - other
   } else {
@@ -1222,11 +1276,11 @@ pub fn[T : BloodSaturatingSub] saturating_sub(a : T, b : T) -> T {
 
 ///|
 pub trait BloodSaturatingAdd {
-  blood_saturating_add(Self, Self) -> Self
+  fn blood_saturating_add(Self, Self) -> Self
 }
 
 ///|
-pub impl BloodSaturatingAdd for UInt64 with blood_saturating_add(self, other) {
+pub impl BloodSaturatingAdd for UInt64 with fn blood_saturating_add(self, other) {
   let max = 0xffff_ffff_ffff_ffffUL
   if other > max - self {
     max
@@ -1236,7 +1290,7 @@ pub impl BloodSaturatingAdd for UInt64 with blood_saturating_add(self, other) {
 }
 
 ///|
-pub impl BloodSaturatingAdd for UInt with blood_saturating_add(self, other) {
+pub impl BloodSaturatingAdd for UInt32 with fn blood_saturating_add(self, other) {
   let max = 0xffff_ffffU
   if other > max - self {
     max
@@ -1246,7 +1300,7 @@ pub impl BloodSaturatingAdd for UInt with blood_saturating_add(self, other) {
 }
 
 ///|
-pub impl BloodSaturatingAdd for Int with blood_saturating_add(self, other) {
+pub impl BloodSaturatingAdd for Int32 with fn blood_saturating_add(self, other) {
   let s = self.to_int64() + other.to_int64()
   if s > 2147483647L {
     2147483647
@@ -1307,7 +1361,10 @@ pub fn str_lines(s : String) -> Array[String] {
 }
 
 ///|
-pub fn[B : ByteSink, C : BloodNum] bytes_push_scalar(dst : B, cp_val : C) -> Unit {
+pub fn[B : ByteSink, C : BloodNum] bytes_push_scalar(
+  dst : B,
+  cp_val : C,
+) -> Unit {
   let cp = cp_val.blood_to_i32()
   let bs : Array[Byte] = []
   if cp <= 0x7f {
@@ -1330,50 +1387,51 @@ pub fn[B : ByteSink, C : BloodNum] bytes_push_scalar(dst : B, cp_val : C) -> Uni
 
 ///|
 pub trait BloodClone {
-  blood_clone(Self) -> Self
+  fn blood_clone(Self) -> Self
 }
 
 ///|
-pub impl BloodClone for String with blood_clone(self) {
+pub impl BloodClone for String with fn blood_clone(self) {
   self
 }
 
 ///|
-pub impl BloodClone for StringView with blood_clone(self) {
+pub impl BloodClone for StringView with fn blood_clone(self) {
   self
 }
 
 ///|
-pub impl BloodClone for BigInt with blood_clone(self) {
+pub impl BloodClone for BigInt with fn blood_clone(self) {
   self
 }
 
 ///|
-pub impl BloodClone for BytesBuf with blood_clone(self) {
-  { buf: self.buf.copy() }
+pub impl BloodClone for BytesBuf with fn blood_clone(self) {
+  { buf: self.buf.copy(), }
 }
 
 ///|
-pub impl[T] BloodClone for Array[T] with blood_clone(self) {
+pub impl[T] BloodClone for Array[T] with fn blood_clone(self) {
   self.copy()
 }
 
 ///|
-pub impl[T] BloodClone for FixedArray[T] with blood_clone(self) {
+pub impl[T] BloodClone for FixedArray[T] with fn blood_clone(self) {
   self.copy()
 }
 
 ///|
-pub impl[K, V] BloodClone for Map[K, V] with blood_clone(self) {
+pub impl[K, V] BloodClone for Map[K, V] with fn blood_clone(self) {
   self.copy()
 }
 
 ///|
-pub impl[T] BloodClone for Set[T] with blood_clone(self) {
+pub impl[T] BloodClone for Set[T] with fn blood_clone(self) {
   self.copy()
 }
 
-pub impl[T] BloodClone for T? with blood_clone(self) {
+///|
+pub impl[T] BloodClone for T? with fn blood_clone(self) {
   self
 }
 
@@ -1423,12 +1481,12 @@ pub impl BloodClone for Float with fn blood_clone(self) {
 }
 
 ///|
-pub impl[A, B] BloodClone for (A, B) with blood_clone(self) {
+pub impl[A, B] BloodClone for (A, B) with fn blood_clone(self) {
   self
 }
 
 ///|
-pub impl[A, B, C] BloodClone for (A, B, C) with blood_clone(self) {
+pub impl[A, B, C] BloodClone for (A, B, C) with fn blood_clone(self) {
   self
 }
 
@@ -1449,21 +1507,19 @@ pub fn[T : BloodClone] blood_clone(x : T) -> T {
 ///|
 pub fn[T : ToByteArray] text_from_utf8_lossy(b : T) -> String {
   let bs = b.to_byte_array()
-  let buf : BytesBuf = { buf: bs }
+  let buf : BytesBuf = { buf: bs, }
   buf.to_str()
 }
 
 ///|
-pub fn[T : ToByteArray] text_from_utf8_slice(
-  b : T,
-) -> String raise Malformed {
+pub fn[T : ToByteArray] text_from_utf8_slice(b : T) -> String raise Malformed {
   let bs = b.to_byte_array()
   let n = bs.length().to_uint64()
   let mut i = 0UL
   while i < n {
     i = i + bytes_utf8_step(bs, i)
   }
-  let buf : BytesBuf = { buf: bs }
+  let buf : BytesBuf = { buf: bs, }
   buf.to_str()
 }
 
@@ -1505,7 +1561,7 @@ pub fn[A : ToByteArray, B : ToByteArray] bytes_eq(a : A, b : B) -> Bool {
 
 ///|
 pub(all) struct Utf8Decoded {
-  c : UInt
+  c : UInt32
   len : UInt64
 }
 
@@ -1515,7 +1571,10 @@ pub impl BloodLen for Utf8Decoded with fn blood_len(self) {
 }
 
 ///|
-pub fn[B : ToByteArray] bytes_utf8_step(b : B, i : UInt64) -> UInt64 raise Malformed {
+pub fn[B : ToByteArray] bytes_utf8_step(
+  b : B,
+  i : UInt64,
+) -> UInt64 raise Malformed {
   bytes_utf8_step_arr(b.to_byte_array(), i)
 }
 
@@ -1618,90 +1677,84 @@ fn bytes_decode_utf8_at_arr(
     ((b[idx + 2].to_int() & 0x3f) << 6) |
     (b[idx + 3].to_int() & 0x3f)
   }
-  { c: cp.reinterpret_as_uint(), len: step }
+  { c: cp.reinterpret_as_uint(), len: step, }
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u16_le(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_int()
-  let b1 = bs[off + 1].to_int()
+  let b0 = ByteAt::byte_at(buf, off).to_int()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_int()
   (b0 | (b1 << 8)).to_uint16()
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_le(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u32_le(
   buf : B,
   offset : T,
-) -> UInt {
-  let bs = buf.to_byte_array()
+) -> UInt32 {
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
+  let b2 = ByteAt::byte_at(buf, off + 2).to_uint()
+  let b3 = ByteAt::byte_at(buf, off + 3).to_uint()
   b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_le(
+pub fn[B : ByteAt + BloodLen, T : BloodNum] bytes_load_u64_le(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = BloodLen::blood_len(buf).to_int()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = acc | (bs[off + i].to_uint64() << (i * 8))
+      acc = acc | (ByteAt::byte_at(buf, off + i).to_uint64() << (i * 8))
     }
   }
   acc
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_be(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u16_be(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
   ((b0 << 8) | b1).to_uint16()
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_be(
+pub fn[B : ByteAt, T : BloodNum] bytes_load_u32_be(
   buf : B,
   offset : T,
 ) -> UInt32 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = ByteAt::byte_at(buf, off).to_uint()
+  let b1 = ByteAt::byte_at(buf, off + 1).to_uint()
+  let b2 = ByteAt::byte_at(buf, off + 2).to_uint()
+  let b3 = ByteAt::byte_at(buf, off + 3).to_uint()
   (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
 }
 
 ///|
-pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_be(
+pub fn[B : ByteAt + BloodLen, T : BloodNum] bytes_load_u64_be(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = BloodLen::blood_len(buf).to_int()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = (acc << 8) | bs[off + i].to_uint64()
+      acc = (acc << 8) | ByteAt::byte_at(buf, off + i).to_uint64()
     }
   }
   acc
@@ -1735,7 +1788,11 @@ pub fn[B : ToByteArray] bytes_validate_utf8(b : B) -> Unit raise Malformed {
 }
 
 ///|
-pub fn bytes_store_u32_le(buf : Array[Byte], offset : Int, val : UInt) -> Unit {
+pub fn bytes_store_u32_le(
+  buf : Array[Byte],
+  offset : Int32,
+  val : UInt32,
+) -> Unit {
   buf[offset] = (val & 0xffU).to_byte()
   buf[offset + 1] = ((val >> 8) & 0xffU).to_byte()
   buf[offset + 2] = ((val >> 16) & 0xffU).to_byte()
@@ -1743,7 +1800,7 @@ pub fn bytes_store_u32_le(buf : Array[Byte], offset : Int, val : UInt) -> Unit {
 }
 
 ///|
-pub fn bytes_find_byte(buf : Array[Byte], target : Byte) -> Int? {
+pub fn bytes_find_byte(buf : Array[Byte], target : Byte) -> Int32? {
   for i = 0; i < buf.length(); i = i + 1 {
     if buf[i] == target {
       return Some(i)
@@ -1753,7 +1810,7 @@ pub fn bytes_find_byte(buf : Array[Byte], target : Byte) -> Int? {
 }
 
 ///|
-pub fn bytes_rfind_byte(buf : Array[Byte], target : Byte) -> Int? {
+pub fn bytes_rfind_byte(buf : Array[Byte], target : Byte) -> Int32? {
   let mut i = buf.length() - 1
   while i >= 0 {
     if buf[i] == target {
@@ -1793,10 +1850,8 @@ pub fn[T : BloodNum] text_repeat_num(s : String, count : T) -> String {
 ///|
 pub fn[T : BloodNum] text_decode_char(s : String, i : T) -> Utf8Decoded {
   let bs = bytes_of_str(s)
-  try {
-    bytes_decode_utf8_at(bs, i.blood_to_u64())
-  } catch {
-    _ => { c: 0xFFFDU, len: 1UL }
+  bytes_decode_utf8_at(bs, i.blood_to_u64()) catch {
+    _ => { c: 0xFFFDU, len: 1UL, }
   }
 }
 
@@ -1905,11 +1960,15 @@ fn url_is_scheme_start(c : Char) -> Bool {
 
 ///|
 fn url_is_scheme_char(c : Char) -> Bool {
-  url_is_scheme_start(c) || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'
+  url_is_scheme_start(c) ||
+  (c >= '0' && c <= '9') ||
+  c == '+' ||
+  c == '-' ||
+  c == '.'
 }
 
 ///|
-fn url_scheme_len(s : String) -> Int {
+fn url_scheme_len(s : String) -> Int32 {
   let chars = s.to_array()
   let n = chars.length()
   if n == 0 || !url_is_scheme_start(chars[0]) {
@@ -2056,7 +2115,7 @@ pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
       None => b.text
     }
     let text = base_no_frag + r
-    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text }
+    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text, }
   }
   if r.has_prefix("?") {
     let base_no_frag = match str_find(b.text, "#") {
@@ -2068,7 +2127,7 @@ pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
       None => base_no_frag
     }
     let text = base_no_qf + r
-    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text }
+    return { scheme: b.scheme, host: b.host, path: b.path, raw: text, text, }
   }
   let (r_path, r_query, r_frag) = url_split_qf(r)
   let norm_path = if r_path.has_prefix("/") {
@@ -2081,7 +2140,7 @@ pub fn url_resolve(base : String, rel : String) -> ParsedUrl raise Malformed {
     url_remove_dot_segments(base_dir + r_path)
   }
   let text = origin + norm_path + r_query + r_frag
-  { scheme: b.scheme, host: b.host, path: norm_path, raw: text, text }
+  { scheme: b.scheme, host: b.host, path: norm_path, raw: text, text, }
 }
 
 ///|
@@ -2141,7 +2200,7 @@ pub fn[B : ToByteArray, S : BloodNum, E : BloodNum] bytes_find_byte_range(
 pub fn[B : ByteMutBuf, T : BloodNum] bytes_store_u32_le_slice(
   buf : B,
   offset : T,
-  val : UInt,
+  val : UInt32,
 ) -> Unit {
   let off = offset.blood_to_i32()
   buf.blood_set_byte(off, (val & 0xffU).to_byte())
@@ -2304,12 +2363,15 @@ pub fn[T, I : BloodNum] array_consume(arr : Array[T], count : I) -> Unit {
 }
 
 ///|
-pub fn[T] slice_sort_unstable_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Unit {
+pub fn[T] slice_sort_unstable_by(
+  arr : Array[T],
+  cmp : (T, T) -> Ordering,
+) -> Unit {
   array_sort_by(arr, cmp)
 }
 
 ///|
-pub fn[T] slice_get_opt(xs : MutArrayView[T], idx : Int) -> T? {
+pub fn[T] slice_get_opt(xs : MutArrayView[T], idx : Int32) -> T? {
   if idx >= 0 && idx < xs.length() {
     Some(xs[idx])
   } else {
@@ -2350,11 +2412,7 @@ pub fn[B : ByteMutBuf + ByteBufLen, S : ToByteArray, T : BloodNum, U : BloodNum]
   } else {
     0
   }
-  let n = if ss.length() < span {
-    ss.length()
-  } else {
-    span
-  }
+  let n = if ss.length() < span { ss.length() } else { span }
   let n = if room < n { room } else { n }
   for i = 0; i < n; i = i + 1 {
     ByteMutBuf::blood_set_byte(dst, lo + i, ss[i])
@@ -2374,23 +2432,22 @@ pub fn[T : BloodNum] u64_saturating_mul(a : T, b : T) -> UInt64 {
 }
 
 ///|
-fn sha256_rotr(x : UInt, n : Int) -> UInt {
+fn sha256_rotr(x : UInt32, n : Int32) -> UInt32 {
   (x >> n) | (x << (32 - n))
 }
 
 ///|
-let sha256_k : FixedArray[UInt] = [
-  0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U,
-  0x923f82a4U, 0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
-  0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U, 0xe49b69c1U, 0xefbe4786U,
-  0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
-  0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U,
-  0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
-  0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U, 0xa2bfe8a1U, 0xa81a664bU,
-  0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
-  0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU,
-  0x5b9cca4fU, 0x682e6ff3U, 0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
-  0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U,
+let sha256_k : FixedArray[UInt32] = [
+  0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U,
+  0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU,
+  0x9bdc06a7U, 0xc19bf174U, 0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU,
+  0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU, 0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
+  0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU,
+  0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U, 0xa2bfe8a1U, 0xa81a664bU,
+  0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U, 0x19a4c116U,
+  0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+  0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U,
+  0xc67178f2U,
 ]
 
 ///|
@@ -2412,7 +2469,7 @@ pub fn[B : ToByteArray] crypto_sha256(b : B) -> Array[Byte] {
   let mut h5 = 0x9b05688cU
   let mut h6 = 0x1f83d9abU
   let mut h7 = 0x5be0cd19U
-  let w : FixedArray[UInt] = FixedArray::make(64, 0U)
+  let w : FixedArray[UInt32] = FixedArray::make(64, 0U)
   let mut off = 0
   while off < msg.length() {
     for i = 0; i < 16; i = i + 1 {
@@ -2502,8 +2559,7 @@ pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
     let after = slice_from(main, 2)
     let (authority, raw_path) = match str_find(after, "/") {
       Some(si) => (slice(after, 0, si.to_int()), slice_from(after, si.to_int()))
-      None =>
-        (after, if url_is_special_scheme(scheme) { "/" } else { "" })
+      None => (after, if url_is_special_scheme(scheme) { "/" } else { "" })
     }
     let norm_path = if raw_path.length() > 0 {
       url_remove_dot_segments(raw_path)
@@ -2512,7 +2568,7 @@ pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
     }
     let host = url_extract_host(authority)
     let text = scheme + "://" + authority + norm_path + query + frag
-    { scheme, host, path: norm_path, raw: text, text }
+    { scheme, host, path: norm_path, raw: text, text, }
   } else {
     let norm_path = if main.has_prefix("/") {
       url_remove_dot_segments(main)
@@ -2520,7 +2576,7 @@ pub fn url_parse(s : String) -> ParsedUrl raise Malformed {
       main
     }
     let text = scheme + ":" + norm_path + query + frag
-    { scheme, host: "", path: norm_path, raw: text, text }
+    { scheme, host: "", path: norm_path, raw: text, text, }
   }
 }
 
@@ -2530,7 +2586,7 @@ pub fn mem_trim_heap() -> Unit {
 }
 
 ///|
-pub fn text_repeat(s : String, count : Int) -> String {
+pub fn text_repeat(s : String, count : Int32) -> String {
   let buf = StringBuilder()
   for i = 0; i < count; i = i + 1 {
     buf.write_string(s)
@@ -2555,7 +2611,7 @@ pub fn text_ascii_lower(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
     if ch >= 'A' && ch <= 'Z' {
-      buf.write_char(Int::unsafe_to_char(ch.to_int() + 32))
+      buf.write_char(Int32::unsafe_to_char(ch.to_int() + 32))
     } else {
       buf.write_char(ch)
     }
@@ -2572,7 +2628,7 @@ pub fn[T : BloodNum] text_from_scalar(cp : T) -> String {
     0xfffd
   }
   let buf = StringBuilder()
-  buf.write_char(Int::unsafe_to_char(safe))
+  buf.write_char(Int32::unsafe_to_char(safe))
   buf.to_string()
 }
 
@@ -2618,7 +2674,7 @@ pub fn[T] array_append_move(dst : Array[T], src : Array[T]) -> Unit {
 }
 
 ///|
-fn utf16_order_key(cu : Int) -> Int {
+fn utf16_order_key(cu : Int32) -> Int32 {
   if cu >= 0xd800 && cu <= 0xdfff {
     cu + 0x2000
   } else if cu >= 0xe000 {
@@ -2629,7 +2685,7 @@ fn utf16_order_key(cu : Int) -> Int {
 }
 
 ///|
-pub fn str_cmp_lex(a : String, b : String) -> Int {
+pub fn str_cmp_lex(a : String, b : String) -> Int32 {
   let la = a.length()
   let lb = b.length()
   let n = if la < lb { la } else { lb }
@@ -2665,76 +2721,76 @@ pub fn[A : BloodStr, B : BloodStr] str_ge(a : A, b : B) -> Bool {
 
 ///|
 pub trait BloodCmp {
-  blood_cmp_int(Self, Self) -> Int
+  fn blood_cmp_int(Self, Self) -> Int32
 }
 
 ///|
-pub impl BloodCmp for String with blood_cmp_int(self, other) {
+pub impl BloodCmp for String with fn blood_cmp_int(self, other) {
   str_cmp_lex(self, other)
 }
 
 ///|
-pub impl BloodCmp for StringView with blood_cmp_int(self, other) {
+pub impl BloodCmp for StringView with fn blood_cmp_int(self, other) {
   str_cmp_lex(self.to_owned(), other.to_owned())
 }
 
 ///|
-pub impl BloodCmp for Int with blood_cmp_int(self, other) {
+pub impl BloodCmp for Int32 with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Int64 with blood_cmp_int(self, other) {
+pub impl BloodCmp for Int64 with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for UInt with blood_cmp_int(self, other) {
+pub impl BloodCmp for UInt32 with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for UInt64 with blood_cmp_int(self, other) {
+pub impl BloodCmp for UInt64 with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for UInt16 with blood_cmp_int(self, other) {
+pub impl BloodCmp for UInt16 with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Byte with blood_cmp_int(self, other) {
+pub impl BloodCmp for Byte with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Double with blood_cmp_int(self, other) {
+pub impl BloodCmp for Double with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Float with blood_cmp_int(self, other) {
+pub impl BloodCmp for Float with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Bool with blood_cmp_int(self, other) {
+pub impl BloodCmp for Bool with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Char with blood_cmp_int(self, other) {
+pub impl BloodCmp for Char with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for BigInt with blood_cmp_int(self, other) {
+pub impl BloodCmp for BigInt with fn blood_cmp_int(self, other) {
   self.compare(other)
 }
 
 ///|
-pub impl BloodCmp for Array[Byte] with blood_cmp_int(self, other) {
+pub impl BloodCmp for Array[Byte] with fn blood_cmp_int(self, other) {
   let n = if self.length() < other.length() {
     self.length()
   } else {
@@ -2750,7 +2806,7 @@ pub impl BloodCmp for Array[Byte] with blood_cmp_int(self, other) {
 }
 
 ///|
-pub impl BloodCmp for MutArrayView[Byte] with blood_cmp_int(self, other) {
+pub impl BloodCmp for MutArrayView[Byte] with fn blood_cmp_int(self, other) {
   let n = if self.length() < other.length() {
     self.length()
   } else {
@@ -2766,7 +2822,7 @@ pub impl BloodCmp for MutArrayView[Byte] with blood_cmp_int(self, other) {
 }
 
 ///|
-pub impl BloodCmp for Bytes with blood_cmp_int(self, other) {
+pub impl BloodCmp for Bytes with fn blood_cmp_int(self, other) {
   let n = if self.length() < other.length() {
     self.length()
   } else {
@@ -2782,7 +2838,7 @@ pub impl BloodCmp for Bytes with blood_cmp_int(self, other) {
 }
 
 ///|
-pub impl[A : BloodCmp, B : BloodCmp] BloodCmp for (A, B) with blood_cmp_int(
+pub impl[A : BloodCmp, B : BloodCmp] BloodCmp for (A, B) with fn blood_cmp_int(
   self,
   other,
 ) {
@@ -2866,11 +2922,7 @@ pub fn bytes_each_line(
     while end < n && src[end] != b'\n' {
       end = end + 1
     }
-    let line_end = if end > at && src[end - 1] == b'\r' {
-      end - 1
-    } else {
-      end
-    }
+    let line_end = if end > at && src[end - 1] == b'\r' { end - 1 } else { end }
     let line : Array[Byte] = Array(capacity=line_end - at)
     for i = at; i < line_end; i = i + 1 {
       line.push(src[i])
@@ -2883,11 +2935,13 @@ pub fn bytes_each_line(
 ///|
 pub fn os_filter(f : (Array[Byte], BytesBuf) -> Unit) -> Unit {
   ignore(f)
-  abort("bmoon: std.os.filter is unsupported in Pure MoonBit runtime (no host stdin/stdout stream)")
+  abort(
+    "bmoon: std.os.filter is unsupported in Pure MoonBit runtime (no host stdin/stdout stream)",
+  )
 }
 
 ///|
-pub fn[T] vec_get_cloned(v : Array[T], idx : Int) -> T? {
+pub fn[T] vec_get_cloned(v : Array[T], idx : Int32) -> T? {
   if idx >= 0 && idx < v.length() {
     Some(v[idx])
   } else {
@@ -2905,8 +2959,13 @@ pub fn[B : ToByteArray] json_encoded_len(bytes : B) -> UInt64 {
   let bs = bytes.to_byte_array()
   let mut n = 2UL
   for b in bs {
-    if b == b'"' || b == b'\\' || b == b'\n' || b == b'\r' || b == b'\t' ||
-      b == b'\x08' || b == b'\x0c' {
+    if b == b'"' ||
+      b == b'\\' ||
+      b == b'\n' ||
+      b == b'\r' ||
+      b == b'\t' ||
+      b == b'\x08' ||
+      b == b'\x0c' {
       n = n + 2UL
     } else if b < b'\x20' {
       n = n + 6UL
@@ -2969,7 +3028,10 @@ fn[D : ByteSink] json_push_escaped(out : D, bs : Array[Byte]) -> Unit {
 }
 
 ///|
-pub fn[D : ByteSink, B : ToByteArray] json_push_str_bytes(out : D, bytes : B) -> Unit {
+pub fn[D : ByteSink, B : ToByteArray] json_push_str_bytes(
+  out : D,
+  bytes : B,
+) -> Unit {
   json_push_escaped(out, bytes.to_byte_array())
 }
 
