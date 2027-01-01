@@ -128,7 +128,6 @@ fn is_byte_slice_std_arg(dotted : String, arg_index : Int32) -> Bool {
     "std.bytes.validate_utf8" | "std.bytes.is_valid_utf8" => arg_index == 0
     "std.bytes.to_str" | "std.bytes.utf8_step" | "std.bytes.decode_utf8_at" =>
       arg_index == 0
-    "std.bytes.of_str" => arg_index == 0
     _ => false
   }
 }
@@ -3371,12 +3370,23 @@ fn bind_pat_var_types_scoped(
             )
             return
           }
-          _ => ()
+          other =>
+            match rscrut {
+              @ir.Named("Result", [_, err_t]) if err_t != @ir.Infer => {
+                bind_pat_var_types_scoped(other, err_t, ctx, undo)
+                return
+              }
+              _ => ()
+            }
         }
       }
       if vname == "Some" && args.length() == 1 {
         match rscrut {
           @ir.Option(inner) => {
+            bind_pat_var_types_scoped(args[0], inner, ctx, undo)
+            return
+          }
+          @ir.Named("Option", [inner]) => {
             bind_pat_var_types_scoped(args[0], inner, ctx, undo)
             return
           }
@@ -5538,7 +5548,10 @@ fn emit_pattern_scoped(
   ctx : EmitCtx,
 ) -> Unit {
   let prev = ctx.pat_enum_hint.val
-  ctx.pat_enum_hint.val = pattern_enum_hint_for_type(ty, ctx)
+  let h = pattern_enum_hint_for_type(ty, ctx)
+  if h.length() > 0 {
+    ctx.pat_enum_hint.val = h
+  }
   emit_pattern(buf, pat, ctx)
   ctx.pat_enum_hint.val = prev
 }
@@ -6251,6 +6264,7 @@ fn collect_errors_expr(
     }
     @ir.Propagate(inner) | @ir.Unary(_, inner) | @ir.Cast(inner, _) =>
       collect_errors_expr(inner, ctx, out)
+    @ir.IsPattern(inner, _) => collect_errors_expr(inner, ctx, out)
     @ir.Field(inner, _) | @ir.Assert(inner) | @ir.TryResult(inner) =>
       collect_errors_expr(inner, ctx, out)
     @ir.Raise(inner) | @ir.Perform(inner) => {
@@ -7957,11 +7971,22 @@ fn emit_expr(
           }
           if meth == "insert" && args.length() == 2 {
             emit_operand_expr(buf, recv, indent, ctx)
-            buf.write_string(".set(")
-            emit_expr(buf, args[0].value, indent, ctx)
-            buf.write_string(", ")
-            emit_expr(buf, args[1].value, indent, ctx)
-            buf.write_char(')')
+            match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+              @ir.Array(_) | @ir.FixedArray(_, _) | @ir.Slice(_) => {
+                buf.write_string(".set(@runtime.to_i32(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string("), ")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_char(')')
+              }
+              _ => {
+                buf.write_string(".set(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string(", ")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_char(')')
+              }
+            }
             return
           }
           if meth == "lookup" && args.length() == 1 {
@@ -9713,7 +9738,7 @@ fn emit_expr(
       emit_expr(buf, inner, indent, ctx)
       buf.write_string(" is ")
       let prev_pat_hint = ctx.pat_enum_hint.val
-      let ph = enum_hint_from_type(infer_expr_type(inner, ctx), ctx)
+      let ph = pattern_enum_hint_for_type(infer_expr_type(inner, ctx), ctx)
       ctx.pat_enum_hint.val = ph
       match pat {
         PatOr(_) => {
@@ -10581,7 +10606,15 @@ fn emit_expr(
                 buf.write_string(" as ")
                 buf.write_string(escape_ident(ename))
                 buf.write_string(" => ")
+                let ce_undo : Array[(String, @ir.TypeRef?)] = []
+                scoped_var_set(
+                  ctx.var_types,
+                  ce_undo,
+                  ename,
+                  @ir.Named(en, []),
+                )
                 emit_expr(buf, arm.body, indent + 1, ctx)
+                restore_var_scope(ctx.var_types, ce_undo)
                 buf.write_char('\n')
               }
               has_catch_all = false
@@ -10680,8 +10713,7 @@ fn emit_expr(
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Ok(_v) => _v; Err(_e) => raise _e })")
           }
-          @ir.Option(_) | @ir.Infer if ctx.cur_fn_returns_option &&
-            !ctx.cur_fn_has_errors => {
+          @ir.Option(_) | @ir.Infer if ctx.cur_fn_returns_option => {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Some(_v) => _v; None => ")
