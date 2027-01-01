@@ -10,7 +10,7 @@ production scope only (`package.blood` and `*_tests.blood` excluded). All runs u
 | --- | ---: | ---: | ---: | ---: |
 | cbor | 7 | 275 | 397 | 0 |
 | lz4 | 4 | 64 | 155 | 0 |
-| toml | 17 | 440 | 1,297 | 25 |
+| toml | 17 | 440 | 1,297 | 9 |
 
 The same counts hold on `js`, `wasm`, and `wasm-gc`. LZ4 and CBOR type-check on
 all four targets. TOML residual is tracked for PR⑤ and listed below.
@@ -58,7 +58,7 @@ all four targets. TOML residual is tracked for PR⑤ and listed below.
 
 ## TOML residual (PR⑤)
 
-The remaining 25 TOML errors are concentrated in:
+The remaining 9 TOML errors are concentrated in:
 - ambiguous `Applied`/`Table`/`Array`/`Bool`/`Float` patterns without enough
   expected-type information (`OpStep`, `Child`, `Value`, `ScalarToken`);
 - Option/`??` inference on `UInt64?` values;

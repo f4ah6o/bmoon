@@ -406,6 +406,28 @@ fn alpha_rename_block(
 }
 
 ///|
+fn alpha_rename_and_expr(
+  expr : Expr,
+  ctx : OptCtx,
+  env : Map[String, String],
+) -> Expr {
+  match expr {
+    Binary("&&", a, b) =>
+      Binary(
+        "&&",
+        alpha_rename_and_expr(a, ctx, env),
+        alpha_rename_and_expr(b, ctx, env),
+      )
+    IsPattern(inner, pat) =>
+      IsPattern(
+        alpha_rename_expr(inner, ctx, env),
+        alpha_rename_pattern(pat, ctx, env),
+      )
+    _ => alpha_rename_expr(expr, ctx, env)
+  }
+}
+
+///|
 fn alpha_rename_expr(
   expr : Expr,
   ctx : OptCtx,
@@ -419,11 +441,19 @@ fn alpha_rename_expr(
       }
     Unary(op, inner) => Unary(op, alpha_rename_expr(inner, ctx, env))
     Binary(op, a, b) =>
-      Binary(
-        op,
-        alpha_rename_expr(a, ctx, env),
-        alpha_rename_expr(b, ctx, env),
-      )
+      if op == "&&" {
+        Binary(
+          op,
+          alpha_rename_and_expr(a, ctx, env),
+          alpha_rename_and_expr(b, ctx, env),
+        )
+      } else {
+        Binary(
+          op,
+          alpha_rename_expr(a, ctx, env),
+          alpha_rename_expr(b, ctx, env),
+        )
+      }
     Call(callee, targs, args) => {
       let new_callee = alpha_rename_expr(callee, ctx, env)
       let new_args : Array[CallArg] = []
