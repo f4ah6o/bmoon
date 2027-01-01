@@ -199,13 +199,13 @@ fn f64_format_blood_shortest(x : Double, point_zero : Bool) -> String {
   while lead + 1 < dg.length() && dg.code_unit_at(lead) == '0'.to_int().to_uint16() {
     lead = lead + 1
   }
-  dg = dg.substring(start=lead)
+  dg = dg[lead:].to_owned()
   let point = dg.length() - frac_digits + exp10
   let mut klen = dg.length()
   while klen > 1 && dg.code_unit_at(klen - 1) == '0'.to_int().to_uint16() {
     klen = klen - 1
   }
-  let sig = dg.substring(end=klen)
+  let sig = dg[:klen].to_owned()
   let out = StringBuilder()
   if neg {
     out.write_char('-')
@@ -223,9 +223,9 @@ fn f64_format_blood_shortest(x : Double, point_zero : Bool) -> String {
         out.write_string(".0")
       }
     } else {
-      out.write_string(sig.substring(end=point))
+      out.write_string(sig[:point].to_owned())
       out.write_char('.')
-      out.write_string(sig.substring(start=point))
+      out.write_string(sig[point:].to_owned())
     }
   } else if point <= 0 && -point <= 3 {
     out.write_string("0.")
@@ -239,7 +239,7 @@ fn f64_format_blood_shortest(x : Double, point_zero : Bool) -> String {
     out.write_char(sig.code_unit_at(0).unsafe_to_char())
     if n > 1 {
       out.write_char('.')
-      out.write_string(sig.substring(start=1))
+      out.write_string(sig[1:].to_owned())
     }
     out.write_char('e')
     let e = point - 1
