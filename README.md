@@ -93,6 +93,17 @@ Machine-readable and human-readable compatibility matrices live in:
 - [`docs/compatibility/blood-compat-matrix.md`](docs/compatibility/blood-compat-matrix.md)
 - [`docs/compatibility/heme-semantic-diffs.json`](docs/compatibility/heme-semantic-diffs.json) (verbatim audited semantic diffs for `f4ah6o/heme`)
 
+## Releasing
+
+Mooncakes publication and GitHub Releases are driven by GitHub Actions:
+
+- **`release`** (manual dispatch): choose `patch`, `minor`, or `major` to bump `f4ah6o/bmoon`, validate the module, commit `chore(release): vX.Y.Z`, create the tag and GitHub Release, then publish to Mooncakes. Choose `none` to release the current version without bumping again, or to retry a failed publish. `dry_run` validates without committing, tagging, releasing, or publishing.
+- **`publish-mooncakes`**: reusable workflow called by `release`. It can also be dispatched manually with `dry_run=true` to validate the current package; actual manual publication requires the release tag to point at the checked-out commit.
+
+Only the root module `f4ah6o/bmoon` is published to Mooncakes. `f4ah6o/bmoon_js` is not published; the bump script keeps its dependency pin on `f4ah6o/bmoon` synchronized.
+
+Configure the repository secret `MOONCAKES_CREDENTIALS_JSON` with the contents of `~/.moon/credentials.json`.
+
 ## Benchmarks & Dashboard
 
 Live Zero-CDN benchmark dashboard (auto-published to `gh-pages` on `main` pushes):

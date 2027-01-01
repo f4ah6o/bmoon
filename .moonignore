@@ -1,0 +1,10 @@
+# Development-only files not needed by consumers of f4ah6o/bmoon.
+/AGENTS.md
+/bench/
+/docs/
+/examples/
+/packages/
+/scripts/
+/tests/
+/tools/
+/moon.work
