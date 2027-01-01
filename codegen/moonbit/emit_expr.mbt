@@ -3007,7 +3007,40 @@ fn infer_loop_var_type_expr(
         infer_loop_var_type_expr(b, vname, ctx)
       }
     }
-    Index(a, b) | ArrayRepeat(a, b) => {
+    Index(a, b) => {
+      // Blood slice indices and ranges are `u64`, so a loop variable used as
+      // a slice bound has the `UInt64` type.
+      match b {
+        @ir.Range(lo, hi, _) => {
+          let mut hit = false
+          match lo {
+            Some(x) =>
+              if expr_mentions_var(x, vname) {
+                hit = true
+              }
+            None => ()
+          }
+          match hi {
+            Some(x) =>
+              if expr_mentions_var(x, vname) {
+                hit = true
+              }
+            None => ()
+          }
+          if hit {
+            return @ir.U64
+          }
+        }
+        _ => ()
+      }
+      let ta = infer_loop_var_type_expr(a, vname, ctx)
+      if ta != @ir.Infer {
+        ta
+      } else {
+        infer_loop_var_type_expr(b, vname, ctx)
+      }
+    }
+    ArrayRepeat(a, b) => {
       let ta = infer_loop_var_type_expr(a, vname, ctx)
       if ta != @ir.Infer {
         ta
@@ -3095,12 +3128,48 @@ fn infer_loop_var_type_expr(
     Assert(inner) | Propagate(inner) | TryResult(inner) =>
       infer_loop_var_type_expr(inner, vname, ctx)
     Range(a, b, _) => {
+      // If one bound is a typed numeric literal/expression, the other bound
+      // (and thus any loop variable it mentions) has that same integer type.
       let ta = match a {
+        Some(x) => infer_expr_type(x, ctx)
+        None => @ir.Infer
+      }
+      let tb = match b {
+        Some(x) => infer_expr_type(x, ctx)
+        None => @ir.Infer
+      }
+      let known = match (ta, tb) {
+        (@ir.U64, _) | (_, @ir.U64) => @ir.U64
+        (@ir.I64, _) | (_, @ir.I64) => @ir.I64
+        (@ir.U32, _) | (_, @ir.U32) => @ir.U32
+        _ => @ir.Infer
+      }
+      if known != @ir.Infer {
+        let mut hit = false
+        match a {
+          Some(x) =>
+            if expr_mentions_var(x, vname) {
+              hit = true
+            }
+          None => ()
+        }
+        match b {
+          Some(x) =>
+            if expr_mentions_var(x, vname) {
+              hit = true
+            }
+          None => ()
+        }
+        if hit {
+          return known
+        }
+      }
+      let ta2 = match a {
         Some(x) => infer_loop_var_type_expr(x, vname, ctx)
         None => @ir.Infer
       }
-      if ta != @ir.Infer {
-        ta
+      if ta2 != @ir.Infer {
+        ta2
       } else {
         match b {
           Some(x) => infer_loop_var_type_expr(x, vname, ctx)
