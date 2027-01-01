@@ -344,7 +344,7 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
       },
     };
     if (upstreamTests) {
-      const lane = runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir: path.join(outDir, '..'), targets, timeoutMs: testTimeoutMs, packageName: pkg, logDir: path.join(outDir, 'logs') });
+      const lane = runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir: path.join(outDir, 'upstream-tests'), targets, timeoutMs: testTimeoutMs, packageName: pkg, logDir: path.join(outDir, 'logs') });
       rec.upstream_tests = lane;
     }
     rec.attainment = classifyAttainmentLevel(rec, targets);
