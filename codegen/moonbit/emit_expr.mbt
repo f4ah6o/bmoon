@@ -3217,10 +3217,23 @@ fn infer_loop_var_type_block_from(
           infer_loop_var_type_expr(rhs, vname, ctx)
         }
       }
-      Let(_, _, _, Some(e), _)
-      | Return(Some(e))
-      | Break(_, Some(e))
-      | ExprStmt(e) => infer_loop_var_type_expr(e, vname, ctx)
+      Let(_, _, ty, Some(e), _) => {
+        if ty != @ir.Infer && expr_mentions_var(e, vname) {
+          let ft = match ty {
+            @ir.U64 | @ir.I64 | @ir.U32 => ty
+            _ => @ir.Infer
+          }
+          if ft != @ir.Infer {
+            ft
+          } else {
+            infer_loop_var_type_expr(e, vname, ctx)
+          }
+        } else {
+          infer_loop_var_type_expr(e, vname, ctx)
+        }
+      }
+      Return(Some(e)) | Break(_, Some(e)) | ExprStmt(e) =>
+        infer_loop_var_type_expr(e, vname, ctx)
       While(_, c, b) => {
         let tc = infer_loop_var_type_expr(c, vname, ctx)
         if tc != @ir.Infer {
