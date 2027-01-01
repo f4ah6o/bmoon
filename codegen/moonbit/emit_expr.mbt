@@ -3719,6 +3719,7 @@ fn emit_early_return(
           buf.write_string(")._bmoon_copy()")
         } else if (match ctx.cur_fn_ret_type {
             @ir.Slice(_) => true
+            @ir.Named(n, _) => ctx.enum_defs.contains(n)
             _ => false
           }) {
           emit_expr_with_hint(buf, e, ctx.cur_fn_ret_type, indent, ctx, false)
@@ -3757,6 +3758,7 @@ fn emit_early_return(
         buf.write_string(")._bmoon_copy()")
       } else if (match ctx.cur_fn_ret_type {
           @ir.Slice(_) => true
+          @ir.Named(n, _) => ctx.enum_defs.contains(n)
           _ => false
         }) {
         emit_expr_with_hint(buf, e, ctx.cur_fn_ret_type, indent, ctx, false)

@@ -420,9 +420,9 @@ fn collect_mutated_vars_expr(
   match expr {
     Binary(op, lhs, rhs, _) => {
       if is_assign_op_str(op) {
-        match root_ident_of_expr(lhs) {
-          Some(name) => out[name] = true
-          None => ()
+        match lhs {
+          Ident(name, _) => out[name] = true
+          _ => ()
         }
       }
       collect_mutated_vars_expr(lhs, out)
