@@ -1138,7 +1138,8 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
       }
       let ty : TypeExpr? = if self.peek().kind == Colon {
         let _ = self.advance()
-        Some(self.parse_type())
+        // Without parentheses the next arrow introduces the closure result.
+        Some(self.parse_type_with_arrow(false))
       } else {
         None
       }

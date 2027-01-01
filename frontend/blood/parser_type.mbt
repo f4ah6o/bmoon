@@ -131,6 +131,11 @@ fn Parser::parse_type_args(self : Parser) -> Array[TypeExpr] {
 
 ///|
 fn Parser::parse_type(self : Parser) -> TypeExpr {
+  self.parse_type_with_arrow(true)
+}
+
+///|
+fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr {
   self.skip_newlines()
   // The normalized tuple type loses the distinction between (A, B) and ((A, B)).
   let mut arrow_params : Array[TypeExpr]? = None
@@ -325,7 +330,7 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
     ty = Optional(ty)
     arrow_params = None
   }
-  if self.peek().kind == Arrow {
+  if allow_arrow && self.peek().kind == Arrow {
     let _ = self.advance()
     let params = match arrow_params {
       Some(elems) => elems

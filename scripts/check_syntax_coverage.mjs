@@ -32,6 +32,9 @@ function check(name) {
   const results = targets.map(t => referenceOK && passed(report.results?.[t]));
   if (run.status !== 0 || report.status !== 'PASS' || !results.every(Boolean)) {
     console.error(name, run.stdout);
+    if (!referenceOK) {
+      spawnSync(resolve(binary), ["test", "--engine", "vm"], { cwd: dir, stdio: "inherit" });
+    }
     process.exitCode = 1;
   }
   return results;

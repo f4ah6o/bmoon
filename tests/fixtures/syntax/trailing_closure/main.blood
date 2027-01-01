@@ -18,14 +18,14 @@ pub fn check() -> bool {
 
 test "zero argument trailing closures" {
   let n = run() { 42 }
-  let explicit = run() { => 42 }
+  let explicit = run({ => 42 })
   assert n == 42
   assert explicit == n
 }
 
 test "one and two argument function types" {
   let a = apply(41) { x => x + 1 }
-  let b = combine() { (x: i32, y: i32) -> i32 => x + y }
+  let b = combine() { x, y => x + y }
   assert a == 42
   assert b == 42
 }

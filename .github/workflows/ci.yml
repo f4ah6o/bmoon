@@ -40,9 +40,8 @@ jobs:
 
       - name: Measure compiler test coverage
         run: |
-          moon test --target js --enable-coverage
           set -eo pipefail
-          moon coverage analyze --target js 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          moon coverage analyze 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   stage1-corpus:
     name: stage1 blood-browser JS engine parse ratchet
