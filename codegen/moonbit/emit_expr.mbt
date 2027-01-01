@@ -84,6 +84,8 @@ fn rewrite_std_value(path : String) -> String? {
     "std.f64.NEG_INFINITY" => Some("@runtime.f64_neg_infinity")
     "std.f64.NAN" => Some("@runtime.f64_nan")
     "std.f64.E" => Some("@runtime.f64_e")
+    "std.f32.MAX" => Some("@runtime.f32_max")
+    "std.f32.MIN" => Some("@runtime.f32_min")
     "std.hash.FNV_BASIS" => Some("@runtime.FNV_BASIS")
     "std.hash.FNV_PRIME" => Some("@runtime.FNV_PRIME")
     "std.hash.FNV32_BASIS" => Some("@runtime.FNV32_BASIS")
@@ -8361,7 +8363,7 @@ fn emit_expr(
             buf.write_string("@runtime.push_bytes(")
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(", ")
-            emit_expr(buf, args[0].value, indent, ctx)
+            emit_expr_with_hint(buf, args[0].value, @ir.Slice(@ir.U8), indent, ctx, false)
             buf.write_char(')')
             return
           }

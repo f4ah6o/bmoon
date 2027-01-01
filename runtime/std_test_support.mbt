@@ -498,3 +498,9 @@ pub fn[A : ToByteArray] json_decode_ok(s : A) -> Result[Unit, Malformed] {
   // other top-level scalars: accept non-empty
   Ok(())
 }
+
+///|
+pub let f32_max : Float = Float::from_double(3.4028234663852886e38)
+
+///|
+pub let f32_min : Float = Float::from_double(-3.4028234663852886e38)
