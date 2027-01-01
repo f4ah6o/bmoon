@@ -23,6 +23,7 @@ priv struct EmitCtx {
   fn_ret_types : Map[String, @ir.TypeRef]
   fn_has_errors : Map[String, Bool]
   fn_error_types : Map[String, Array[String]]
+  fn_view_aliases : Map[String, String]
   module_var_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
   str_byte_locals : Map[String, String]
@@ -297,7 +298,7 @@ fn emit_type_with_imports(
         if i > 0 {
           buf.write_string(", ")
         }
-        buf.write_string(emit_type_with_imports(param_api_type(params[i]), pkg_imports))
+        buf.write_string(emit_type_with_imports(params[i], pkg_imports))
       }
       buf.write_string(") -> ")
       buf.write_string(emit_type_with_imports(ret, pkg_imports))
@@ -499,6 +500,7 @@ fn emit_func_sig(
   pkg_imports : Map[String, String],
   ref_flags : Array[Bool],
   map_slice_params : Bool,
+  name_suffix : String,
 ) -> Unit {
   if is_trait_method {
     emit_trait_method_sig(buf, f, pkg_imports)
@@ -515,12 +517,14 @@ fn emit_func_sig(
       buf.write_string(recv)
       buf.write_string("::")
       buf.write_string(escape_ident(f.name))
+      buf.write_string(name_suffix)
     }
     None =>
       if f.name == "main" {
-        buf.write_string("main_")
+        buf.write_string("main_" + name_suffix)
       } else {
         buf.write_string(escape_ident(f.name))
+        buf.write_string(name_suffix)
       }
   }
   buf.write_char('(')
@@ -557,6 +561,48 @@ fn emit_func_sig(
   if f.errors.length() > 0 {
     buf.write_string(" raise")
   }
+}
+
+///|
+fn emit_slice_api_wrapper(
+  buf : StringBuilder,
+  f : @ir.Func,
+  pkg_imports : Map[String, String],
+  ref_flags : Array[Bool],
+) -> Unit {
+  buf.write_string("\n///|\n")
+  emit_func_sig(buf, f, false, pkg_imports, ref_flags, true, "")
+  buf.write_string(" {\n  ")
+  let returns_value = f.ret_type != @ir.Unit && f.ret_type != @ir.Never
+  if returns_value {
+    buf.write_string("return ")
+  }
+  match f.receiver {
+    Some(recv) => {
+      buf.write_string(recv)
+      buf.write_string("::")
+      buf.write_string(escape_ident(f.name))
+      buf.write_string("__bmoon_view")
+    }
+    None => {
+      buf.write_string(escape_ident(f.name))
+      buf.write_string("__bmoon_view")
+    }
+  }
+  buf.write_char('(')
+  for idx = 0; idx < f.params.length(); idx = idx + 1 {
+    if idx > 0 {
+      buf.write_string(", ")
+    }
+    let p = f.params[idx]
+    buf.write_string(escape_ident(p.name))
+    match p.ty {
+      @ir.Slice(_) | @ir.Named("MutArrayView", _) =>
+        buf.write_string(".mut_view()")
+      _ => ()
+    }
+  }
+  buf.write_string(")\n}\n")
 }
 
 ///|
@@ -1149,6 +1195,7 @@ fn build_emit_ctx(
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   let fn_has_errors : Map[String, Bool] = Map([])
   let fn_error_types : Map[String, Array[String]] = Map([])
+  let fn_view_aliases : Map[String, String] = Map([])
   for f in m.functions {
     let key = match f.receiver {
       None => f.name
@@ -1158,14 +1205,13 @@ fn build_emit_ctx(
     let rp : Array[Bool] = []
     let pt : Array[@ir.TypeRef] = []
     let pd : Array[@ir.Expr?] = []
+    let mut has_slice_param = false
     for p in f.params {
-      bs.push(
-        p.ty == @ir.Array(@ir.U8) || p.ty == @ir.Slice(@ir.U8) ||
-        (match p.ty {
-          @ir.Named("MutArrayView", [@ir.U8]) => true
-          _ => false
-        }),
-      )
+      bs.push(p.ty == @ir.Array(@ir.U8))
+      match p.ty {
+        @ir.Slice(_) | @ir.Named("MutArrayView", _) => has_slice_param = true
+        _ => ()
+      }
       rp.push(p.pass_by_ref)
       pt.push(p.ty)
       pd.push(p.default_val)
@@ -1179,6 +1225,92 @@ fn build_emit_ctx(
     }
     fn_has_errors[key] = f.errors.length() > 0
     fn_error_types[key] = f.errors
+    let can_wrap = match f.receiver {
+      Some(r) => !(enum_defs.contains(r) || error_types.contains(r))
+      None => true
+    }
+    if f.is_pub && has_slice_param && can_wrap {
+      let view_key = key + "__bmoon_view"
+      fn_view_aliases[key] = view_key
+      fn_byte_slice_params[view_key] = Array::make(pt.length(), false)
+      fn_ref_params[view_key] = rp
+      fn_param_types[view_key] = pt
+      fn_param_defaults[view_key] = pd
+      if f.ret_type != @ir.Infer {
+        fn_ret_types[view_key] = f.ret_type
+      }
+      fn_has_errors[view_key] = f.errors.length() > 0
+      fn_error_types[view_key] = f.errors
+    }
+  }
+  for em in ext_mods {
+    if em.name == m.name {
+      continue
+    }
+    for f in em.functions {
+      if !f.is_pub {
+        continue
+      }
+      let mut can_wrap = true
+      match f.receiver {
+        Some(r) => {
+          for e in em.errors {
+            if e.name == r { can_wrap = false }
+          }
+          for e in em.enums {
+            if e.name == r { can_wrap = false }
+          }
+        }
+        None => ()
+      }
+      if !can_wrap {
+        continue
+      }
+      let pt : Array[@ir.TypeRef] = []
+      let rp : Array[Bool] = []
+      let pd : Array[@ir.Expr?] = []
+      let mut has_slice_param = false
+      for p in f.params {
+        pt.push(p.ty)
+        rp.push(p.pass_by_ref)
+        pd.push(p.default_val)
+        match p.ty {
+          @ir.Slice(_) | @ir.Named("MutArrayView", _) => has_slice_param = true
+          _ => ()
+        }
+      }
+      if !has_slice_param {
+        continue
+      }
+      let dotted = match f.receiver {
+        Some(r) => em.name + "." + r + "." + f.name
+        None => em.name + "." + f.name
+      }
+      let q = rewrite_pkg_qualified(dotted, pkg_imports, Map([]))
+      let alias_key = match f.receiver {
+        Some(r) => {
+          let local_t = rewrite_pkg_qualified(
+            em.name + "." + r,
+            pkg_imports,
+            Map([]),
+          )
+          local_t + "::" + f.name
+        }
+        None => if q != dotted { q } else { dotted }
+      }
+      let view_key = alias_key + "__bmoon_view"
+      fn_view_aliases[alias_key] = view_key
+      fn_view_aliases[dotted] = view_key
+      fn_byte_slice_params[view_key] = Array::make(pt.length(), false)
+      fn_ref_params[view_key] = rp
+      fn_param_types[view_key] = pt
+      fn_param_defaults[view_key] = pd
+      if f.ret_type != @ir.Infer {
+        fn_ret_types[view_key] = f.ret_type
+      }
+      fn_has_errors[view_key] = f.errors.length() > 0
+      fn_error_types[view_key] = f.errors
+    }
   }
   let module_var_types : Map[String, @ir.TypeRef] = Map([])
   for c in m.consts {
@@ -1321,6 +1453,7 @@ fn build_emit_ctx(
     fn_ret_types,
     fn_has_errors,
     fn_error_types,
+    fn_view_aliases,
     module_var_types,
     var_types: Map([]),
     str_byte_locals: Map([]),
@@ -2002,7 +2135,7 @@ pub fn emit_module_with_ext_info(
     buf.write_string(" {\n")
     for meth in svc.methods {
       buf.write_string("  ")
-      emit_func_sig(buf, meth, true, pkg_imports, [], false)
+      emit_func_sig(buf, meth, true, pkg_imports, [], false, "")
       buf.write_char('\n')
     }
     buf.write_string("}\n")
@@ -2156,12 +2289,24 @@ pub fn emit_module_with_ext_info(
       Some(fl) => fl
       None => []
     }
-    buf.write_string("\n///|\n")
-    let map_slice_params = match f.receiver {
+    let mut has_slice_param = false
+    for p in f.params {
+      match p.ty {
+        @ir.Slice(_) | @ir.Named("MutArrayView", _) => has_slice_param = true
+        _ => ()
+      }
+    }
+    let can_wrap = match f.receiver {
       Some(r) => !(ctx.enum_defs.contains(r) || ctx.error_types.contains(r))
       None => true
     }
-    emit_func_sig(buf, f, false, pkg_imports, f_ref_flags, map_slice_params)
+    let wrap_api = f.is_pub && has_slice_param && can_wrap
+    if wrap_api {
+      emit_slice_api_wrapper(buf, f, pkg_imports, f_ref_flags)
+    }
+    buf.write_string("\n///|\n")
+    let view_suffix = if wrap_api { "__bmoon_view" } else { "" }
+    emit_func_sig(buf, f, false, pkg_imports, f_ref_flags, false, view_suffix)
     buf.write_string(" {\n")
     let fn_refs : Map[String, Bool] = Map([])
     let fn_vars : Map[String, @ir.TypeRef] = Map([])
@@ -2199,22 +2344,6 @@ pub fn emit_module_with_ext_info(
     }
     match f.body {
       Some(blk) => {
-        for idx = 0; idx < f.params.length(); idx = idx + 1 {
-          let p = f.params[idx]
-          if p.name != "self" && map_slice_params {
-            match p.ty {
-              @ir.Slice(_) | @ir.Named("MutArrayView", _) => {
-                let pname = escape_ident(p.name)
-                buf.write_string("  let ")
-                buf.write_string(pname)
-                buf.write_string(" = ")
-                buf.write_string(pname)
-                buf.write_string(".mut_view()\n")
-              }
-              _ => ()
-            }
-          }
-        }
         for idx = 0; idx < f.params.length(); idx = idx + 1 {
           let p = f.params[idx]
           let by_ref = if idx < f_ref_flags.length() {

@@ -478,3 +478,42 @@ test "for mut writeback covers field mutations and copy_from_slice owns views" {
   assert_true(code.contains("(src).to_owned()"))
   assert_true(code.contains("b.mut_view(start="))
 }
+
+///|
+test "byte-view equality and slice arguments preserve aliasing across functions, enums and closures" {
+  let source =
+    #|namespace audit
+    #|struct P { x: i32 }
+    #|enum E { A }
+    #|pub fn eq_u8_str(a: [u8], b: str) -> bool { a == b }
+    #|pub fn eq_u8_bytes(a: [u8], b: str) -> bool { a != b }
+    #|pub fn bump(xs: [i32]) -> i32 {
+    #|  for mut x in xs { x = x + 1 }
+    #|  xs[0]
+    #|}
+    #|pub fn caller_slice() -> i32 {
+    #|  let a = [1, 2, 3].to_vec()
+    #|  let s: [i32] = a[0..2]
+    #|  let _ = bump(s)
+    #|  a[0]
+    #|}
+    #|pub fn E::first(self: E, xs: [i32]) -> i32 { xs[0] }
+    #|pub fn enum_call() -> i32 { E::A.first([1, 2]) }
+    #|pub fn closure_call() -> i32 {
+    #|  let f = |xs: [i32]| -> i32 { xs[0] }
+    #|  f([1, 2])
+    #|}
+    #|pub fn nested(ps: Vec<P>) -> i32 {
+    #|  for mut p in ps { if p.x > 0 { p.x = p.x + 1 } }
+    #|  ps[0].x
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("(@runtime.bytes_eq(a, b))"))
+  assert_true(code.contains("(!(@runtime.bytes_eq(a, b)))"))
+  assert_true(code.contains("bump__bmoon_view(s)"))
+  assert_false(code.contains("to_owned()"))
+  assert_true(code.contains("E::A.first([1, 2].mut_view())"))
+  assert_true(code.contains("f([1, 2].mut_view())"))
+  assert_true(code.contains("_bmoon_iter[_bmoon_i] = p"))
+}

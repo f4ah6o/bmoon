@@ -532,6 +532,84 @@ fn array_like_elem(ty : @ir.TypeRef) -> @ir.TypeRef? {
   }
 }
 
+fn rewrite_view_callee(callee : @ir.Expr, ctx : EmitCtx) -> @ir.Expr {
+  match callee {
+    @ir.Var(n) =>
+      match ctx.fn_view_aliases.get(n) {
+        Some(vk) => @ir.Var(vk)
+        None => callee
+      }
+    @ir.Field(recv, meth) => {
+      let dotted_alias : String? = match ir_expr_chain_parts(callee) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
+          match ctx.fn_view_aliases.get(dotted) {
+            Some(_) => Some("hit")
+            None =>
+              match ctx.fn_view_aliases.get(q) {
+                Some(_) => Some("hit")
+                None => None
+              }
+          }
+        }
+        None => None
+      }
+      match dotted_alias {
+        Some(_) => return @ir.Field(recv, meth + "__bmoon_view")
+        None => ()
+      }
+      let key : String? = match recv {
+        @ir.Field(@ir.Var(en), vn) if ctx.enum_defs.contains(en) =>
+          match ctx.enum_variants.get(en) {
+            Some(vs) if vs.contains(vn) => Some(en + "::" + meth)
+            _ => None
+          }
+        @ir.EnumCtor(en, vn) => {
+          let mut owner = en
+          if owner.length() == 0 {
+            ctx.enum_variants.each(fn(k, vs) {
+              if owner.length() == 0 && vs.contains(vn) {
+                owner = k
+              }
+            })
+          }
+          if owner.length() > 0 {
+            Some(owner + "::" + meth)
+          } else {
+            None
+          }
+        }
+        @ir.Var(tname) if ctx.struct_defs.contains(tname) ||
+          ctx.enum_defs.contains(tname) =>
+          Some(tname + "::" + meth)
+        _ =>
+          match infer_expr_type(recv, ctx) {
+            @ir.Named(tname, _) => {
+              let local_t = rewrite_pkg_qualified(
+                tname,
+                ctx.pkg_imports,
+                Map([]),
+              )
+              Some(local_t + "::" + meth)
+            }
+            _ => None
+          }
+      }
+      match key {
+        Some(k) =>
+          match ctx.fn_view_aliases.get(k) {
+            Some(_) => @ir.Field(recv, meth + "__bmoon_view")
+            None => callee
+          }
+        None => callee
+      }
+    }
+    _ => callee
+  }
+}
+
+///|
 fn parse_tuple_index(fname : String) -> Int32? {
   if fname.length() == 0 {
     return None
@@ -1305,6 +1383,13 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       } else {
         @ir.Infer
       }
+    }
+    Closure(params, ret, _) => {
+      let ps : Array[@ir.TypeRef] = []
+      for p in params {
+        ps.push(p.ty)
+      }
+      @ir.Fn(ps, ret, [], [])
     }
     TryResult(inner) =>
       if !expr_can_raise(inner, ctx) {
@@ -2277,20 +2362,134 @@ fn lvalue_root_var(e : @ir.Expr) -> String? {
 ///|
 fn block_mutates_field_root(blk : @ir.Block, name : String) -> Bool {
   for stmt in blk.stmts {
-    match stmt {
-      Assign(_, lhs, _) =>
-        match lhs {
-          Field(_, _) =>
-            match lvalue_root_var(lhs) {
-              Some(v) => if v == name { return true }
-              None => ()
-            }
-          _ => ()
-        }
-      _ => ()
+    if stmt_mutates_field_root(stmt, name) {
+      return true
     }
   }
   false
+}
+
+///|
+fn stmt_mutates_field_root(stmt : @ir.Stmt, name : String) -> Bool {
+  match stmt {
+    Assign(_, lhs, rhs) =>
+      (match lhs {
+        Field(_, _) => lvalue_root_var(lhs) == Some(name)
+        _ => false
+      }) ||
+      expr_mutates_field_root(lhs, name) ||
+      expr_mutates_field_root(rhs, name)
+    Let(_, _, _, init_opt, else_opt) =>
+      (match init_opt {
+        Some(e) => expr_mutates_field_root(e, name)
+        None => false
+      }) ||
+      (match else_opt {
+        Some(b) => block_mutates_field_root(b, name)
+        None => false
+      })
+    TryFinally(_, body, defers) => {
+      if block_mutates_field_root(body, name) {
+        return true
+      }
+      for d in defers {
+        if expr_mutates_field_root(d, name) {
+          return true
+        }
+      }
+      false
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) => expr_mutates_field_root(e, name)
+        None => false
+      }
+    Continue(_) => false
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+      expr_mutates_field_root(c, name) || block_mutates_field_root(b, name)
+    Loop(_, b) => block_mutates_field_root(b, name)
+    ExprStmt(e) => expr_mutates_field_root(e, name)
+  }
+}
+
+///|
+fn expr_mutates_field_root(e : @ir.Expr, name : String) -> Bool {
+  match e {
+    @ir.BlockExpr(b) | @ir.LoopExpr(_, b) => block_mutates_field_root(b, name)
+    @ir.If(c, tb, eb) | @ir.IfLet(_, c, tb, eb) =>
+      expr_mutates_field_root(c, name) ||
+      block_mutates_field_root(tb, name) ||
+      (match eb {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      })
+    @ir.Match(s, arms) => {
+      if expr_mutates_field_root(s, name) {
+        return true
+      }
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => if expr_mutates_field_root(g, name) { return true }
+          None => ()
+        }
+        if expr_mutates_field_root(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.TryCatch(b, arms) => {
+      if block_mutates_field_root(b, name) {
+        return true
+      }
+      for arm in arms {
+        if expr_mutates_field_root(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.Closure(_, _, body) => expr_mutates_field_root(body, name)
+    @ir.WithContext(es, b) => {
+      for x in es {
+        if expr_mutates_field_root(x, name) { return true }
+      }
+      block_mutates_field_root(b, name)
+    }
+    @ir.WhileExpr(_, c, b) | @ir.ForExpr(_, _, c, b) =>
+      expr_mutates_field_root(c, name) || block_mutates_field_root(b, name)
+    @ir.Binary(_, a, b) | @ir.Index(a, b) | @ir.ArrayRepeat(a, b) =>
+      expr_mutates_field_root(a, name) || expr_mutates_field_root(b, name)
+    @ir.Call(callee, _, args) => {
+      if expr_mutates_field_root(callee, name) {
+        return true
+      }
+      for a in args {
+        if expr_mutates_field_root(a.value, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.TupleExpr(es) | @ir.ArrayLit(es) =>
+      es.iter().any(fn(x) { expr_mutates_field_root(x, name) })
+    @ir.Unary(_, x) | @ir.Cast(x, _) | @ir.IsPattern(x, _) | @ir.TryResult(x)
+    | @ir.Raise(x) | @ir.Propagate(x) | @ir.Assert(x) | @ir.Perform(x) =>
+      expr_mutates_field_root(x, name)
+    @ir.Field(x, _) => expr_mutates_field_root(x, name)
+    @ir.ReturnExpr(Some(x)) | @ir.BreakExpr(_, Some(x)) | @ir.Resume(Some(x)) =>
+      expr_mutates_field_root(x, name)
+    @ir.Range(s, e, _) =>
+      (match s {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      }) ||
+      (match e {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      })
+    _ => false
+  }
 }
 
 ///|
@@ -4966,7 +5165,6 @@ fn emit_call_arg(
   indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
-  let expected_ty = param_api_type(expected_ty)
   let prev_hint = ctx.expr_enum_hint.val
   let hint_en = enum_hint_from_type(expected_ty, ctx)
   if hint_en.length() > 0 {
@@ -5017,9 +5215,25 @@ fn emit_call_arg(
               emit_expr(buf, a.value, indent, ctx)
               buf.write_string(").mut_view()")
             }
-            _ => {
-              emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
-            }
+            (@ir.ArrayLit(_), _) | (@ir.If(_, _, _), _) | (@ir.Match(_, _), _) =>
+              emit_expr_with_hint(
+                buf,
+                a.value,
+                expected_ty,
+                indent,
+                ctx,
+                false,
+              )
+            _ =>
+              match resolve_alias_type(val_ty, ctx) {
+                @ir.Slice(_) | @ir.Named("MutArrayView", _) =>
+                  emit_expr(buf, a.value, indent, ctx)
+                _ => {
+                  buf.write_char('(')
+                  emit_expr(buf, a.value, indent, ctx)
+                  buf.write_string(").mut_view()")
+                }
+              }
           }
         }
       @ir.Array(elem) =>
@@ -5559,11 +5773,11 @@ fn emit_expr(
           _ => false
         }
         let larr = match lta {
-          @ir.Array(_) | @ir.Named("Array", _) | @ir.Infer => true
+          @ir.Array(_) | @ir.Named("Array", _) => true
           _ => false
         }
         let rarr = match rta {
-          @ir.Array(_) | @ir.Named("Array", _) | @ir.Infer => true
+          @ir.Array(_) | @ir.Named("Array", _) => true
           _ => false
         }
         if larr && rslice {
@@ -5746,6 +5960,7 @@ fn emit_expr(
           if op == "!=" {
             buf.write_char(')')
           }
+          buf.write_char(')')
           return
         }
         if (op == "<" || op == "<=" || op == ">" || op == ">=") &&
@@ -5838,6 +6053,7 @@ fn emit_expr(
       buf.write_char(')')
     }
     Call(callee, type_args, args) => {
+      let callee = rewrite_view_callee(callee, ctx)
       match callee {
         EnumCtor(en, vn) if en.length() > 0 &&
           args.length() == 1 &&
@@ -7856,8 +8072,10 @@ fn emit_expr(
         Some(parts) => {
           let dotted = join_dot(parts)
           let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
-          if q != dotted && ctx.fn_param_types.contains(q) {
+          if ctx.fn_param_types.contains(q) {
             (Some(q), 0)
+          } else if ctx.fn_param_types.contains(dotted) {
+            (Some(dotted), 0)
           } else {
             match callee {
               Var(fn_name) => (Some(fn_name), 0)
@@ -7866,6 +8084,12 @@ fn emit_expr(
                   Var(tname) if ctx.struct_defs.contains(tname) ||
                     ctx.enum_defs.contains(tname) =>
                     (Some(tname + "::" + meth), 0)
+                  Field(Var(en), vn) if ctx.enum_defs.contains(en) =>
+                    match ctx.enum_variants.get(en) {
+                      Some(vs) if vs.contains(vn) =>
+                        (Some(en + "::" + meth), 1)
+                      _ => (None, 0)
+                    }
                   _ =>
                     match infer_expr_type(recv, ctx) {
                       @ir.Named(tname, _) => {
@@ -7886,16 +8110,25 @@ fn emit_expr(
         None =>
           match callee {
             Field(recv, meth) =>
-              match infer_expr_type(recv, ctx) {
-                @ir.Named(tname, _) => {
-                  let local_t = rewrite_pkg_qualified(
-                    tname,
-                    ctx.pkg_imports,
-                    Map([]),
-                  )
-                  (Some(local_t + "::" + meth), 1)
-                }
-                _ => (None, 0)
+              match recv {
+                @ir.Field(@ir.Var(en), vn) if ctx.enum_defs.contains(en) =>
+                  match ctx.enum_variants.get(en) {
+                    Some(vs) if vs.contains(vn) =>
+                      (Some(en + "::" + meth), 1)
+                    _ => (None, 0)
+                  }
+                _ =>
+                  match infer_expr_type(recv, ctx) {
+                    @ir.Named(tname, _) => {
+                      let local_t = rewrite_pkg_qualified(
+                        tname,
+                        ctx.pkg_imports,
+                        Map([]),
+                      )
+                      (Some(local_t + "::" + meth), 1)
+                    }
+                    _ => (None, 0)
+                  }
               }
             _ => (None, 0)
           }
