@@ -8928,7 +8928,13 @@ fn emit_expr(
                 return
               }
               @ir.Named(n, _) if ctx.enum_defs.contains(n) => {
-                emit_expr(buf, recv, indent, ctx)
+                if !ctx.error_types.contains(n) &&
+                  !ctx.fn_param_types.contains(n + "::clone") {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(".clone()")
+                } else {
+                  emit_expr(buf, recv, indent, ctx)
+                }
                 return
               }
               _ => ()

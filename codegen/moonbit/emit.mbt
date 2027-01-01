@@ -1856,6 +1856,74 @@ fn deterministic_test_seeds(ty : @ir.TypeRef) -> Array[String]? {
 }
 
 ///|
+fn join_comma(xs : Array[String]) -> String {
+  let b = StringBuilder()
+  for i = 0; i < xs.length(); i = i + 1 {
+    if i > 0 {
+      b.write_string(", ")
+    }
+    b.write_string(xs[i])
+  }
+  b.to_string()
+}
+
+///|
+fn enum_needs_clone(e : @ir.EnumDef, ctx : EmitCtx) -> Bool {
+  for v in e.variants {
+    for t in v.tuple_fields {
+      if enum_type_needs_clone(t, ctx) {
+        return true
+      }
+    }
+    for f in v.record_fields {
+      if enum_type_needs_clone(f.ty, ctx) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+fn enum_type_needs_clone(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
+  match ty {
+    @ir.Array(_) | @ir.FixedArray(_, _) => true
+    @ir.Named(n, _) =>
+      ctx.enum_defs.contains(n) || !ctx.plain_structs.contains(n)
+    _ => false
+  }
+}
+
+///|
+fn enum_clone_expr(v : String, ty : @ir.TypeRef, ctx : EmitCtx) -> String {
+  match ty {
+    @ir.Array(elem) =>
+      if enum_type_needs_clone(elem, ctx) {
+        v + ".map(fn(_x) { " + enum_clone_expr("_x", elem, ctx) + " })"
+      } else {
+        v + ".copy()"
+      }
+    @ir.FixedArray(elem, _) =>
+      if enum_type_needs_clone(elem, ctx) {
+        v + ".map(fn(_x) { " + enum_clone_expr("_x", elem, ctx) + " })"
+      } else {
+        v
+      }
+    @ir.Named(n, _) =>
+      if ctx.enum_defs.contains(n) {
+        v + ".clone()"
+      } else if ctx.plain_structs.contains(n) {
+        v + "._bmoon_copy()"
+      } else if ctx.struct_defs.contains(n) {
+        v + ".clone()"
+      } else {
+        v
+      }
+    _ => v
+  }
+}
+
+///|
 /// Emit Pure MoonBit source code and discovered dependency metadata (such as `@runtime` usage).
 pub fn emit_module_with_ext_info(
   m : @ir.Module,
@@ -2221,10 +2289,25 @@ pub fn emit_module_with_ext_info(
         buf.write_string(": self.")
         buf.write_string(fn_i)
         match fd.ty {
-          @ir.Array(_)
-          | @ir.FixedArray(_, _)
-          | @ir.Named("Map", _)
-          | @ir.Named("Set", _) => buf.write_string(".copy()")
+          @ir.Array(inner) | @ir.FixedArray(inner, _) =>
+            match inner {
+              @ir.Named(n, _) if ctx.enum_defs.contains(n) &&
+                !ctx.error_types.contains(n) =>
+                buf.write_string(".map(fn(_x) { _x.clone() })")
+              @ir.Array(_) => buf.write_string(".copy()")
+              _ => buf.write_string(".copy()")
+            }
+          @ir.Named("Map", _) | @ir.Named("Set", _) =>
+            buf.write_string(".copy()")
+          @ir.Named(n, _) if ctx.enum_defs.contains(n) &&
+            !ctx.error_types.contains(n) => buf.write_string(".clone()")
+          @ir.Option(inner) =>
+            match inner {
+              @ir.Named(n, _) if ctx.enum_defs.contains(n) &&
+                !ctx.error_types.contains(n) =>
+                buf.write_string(".map(fn(_x) { _x.clone() })")
+              _ => ()
+            }
           _ =>
             if is_plain_struct_field_ref(
                 fd.ty,
@@ -2376,6 +2459,55 @@ pub fn emit_module_with_ext_info(
       buf.write_char('\n')
     }
     buf.write_string("}\n")
+    // Deep-copy helper for enums: MoonBit enums are reference values and
+    // Blood `enum.clone()` must not alias the receiver's arrays.
+    if !ctx.error_types.contains(e.name) &&
+      !ctx.fn_param_types.contains(e.name + "::clone") {
+      let en = escape_type_name(e.name)
+      buf.write_string("\n///|\npub fn " + en + "::clone(self : " + en + ") -> " + en + " {\n  match self {\n")
+      for v in e.variants {
+        buf.write_string("    " + en + "::" + v.name)
+        if v.tuple_fields.length() > 0 {
+          buf.write_char('(')
+          for i = 0; i < v.tuple_fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            buf.write_string("_f" + i.to_string())
+          }
+          buf.write_string(") => " + en + "::" + v.name + "(")
+          for i = 0; i < v.tuple_fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            buf.write_string(
+              enum_clone_expr("_f" + i.to_string(), v.tuple_fields[i], ctx),
+            )
+          }
+          buf.write_string(")\n")
+        } else if v.record_fields.length() > 0 {
+          let arm_vals : Array[String] = []
+          for i = 0; i < v.record_fields.length(); i = i + 1 {
+            let f = v.record_fields[i]
+            arm_vals.push(escape_ident(f.name) + "=_f" + i.to_string())
+          }
+          buf.write_string("(" + join_comma(arm_vals) + ") => " + en + "::" + v.name)
+          buf.write_char('(')
+          for i = 0; i < v.record_fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            let f = v.record_fields[i]
+            buf.write_string(escape_ident(f.name) + "=")
+            buf.write_string(enum_clone_expr("_f" + i.to_string(), f.ty, ctx))
+          }
+          buf.write_string(")\n")
+        } else {
+          buf.write_string(" => " + en + "::" + v.name + "\n")
+        }
+      }
+      buf.write_string("  }\n}\n")
+    }
   }
   // Services -> trait
   for svc in m.services {
