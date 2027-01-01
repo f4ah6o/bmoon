@@ -135,8 +135,40 @@ pub fn u64_mul_wide(a : UInt64, b : UInt64) -> U64Wide {
 
 ///|
 pub fn f64_to_shortest_compact(x : Double) -> String {
+  // Blood `push_f64_shortest_compact`: integral values drop `.0`; `-0.0` prints `-0`.
+  let bits = x.reinterpret_as_uint64()
+  if bits == 0x8000_0000_0000_0000UL {
+    return "-0"
+  }
   x.to_string()
 }
+
+///|
+/// Blood `push_f64_shortest`: shortest decimal keeping a trailing `.0` for
+/// integral values (`PointZero` layout); `-0.0` prints `-0.0`.
+pub fn f64_to_shortest_point_zero(x : Double) -> String {
+  let bits = x.reinterpret_as_uint64()
+  if bits == 0x8000_0000_0000_0000UL {
+    return "-0.0"
+  }
+  let s = x.to_string()
+  let mut has_dot = false
+  let mut has_exp = false
+  for c in s {
+    if c == '.' {
+      has_dot = true
+    }
+    if c == 'e' || c == 'E' {
+      has_exp = true
+    }
+  }
+  if s == "inf" || s == "-inf" || s == "NaN" || s == "nan" || has_dot || has_exp {
+    s
+  } else {
+    s + ".0"
+  }
+}
+
 
 ///|
 pub trait BloodInt {

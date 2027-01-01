@@ -7698,7 +7698,7 @@ fn emit_expr(
               emit_operand_expr(buf, recv, indent, ctx)
               buf.write_string(" = ")
               emit_operand_expr(buf, recv, indent, ctx)
-              buf.write_string(" + @runtime.f64_to_shortest_compact(")
+              buf.write_string(" + @runtime.f64_to_shortest_point_zero(")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_char(')')
               return
