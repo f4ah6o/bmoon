@@ -17,6 +17,16 @@ export const BLOOD_OFFICIAL_PKG_PIN = 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309'
 export const BLOOD_OFFICIAL_PKG_REF = 'v0.0.30';
 export const PACKAGES = ['cbor', 'toml', 'lz4'];
 export const DEFAULT_TARGETS = ['native', 'js', 'wasm', 'wasm-gc'];
+export const LEVEL_LADDER = [
+  'L0_NONE',
+  'L1_PARSE',
+  'L2_TRANSPILE',
+  'L3_MOON_CHECK',
+  'L4_MOON_TEST',
+  'L5_CROSS_TARGET_EXEC',
+  'L6_OFFICIAL_PARITY',
+];
+export const LEVEL_RANK = Object.fromEntries(LEVEL_LADDER.map((l, idx) => [l, idx]));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'scripts', 'bmoon.mjs');
 
@@ -128,6 +138,115 @@ function verifySourcePin(bloodSrc, allowUnpinned) {
   return { pin: BLOOD_OFFICIAL_PKG_PIN, ref: BLOOD_OFFICIAL_PKG_REF, source_sha: 'unknown', pinned: false };
 }
 
+export function classifyAttainmentLevel(pkgRec, targets = DEFAULT_TARGETS) {
+  const prod = pkgRec?.production || {};
+  const tests = pkgRec?.upstream_tests || {};
+  const parity = pkgRec?.official_parity || { status: 'NOT_RUN' };
+
+  const l1Pass = prod.bmoon_check?.status === 'PASS';
+  const l2Pass = l1Pass && prod.transpile?.status === 'PASS';
+  const targetEntries = targets.map((t) => prod.moon_check?.[t]);
+  const l3Executed = l2Pass && targetEntries.every((e) => e && typeof e.status === 'string');
+  const l3Pass =
+    l3Executed && targetEntries.every((e) => e.status === 'PASS' && (e.errors ?? 0) === 0);
+
+  const l4Executed = l3Pass && (tests.status === 'PASS' || tests.status === 'FAIL');
+  const l4Pass = l4Executed && tests.status === 'PASS';
+
+  const targetsPassed = Array.isArray(tests.targets_passed) ? tests.targets_passed : [];
+  const l5Executed = l4Pass && Array.isArray(tests.targets_executed) && tests.targets_executed.length > 0;
+  const l5Pass = l5Executed && targets.every((t) => targetsPassed.includes(t));
+
+  const l6Executed = l5Pass && (parity.status === 'PASS' || parity.status === 'FAIL');
+  const l6Pass = l6Executed && parity.status === 'PASS';
+
+  const levels = {
+    L1_PARSE: l1Pass ? 'PASS' : 'FAIL',
+    L2_TRANSPILE: !l1Pass ? 'NOT_RUN' : l2Pass ? 'PASS' : 'FAIL',
+    L3_MOON_CHECK: !l2Pass ? 'NOT_RUN' : l3Pass ? 'PASS' : 'FAIL',
+    L4_MOON_TEST: !l4Executed ? 'NOT_RUN' : l4Pass ? 'PASS' : 'FAIL',
+    L5_CROSS_TARGET_EXEC: !l5Executed ? 'NOT_RUN' : l5Pass ? 'PASS' : 'FAIL',
+    L6_OFFICIAL_PARITY: !l6Executed ? 'NOT_RUN' : l6Pass ? 'PASS' : 'FAIL',
+  };
+
+  let level = 'L0_NONE';
+  if (l6Pass) level = 'L6_OFFICIAL_PARITY';
+  else if (l5Pass) level = 'L5_CROSS_TARGET_EXEC';
+  else if (l4Pass) level = 'L4_MOON_TEST';
+  else if (l3Pass) level = 'L3_MOON_CHECK';
+  else if (l2Pass) level = 'L2_TRANSPILE';
+  else if (l1Pass) level = 'L1_PARSE';
+
+  const rank = LEVEL_RANK[level];
+  const blockingLevel = rank + 1 < LEVEL_LADDER.length ? LEVEL_LADDER[rank + 1] : null;
+  return { level, rank, levels, blocking_level: blockingLevel };
+}
+
+export function evaluateBaselineRatchet(plan, baseline, packages = PACKAGES, targets = DEFAULT_TARGETS) {
+  const failures = [];
+  const improvements = [];
+  if (!baseline || typeof baseline !== 'object') {
+    return { ok: false, failures: ['baseline:invalid'], improvements };
+  }
+  if (baseline.pin && plan.pin !== baseline.pin) {
+    failures.push(`baseline-pin-mismatch:${plan.pin}!=${baseline.pin}`);
+  }
+  for (const pkg of packages) {
+    const p = plan.packages?.[pkg];
+    const b = baseline.packages?.[pkg];
+    if (!p) {
+      failures.push(`${pkg}:missing`);
+      continue;
+    }
+    if (!b) {
+      failures.push(`${pkg}:baseline-missing`);
+      continue;
+    }
+    const att = p.attainment || classifyAttainmentLevel(p, targets);
+    const minLevel = b.min_level || 'L1_PARSE';
+    const minRank = LEVEL_RANK[minLevel];
+    if (minRank === undefined) {
+      failures.push(`${pkg}:invalid-baseline-level:${minLevel}`);
+    } else if (att.rank < minRank) {
+      failures.push(`${pkg}:level-regression:${att.level}<${minLevel}`);
+    } else if (att.rank > minRank) {
+      improvements.push(`${pkg}:level:${minLevel}->${att.level}`);
+    }
+
+    if (typeof b.min_production_files === 'number' && (p.production?.files ?? 0) < b.min_production_files) {
+      failures.push(`${pkg}:production-files:${p.production?.files ?? 0}<${b.min_production_files}`);
+    }
+    if (
+      typeof b.min_production_functions === 'number' &&
+      (p.production?.functions ?? 0) < b.min_production_functions
+    ) {
+      failures.push(
+        `${pkg}:production-functions:${p.production?.functions ?? 0}<${b.min_production_functions}`,
+      );
+    }
+    if (typeof b.min_upstream_tests === 'number' && (p.upstream_tests?.test_count ?? 0) < b.min_upstream_tests) {
+      failures.push(
+        `${pkg}:upstream-tests:${p.upstream_tests?.test_count ?? 0}<${b.min_upstream_tests}`,
+      );
+    }
+    for (const t of targets) {
+      const maxErr = b.max_moon_check_errors?.[t];
+      if (typeof maxErr !== 'number') continue;
+      const obs = p.production?.moon_check?.[t];
+      if (!obs || typeof obs.errors !== 'number') {
+        failures.push(`${pkg}:moon-check-missing:${t}`);
+      } else if (obs.timed_out) {
+        failures.push(`${pkg}:moon-check-timeout:${t}`);
+      } else if (obs.errors > maxErr) {
+        failures.push(`${pkg}:moon-check-errors:${t}:${obs.errors}>${maxErr}`);
+      } else if (obs.errors < maxErr) {
+        improvements.push(`${pkg}:moon-check-errors:${t}:${maxErr}->${obs.errors}`);
+      }
+    }
+  }
+  return { ok: failures.length === 0, failures, improvements };
+}
+
 export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, targets = DEFAULT_TARGETS, keepWork = false, allowUnpinned = false }) {
   const pin = verifySourcePin(bloodSrc, allowUnpinned);
   const plan = {
@@ -218,7 +337,12 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
         status: 'COLLECTED_NOT_RUN',
         note: 'Collected separately from production totals; test execution is a separate lane.',
       },
+      official_parity: {
+        status: 'NOT_RUN',
+        note: 'Differential parity against official Blood compiler requires L3_MOON_CHECK + L4_MOON_TEST + L5_CROSS_TARGET_EXEC.',
+      },
     };
+    rec.attainment = classifyAttainmentLevel(rec, targets);
     plan.packages[pkg] = rec;
     plan.totals.production_files += inputs.production.length;
     plan.totals.production_functions += checkJson?.summary?.functions ?? 0;
@@ -239,12 +363,13 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
   return plan;
 }
 
-export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_TARGETS) {
+export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_TARGETS, baseline = null) {
   const failures = [];
-  if (mode === 'report') return { ok: true, mode, failures };
+  const improvements = [];
+  if (mode === 'report') return { ok: true, mode, failures, improvements };
   if (!['check', 'require'].includes(mode)) {
     failures.push('unknown-mode:' + mode);
-    return { ok: false, mode, failures };
+    return { ok: false, mode, failures, improvements };
   }
   if (!plan.source_pinned) failures.push('source-unpinned');
   for (const pkg of packages) {
@@ -261,11 +386,16 @@ export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_
       }
     }
   }
-  return { ok: failures.length === 0, mode, failures };
+  if (baseline) {
+    const ratchet = evaluateBaselineRatchet(plan, baseline, packages, targets);
+    failures.push(...ratchet.failures);
+    improvements.push(...ratchet.improvements);
+  }
+  return { ok: failures.length === 0, mode, failures, improvements };
 }
 
 function parseArgs(argv) {
-  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '' };
+  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', baseline: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new Error('missing value for ' + a); return v; };
@@ -273,13 +403,14 @@ function parseArgs(argv) {
     else if (a === '--out-dir') opts.outDir = val();
     else if (a === '--work-root') opts.workRoot = val();
     else if (a === '--out-json') opts.outJson = val();
+    else if (a === '--baseline') opts.baseline = val();
     else if (a === '--packages') opts.packages = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--targets') opts.targets = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--keep-work') opts.keepWork = true;
     else if (a === '--allow-unpinned-source') opts.allowUnpinned = true;
     else if (a === '--mode') opts.mode = val();
     else if (a === '--blood-bin') opts.bloodBin = val();
-    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>]'); process.exit(0); }
+    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>]'); process.exit(0); }
     else throw new Error('unknown argument: ' + a);
   }
   if (!opts.bloodSrc) throw new Error('--blood-src or BLOOD_SRC is required');
@@ -311,19 +442,23 @@ function main() {
     for (const pkg of opts.packages) {
       const p = plan.packages[pkg];
       const parts = Object.entries(p.production.moon_check).map(([t, r]) => t + '=' + r.status + '(' + r.errors + ' errors)').join(' ');
-      console.log('OFFICIAL_PKG ' + pkg + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(COLLECTED_NOT_RUN)');
+      console.log('OFFICIAL_PKG ' + pkg + ' level=' + p.attainment.level + ' blocking=' + (p.attainment.blocking_level || 'NONE') + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(COLLECTED_NOT_RUN)');
     }
     console.log('OFFICIAL_TOTALS production_files=' + plan.totals.production_files + ' production_functions=' + plan.totals.production_functions + ' production_errors_sum_across_targets=' + plan.totals.production_errors_sum_across_targets + ' production_warnings_sum_across_targets=' + plan.totals.production_warnings_sum_across_targets + ' upstream_test_files=' + plan.totals.test_files + ' upstream_tests=' + plan.totals.tests);
     for (const target of opts.targets) {
       const t = plan.totals.by_target[target] || { errors: 0, warnings: 0 };
       console.log('OFFICIAL_TARGET ' + target + ' errors=' + t.errors + ' warnings=' + t.warnings);
     }
-    const gate = evaluateGate(plan, opts.mode, opts.packages, opts.targets);
+    const baseline = opts.baseline ? JSON.parse(fs.readFileSync(path.resolve(opts.baseline), 'utf8')) : null;
+    const gate = evaluateGate(plan, opts.mode, opts.packages, opts.targets, baseline);
+    if (gate.improvements.length > 0) {
+      console.log('OFFICIAL_GATE_IMPROVEMENTS ' + gate.improvements.join(','));
+    }
     if (!gate.ok) {
       console.error('OFFICIAL_GATE_FAIL mode=' + opts.mode + ' failures=' + gate.failures.join(','));
       process.exitCode = 1;
     } else if (opts.mode !== 'report') {
-      console.log('OFFICIAL_GATE_PASS mode=' + opts.mode + ' packages=' + opts.packages.length + ' targets=' + opts.targets.length);
+      console.log('OFFICIAL_GATE_PASS mode=' + opts.mode + ' baseline=' + (opts.baseline ? 'enforced' : 'none') + ' packages=' + opts.packages.length + ' targets=' + opts.targets.length);
     }
   } finally {
     if (!opts.keepWork) fs.rmSync(temp, { recursive: true, force: true });

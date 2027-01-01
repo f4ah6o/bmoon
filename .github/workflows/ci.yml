@@ -870,13 +870,14 @@ jobs:
       - name: Run reproduction helper tests
         run: node --test scripts/run_blood_official_pkgs_test.mjs
 
-      - name: Re-measure production lane and collect upstream-test lane separately
+      - name: Re-measure production lane, enforce L1-L6 baseline ratchet, and collect upstream-test lane
         run: |
           set -euo pipefail
           node scripts/run_blood_official_pkgs.mjs \
             --blood-src /tmp/blood-official \
             --out-dir /tmp/blood-official-out \
             --out-json /tmp/blood-official.json \
+            --baseline docs/blood-official-pkgs-baseline.json \
             --blood-bin /tmp/blood-official-bin/blood \
             --mode check | tee /tmp/blood-official-summary.log
 

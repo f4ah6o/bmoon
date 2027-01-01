@@ -5,8 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   BLOOD_OFFICIAL_PKG_PIN,
+  PACKAGES,
+  classifyAttainmentLevel,
   collectPackageInputs,
   countBloodTests,
+  evaluateBaselineRatchet,
   evaluateGate,
   isProductionBlood,
   isUpstreamTestBlood,
@@ -72,4 +75,151 @@ test('gate modes enforce pinned source and staged requirements', () => {
   plan.source_pinned = false;
   assert.equal(evaluateGate(plan, 'check', ['cbor'], ['native']).ok, false);
   assert.deepEqual(evaluateGate(plan, 'check', ['cbor'], ['native']).failures, ['source-unpinned']);
+});
+
+test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unexecuted tests', () => {
+  const targets = ['native', 'js'];
+  const l0 = classifyAttainmentLevel({
+    production: { bmoon_check: { status: 'FAIL' }, transpile: { status: 'FAIL' }, moon_check: {} },
+  }, targets);
+  assert.equal(l0.level, 'L0_NONE');
+  assert.equal(l0.blocking_level, 'L1_PARSE');
+
+  const l1 = classifyAttainmentLevel({
+    production: { bmoon_check: { status: 'PASS' }, transpile: { status: 'FAIL' }, moon_check: {} },
+  }, targets);
+  assert.equal(l1.level, 'L1_PARSE');
+  assert.equal(l1.blocking_level, 'L2_TRANSPILE');
+
+  const l2 = classifyAttainmentLevel({
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'FAIL', errors: 10 }, js: { status: 'FAIL', errors: 10 } },
+    },
+    upstream_tests: { status: 'COLLECTED_NOT_RUN' },
+  }, targets);
+  assert.equal(l2.level, 'L2_TRANSPILE');
+  assert.equal(l2.levels.L3_MOON_CHECK, 'FAIL');
+  assert.equal(l2.levels.L4_MOON_TEST, 'NOT_RUN');
+  assert.equal(l2.blocking_level, 'L3_MOON_CHECK');
+
+  const l3NotRunTests = classifyAttainmentLevel({
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+    },
+    upstream_tests: { status: 'COLLECTED_NOT_RUN' },
+  }, targets);
+  assert.equal(l3NotRunTests.level, 'L3_MOON_CHECK');
+  assert.equal(l3NotRunTests.levels.L4_MOON_TEST, 'NOT_RUN');
+
+  const l4SingleTarget = classifyAttainmentLevel({
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+    },
+    upstream_tests: { status: 'PASS', targets_executed: ['native'], targets_passed: ['native'] },
+  }, targets);
+  assert.equal(l4SingleTarget.level, 'L4_MOON_TEST');
+  assert.equal(l4SingleTarget.levels.L5_CROSS_TARGET_EXEC, 'FAIL');
+
+  const l5NoParity = classifyAttainmentLevel({
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+    },
+    upstream_tests: { status: 'PASS', targets_executed: targets, targets_passed: targets },
+    official_parity: { status: 'NOT_RUN' },
+  }, targets);
+  assert.equal(l5NoParity.level, 'L5_CROSS_TARGET_EXEC');
+  assert.equal(l5NoParity.levels.L6_OFFICIAL_PARITY, 'NOT_RUN');
+
+  const l6 = classifyAttainmentLevel({
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+    },
+    upstream_tests: { status: 'PASS', targets_executed: targets, targets_passed: targets },
+    official_parity: { status: 'PASS' },
+  }, targets);
+  assert.equal(l6.level, 'L6_OFFICIAL_PARITY');
+  assert.equal(l6.blocking_level, null);
+});
+
+test('evaluateBaselineRatchet blocks level, error-count, and function regressions while allowing improvements', () => {
+  const baseline = {
+    pin: BLOOD_OFFICIAL_PKG_PIN,
+    packages: {
+      cbor: {
+        min_level: 'L2_TRANSPILE',
+        min_production_files: 7,
+        min_production_functions: 275,
+        min_upstream_tests: 48,
+        max_moon_check_errors: { native: 397, js: 397 },
+      },
+    },
+  };
+  const makePlan = (overrides = {}) => ({
+    pin: BLOOD_OFFICIAL_PKG_PIN,
+    source_pinned: true,
+    packages: {
+      cbor: {
+        production: {
+          files: 7,
+          functions: 275,
+          bmoon_check: { status: 'PASS' },
+          transpile: { status: 'PASS' },
+          moon_check: {
+            native: { status: 'FAIL', errors: 397, timed_out: false },
+            js: { status: 'FAIL', errors: 397, timed_out: false },
+          },
+        },
+        upstream_tests: { test_count: 48, status: 'COLLECTED_NOT_RUN' },
+        ...overrides,
+      },
+    },
+  });
+
+  const exact = evaluateGate(makePlan(), 'check', ['cbor'], ['native', 'js'], baseline);
+  assert.equal(exact.ok, true);
+  assert.deepEqual(exact.failures, []);
+
+  const errReg = makePlan();
+  errReg.packages.cbor.production.moon_check.native.errors = 398;
+  const errRegRes = evaluateBaselineRatchet(errReg, baseline, ['cbor'], ['native', 'js']);
+  assert.equal(errRegRes.ok, false);
+  assert.ok(errRegRes.failures.includes('cbor:moon-check-errors:native:398>397'));
+
+  const fnReg = makePlan();
+  fnReg.packages.cbor.production.functions = 274;
+  const fnRegRes = evaluateBaselineRatchet(fnReg, baseline, ['cbor'], ['native', 'js']);
+  assert.equal(fnRegRes.ok, false);
+  assert.ok(fnRegRes.failures.includes('cbor:production-functions:274<275'));
+
+  const lvlReg = makePlan();
+  lvlReg.packages.cbor.production.transpile.status = 'FAIL';
+  const lvlRegRes = evaluateBaselineRatchet(lvlReg, baseline, ['cbor'], ['native', 'js']);
+  assert.equal(lvlRegRes.ok, false);
+  assert.ok(lvlRegRes.failures.includes('cbor:level-regression:L1_PARSE<L2_TRANSPILE'));
+
+  const improved = makePlan();
+  improved.packages.cbor.production.moon_check.native = { status: 'PASS', errors: 0, timed_out: false };
+  improved.packages.cbor.production.moon_check.js = { status: 'PASS', errors: 0, timed_out: false };
+  const impRes = evaluateBaselineRatchet(improved, baseline, ['cbor'], ['native', 'js']);
+  assert.equal(impRes.ok, true);
+  assert.ok(impRes.improvements.includes('cbor:level:L2_TRANSPILE->L3_MOON_CHECK'));
+});
+
+test('committed docs/blood-official-pkgs-baseline.json matches pinned v0.0.30 packages', () => {
+  const baseline = JSON.parse(fs.readFileSync('docs/blood-official-pkgs-baseline.json', 'utf8'));
+  assert.equal(baseline.pin, BLOOD_OFFICIAL_PKG_PIN);
+  for (const pkg of PACKAGES) {
+    assert.equal(baseline.packages[pkg].min_level, 'L2_TRANSPILE');
+    assert.ok(baseline.packages[pkg].max_moon_check_errors.native > 0);
+  }
 });
