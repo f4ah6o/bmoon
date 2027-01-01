@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
-  "updated_utc": "2027-01-01T11:30:21.989Z",
-  "publish_run_id": "53132017765",
-  "publish_run_url": "https://github.com/f4ah6o/bmoon/actions/runs/53132017765",
+  "updated_utc": "2027-01-01T11:33:54.651Z",
+  "publish_run_id": "53132397287",
+  "publish_run_url": "https://github.com/f4ah6o/bmoon/actions/runs/53132397287",
   "publish_branch": "main",
   "official_blood": {
     "status": "OK",
-    "last_success_utc": "2027-01-01T11:29:19.240Z",
+    "last_success_utc": "2027-01-01T11:32:47.995Z",
     "last_failure_utc": null,
     "preserved_last_good": false
   },
   "mooncakes": {
     "status": "OK",
-    "last_success_utc": "2027-01-01T11:29:45.496Z",
+    "last_success_utc": "2027-01-01T11:33:16.324Z",
     "last_failure_utc": null,
     "preserved_last_good": false
   }
