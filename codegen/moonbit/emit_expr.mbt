@@ -2966,6 +2966,25 @@ fn infer_loop_var_type_expr(
 ) -> @ir.TypeRef {
   match e {
     Binary(op, a, b) => {
+      // A typed operand fixes the binary expression type, so a loop
+      // variable mentioned on the untyped side has that type too
+      // (e.g. `stripe * 16 + lane * 4` with `stripe: u64`).
+      let ta0 = infer_expr_type(a, ctx)
+      let tb0 = infer_expr_type(b, ctx)
+      match ta0 {
+        U64 | I64 | U32 =>
+          if expr_mentions_var(b, vname) {
+            return ta0
+          }
+        _ => ()
+      }
+      match tb0 {
+        U64 | I64 | U32 =>
+          if expr_mentions_var(a, vname) {
+            return tb0
+          }
+        _ => ()
+      }
       match a {
         Var(v) =>
           if v == vname {
