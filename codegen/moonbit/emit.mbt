@@ -769,7 +769,6 @@ fn is_general_eq_struct(
 fn is_show_derivable_enum(
   e : @ir.EnumDef,
   unit_enums : Map[String, Bool],
-  plain_structs : Map[String, Bool],
   type_aliases : Map[String, @ir.TypeRef],
   pkg_imports : Map[String, String],
 ) -> Bool {
@@ -781,10 +780,9 @@ fn is_show_derivable_enum(
         _ => false
       }
       if !is_tp &&
-        !is_eq_derivable_type(
+        !is_show_derivable_type(
           t,
           unit_enums,
-          plain_structs,
           type_aliases,
           pkg_imports,
         ) {
@@ -798,10 +796,9 @@ fn is_show_derivable_enum(
         _ => false
       }
       if !is_tp &&
-        !is_eq_derivable_type(
+        !is_show_derivable_type(
           f.ty,
           unit_enums,
-          plain_structs,
           type_aliases,
           pkg_imports,
         ) {
@@ -810,6 +807,44 @@ fn is_show_derivable_enum(
     }
   }
   true
+}
+
+///|
+fn is_show_derivable_type(
+  ty : @ir.TypeRef,
+  unit_enums : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str
+    | TypeParam(_) => true
+    Named(n, args) if args.length() == 0 => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if unit_enums.contains(q) {
+        return true
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_show_derivable_type(target, unit_enums, type_aliases, pkg_imports)
+        None => false
+      }
+    }
+    _ => false
+  }
 }
 
 ///|
@@ -1892,7 +1927,7 @@ pub fn emit_module_with_ext_info(
     }
     buf.write_string("\n///|\n")
     if ctx.plain_structs.contains(s.name) {
-      buf.write_string("#derive(Eq, Hash, Show)\n")
+      buf.write_string("#derive(Eq, Hash)\n")
     } else if eq_structs.contains(s.name) {
       if s.type_params.length() > 0 {
         buf.write_string("#derive(Eq, Show)\n")
@@ -2081,7 +2116,6 @@ pub fn emit_module_with_ext_info(
     } else if is_show_derivable_enum(
       e,
       unit_enums,
-      ctx.plain_structs,
       ctx.type_aliases,
       pkg_imports,
     ) {

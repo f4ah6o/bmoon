@@ -1407,18 +1407,20 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       }
       @ir.Fn(ps, ret, [], [])
     }
-    TryResult(inner) =>
+    TryResult(inner) => {
+      let err_ty = match infer_error_from_expr(inner, ctx) {
+        Some(en) if ctx.error_types.contains(en) => @ir.Named(en, [])
+        _ => @ir.Named("Error", [])
+      }
       if !expr_can_raise(inner, ctx) {
         match infer_expr_type(inner, ctx) {
           @ir.Option(t) => @ir.Named("Result", [t, @ir.Unit])
-          other => @ir.Named("Result", [other, @ir.Named("Error", [])])
+          other => @ir.Named("Result", [other, err_ty])
         }
       } else {
-        @ir.Named("Result", [
-          infer_expr_type(inner, ctx),
-          @ir.Named("Error", []),
-        ])
+        @ir.Named("Result", [infer_expr_type(inner, ctx), err_ty])
       }
+    }
     Propagate(inner) =>
       if expr_can_raise(inner, ctx) {
         infer_expr_type(inner, ctx)
@@ -2871,11 +2873,23 @@ fn bind_pat_var_types_scoped(
       if vname == "Err" && args.length() == 1 {
         match args[0] {
           PatIdent(err_name, _) => {
+            let known_err = match rscrut {
+              @ir.Named("Result", [_, err_t]) =>
+                match err_t {
+                  @ir.Named(n, _) if n != "Error" && ctx.error_types.contains(n) =>
+                    Some(err_t)
+                  _ => None
+                }
+              _ => None
+            }
             scoped_var_set(
               ctx.var_types,
               undo,
               err_name,
-              @ir.Named("__bmoon_catch_err__", []),
+              match known_err {
+                Some(t) => t
+                None => @ir.Named("__bmoon_catch_err__", [])
+              },
             )
             return
           }
@@ -9340,11 +9354,17 @@ fn emit_expr(
             Some(PatIdent(ename, _)) => {
               if !starts_with_upper(ename) {
                 has_catch_all = true
+                let catch_ty = if caught_errors.length() == 1 &&
+                  ctx.error_types.contains(caught_errors[0]) {
+                  @ir.Named(caught_errors[0], [])
+                } else {
+                  @ir.Named("__bmoon_catch_err__", [])
+                }
                 scoped_var_set(
                   ctx.var_types,
                   arm_undo,
                   ename,
-                  @ir.Named("__bmoon_catch_err__", []),
+                  catch_ty,
                 )
               }
               emit_pattern(buf, arm.pat.unwrap(), ctx)
