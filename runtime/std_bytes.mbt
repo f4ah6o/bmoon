@@ -781,15 +781,40 @@ pub impl Sliceable for Bytes with blood_slice_from(self, start) {
 
 ///|
 fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
-  let bs = bytes_of_str(s)
-  let n = bs.length()
-  let lo = if start < 0 { 0 } else if start > n { n } else { start }
-  let hi = if end < lo { lo } else if end > n { n } else { end }
-  let sub : Array[Byte] = Array(capacity=hi - lo)
-  for i = lo; i < hi; i = i + 1 {
-    sub.push(bs[i])
+  let total = utf8_str_len(s)
+  let lo = if start < 0 { 0 } else if start > total { total } else { start }
+  let hi = if end < lo { lo } else if end > total { total } else { end }
+  if hi <= lo {
+    return ""
   }
-  let buf : BytesBuf = { buf: sub }
+  let out : Array[Byte] = Array(capacity=hi - lo)
+  let mut pos = 0
+  for ch in s {
+    if pos >= hi {
+      break
+    }
+    let cp = ch.to_int()
+    let width = if cp <= 0x7f { 1 } else if cp <= 0x7ff { 2 } else if cp <= 0xffff { 3 } else { 4 }
+    if pos >= lo {
+      if cp <= 0x7f {
+        out.push(cp.to_byte())
+      } else if cp <= 0x7ff {
+        out.push((0xc0 | (cp >> 6)).to_byte())
+        out.push((0x80 | (cp & 0x3f)).to_byte())
+      } else if cp <= 0xffff {
+        out.push((0xe0 | (cp >> 12)).to_byte())
+        out.push((0x80 | ((cp >> 6) & 0x3f)).to_byte())
+        out.push((0x80 | (cp & 0x3f)).to_byte())
+      } else {
+        out.push((0xf0 | (cp >> 18)).to_byte())
+        out.push((0x80 | ((cp >> 12) & 0x3f)).to_byte())
+        out.push((0x80 | ((cp >> 6) & 0x3f)).to_byte())
+        out.push((0x80 | (cp & 0x3f)).to_byte())
+      }
+    }
+    pos = pos + width
+  }
+  let buf : BytesBuf = { buf: out }
   buf.to_str()
 }
 
@@ -810,7 +835,7 @@ pub impl Sliceable for String with blood_slice(self, start, end) {
 
 ///|
 pub impl Sliceable for String with blood_slice_from(self, start) {
-  utf8_slice_str(self, start, bytes_of_str(self).length())
+  utf8_slice_str(self, start, utf8_str_len(self))
 }
 
 ///|
@@ -822,7 +847,7 @@ pub impl Sliceable for StringView with blood_slice(self, start, end) {
 ///|
 pub impl Sliceable for StringView with blood_slice_from(self, start) {
   let s = self.to_owned()
-  let out = utf8_slice_str(s, start, bytes_of_str(s).length())
+  let out = utf8_slice_str(s, start, utf8_str_len(s))
   out.clamped_view(start=0, end=out.length())
 }
 
