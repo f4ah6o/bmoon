@@ -830,6 +830,67 @@ jobs:
           node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /tmp/blood-ref/blood --json
           node scripts/run_blood_pbt.mjs --blood-bin /tmp/blood-ref/blood --seed 20261231 --cases 40 --batch-size 40 --out-json /tmp/phase7_pbt_report.json
 
+  blood-official-pkgs-repro:
+    name: official Blood v0.0.30 package reproduction
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BLOOD_OFFICIAL_PKG_VERSION: 0.0.30
+      BLOOD_OFFICIAL_PKG_SHA256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
+      BLOOD_OFFICIAL_PKG_COMMIT: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Checkout pinned anomalyco/blood v0.0.30
+        run: |
+          set -euo pipefail
+          git init /tmp/blood-official
+          git -C /tmp/blood-official remote add origin https://github.com/anomalyco/blood.git
+          git -C /tmp/blood-official fetch --depth 1 origin "${BLOOD_OFFICIAL_PKG_COMMIT}"
+          git -C /tmp/blood-official checkout FETCH_HEAD
+          test "$(git -C /tmp/blood-official rev-parse HEAD)" = "${BLOOD_OFFICIAL_PKG_COMMIT}"
+
+      - name: Download and verify pinned Blood v0.0.30 compiler
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/blood-official-bin
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_OFFICIAL_PKG_VERSION}/blood-${BLOOD_OFFICIAL_PKG_VERSION}-linux-x86_64.tar.gz" -o /tmp/blood-official-bin.tar.gz
+          echo "${BLOOD_OFFICIAL_PKG_SHA256}  /tmp/blood-official-bin.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/blood-official-bin.tar.gz -C /tmp/blood-official-bin
+          /tmp/blood-official-bin/blood --version
+
+      - name: Run reproduction helper tests
+        run: node --test scripts/run_blood_official_pkgs_test.mjs
+
+      - name: Re-measure production lane and collect upstream-test lane separately
+        run: |
+          set -euo pipefail
+          node scripts/run_blood_official_pkgs.mjs \
+            --blood-src /tmp/blood-official \
+            --out-dir /tmp/blood-official-out \
+            --out-json /tmp/blood-official.json \
+            --blood-bin /tmp/blood-official-bin/blood \
+            --mode report | tee /tmp/blood-official-summary.log
+
+      - name: Upload official package reproduction report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-official-pkgs-report
+          path: |
+            /tmp/blood-official.json
+            /tmp/blood-official-summary.log
+            /tmp/blood-official-out/logs/
+          retention-days: 14
+
   track5-blood-browser-drift:
     name: track5 blood-browser upstream drift gate (f0302b6f)
     runs-on: ubuntu-latest
