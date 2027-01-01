@@ -5359,6 +5359,7 @@ fn emit_stmt(
           match resolve_alias_type(infer_expr_type(iter, ctx), ctx) {
             @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) =>
               iter_elem_ty = Some(elem)
+            @ir.Named("MutArrayView", [elem]) => iter_elem_ty = Some(elem)
             _ => ()
           }
       }
@@ -6386,6 +6387,55 @@ fn emit_custom_result_catch(
 }
 
 ///|
+///|
+/// Type-directed fallback for ambiguous positional shorthand enum constructors
+/// (e.g. `.Table(out)` where two enums both have a single-field `Table`).
+fn resolve_variant_owner_by_arg_types(
+  vn : String,
+  args : Array[@ir.CallArg],
+  ctx : EmitCtx,
+) -> String? {
+  let found : Ref[String] = Ref("")
+  let count : Ref[Int32] = Ref(0)
+  ctx.enum_variants.each(fn(en, vs) {
+    if vs.contains(vn) {
+      match ctx.enum_variant_record_fields.get(en + "::" + vn) {
+        Some(rfs) =>
+          if rfs.length() == args.length() {
+            let mut ok = true
+            for i = 0; i < args.length(); i = i + 1 {
+              let at = infer_expr_type(args[i].value, ctx)
+              if at == @ir.Infer {
+                continue
+              }
+              match
+                ctx.enum_variant_record_field_types.get(
+                  en + "::" + vn + "." + rfs[i],
+                ) {
+                Some(ft) =>
+                  if ft != @ir.Infer && ft != at {
+                    ok = false
+                  }
+                None => ok = false
+              }
+            }
+            if ok {
+              found.val = en
+              count.val = count.val + 1
+            }
+          }
+        None => ()
+      }
+    }
+  })
+  if count.val == 1 {
+    Some(found.val)
+  } else {
+    None
+  }
+}
+
+///|
 fn resolve_variant_owner(vn : String, argc : Int32, ctx : EmitCtx) -> String? {
   let found : Ref[String] = Ref("")
   let count : Ref[Int32] = Ref(0)
@@ -7038,12 +7088,17 @@ fn emit_expr(
               match resolve_variant_owner(vn, args.length(), ctx) {
                 Some(o) => Some(o)
                 None =>
-                  if ctx.expr_enum_hint.val.length() > 0 &&
-                    ctx.enum_variants.get(ctx.expr_enum_hint.val) is Some(vs) &&
-                    vs.contains(vn) {
-                    Some(ctx.expr_enum_hint.val)
-                  } else {
-                    None
+                  match resolve_variant_owner_by_arg_types(vn, args, ctx) {
+                    Some(o) => Some(o)
+                    None =>
+                      if ctx.expr_enum_hint.val.length() > 0 &&
+                        ctx.enum_variants.get(ctx.expr_enum_hint.val)
+                        is Some(vs) &&
+                        vs.contains(vn) {
+                        Some(ctx.expr_enum_hint.val)
+                      } else {
+                        None
+                      }
                   }
               }
             }
@@ -7077,12 +7132,17 @@ fn emit_expr(
             let owner = match resolve_variant_owner(vn, args.length(), ctx) {
               Some(o) => Some(o)
               None =>
-                if ctx.expr_enum_hint.val.length() > 0 &&
-                  ctx.enum_variants.get(ctx.expr_enum_hint.val) is Some(vs) &&
-                  vs.contains(vn) {
-                  Some(ctx.expr_enum_hint.val)
-                } else {
-                  None
+                match resolve_variant_owner_by_arg_types(vn, args, ctx) {
+                  Some(o) => Some(o)
+                  None =>
+                    if ctx.expr_enum_hint.val.length() > 0 &&
+                      ctx.enum_variants.get(ctx.expr_enum_hint.val)
+                      is Some(vs) &&
+                      vs.contains(vn) {
+                      Some(ctx.expr_enum_hint.val)
+                    } else {
+                      None
+                    }
                 }
             }
             match owner {
@@ -9718,6 +9778,15 @@ fn emit_expr(
         buf.write_char(')')
       }
     ListComp(body, pat, iter, guard_opt) => {
+      let elem_ty = match resolve_alias_type(infer_expr_type(iter, ctx), ctx) {
+        @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) => e
+        @ir.Named("MutArrayView", [e]) => e
+        _ => @ir.Infer
+      }
+      let comp_undo : Array[(String, @ir.TypeRef?)] = []
+      if elem_ty != @ir.Infer {
+        bind_pat_var_types_scoped(pat, elem_ty, ctx, comp_undo)
+      }
       buf.write_string("{ let _out = []; for ")
       emit_pattern(buf, pat, ctx)
       buf.write_string(" in ")
@@ -9738,6 +9807,7 @@ fn emit_expr(
         }
       }
       buf.write_string(" }; _out }")
+      restore_var_scope(ctx.var_types, comp_undo)
     }
     StructLit(name, fields, spread) => {
       let local_struct_name = rewrite_pkg_qualified(
