@@ -8,8 +8,8 @@
  *        <out-dir>/cbor, <out-dir>/toml, <out-dir>/lz4.
  * Output: every package module builds with `moon build --release` on all
  *         selected targets, and an external consumer module (which imports
- *         only the generated package APIs, never internal source) passes its
- *         tests on all selected targets.
+ *         only the generated package APIs, never internal source) passes one
+ *         test per selected package on all selected targets.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,54 +20,58 @@ import { fileURLToPath } from 'node:url';
 export const PACKAGES = ['cbor', 'toml', 'lz4'];
 export const DEFAULT_TARGETS = ['native', 'js', 'wasm', 'wasm-gc'];
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const DEFAULT_COMMAND_TIMEOUT_MS = 150000;
 
-export const CONSUMER_TEST_SOURCE = [
-  '///|',
-  'test "cbor external consumer" {',
-  '  let doc = try { @cbor.Doc::parse([(1 : Byte)]) } catch { _ => abort("cbor parse") }',
-  '  assert_eq(doc.consumed_bytes(), 1UL)',
-  '  assert_eq(doc.node_count(), 1UL)',
-  '}',
-  '',
-  '///|',
-  'test "toml external consumer" {',
-  '  try { @toml.check("a = 1\\n") } catch { _ => abort("toml check") }',
-  '  let s = try { @toml.format("a=1") } catch { _ => abort("toml format") }',
-  '  assert_true(s.contains("a = 1"))',
-  '}',
-  '',
-  '///|',
-  'test "lz4 external consumer" {',
-  '  let src : Array[Byte] = [(1 : Byte), (2 : Byte), (3 : Byte), (4 : Byte), (5 : Byte), (6 : Byte), (7 : Byte), (8 : Byte)]',
-  '  let packed = @lz4.compress_frame(src, @lz4.FrameOptions::_bmoon_default())',
-  '  let unpacked = try { @lz4.decompress_frame(packed, 64UL) } catch { _ => abort("lz4 decode") }',
-  '  assert_eq(unpacked, src)',
-  '}',
-  '',
-].join('\n');
-
-export function consumerMoonMod() {
-  return [
-    'name = "demo/official_consumer"',
-    'version = "0.1.0"',
-    'import {',
-    '  "demo/cbor@0.1.0",',
-    '  "demo/toml@0.1.0",',
-    '  "demo/lz4@0.1.0",',
+export const CONSUMER_TESTS = {
+  cbor: [
+    '///|',
+    'test "cbor external consumer" {',
+    '  let doc = try { @cbor.Doc::parse([(1 : Byte)]) } catch { _ => abort("cbor parse") }',
+    '  assert_eq(doc.consumed_bytes(), 1UL)',
+    '  assert_eq(doc.node_count(), 1UL)',
     '}',
     '',
-  ].join('\n');
+  ].join('\n'),
+  toml: [
+    '///|',
+    'test "toml external consumer" {',
+    '  try { @toml.check("a = 1\\n") } catch { _ => abort("toml check") }',
+    '  let s = try { @toml.format("a=1") } catch { _ => abort("toml format") }',
+    '  assert_true(s.contains("a = 1"))',
+    '}',
+    '',
+  ].join('\n'),
+  lz4: [
+    '///|',
+    'test "lz4 external consumer" {',
+    '  let src : Array[Byte] = [(1 : Byte), (2 : Byte), (3 : Byte), (4 : Byte), (5 : Byte), (6 : Byte), (7 : Byte), (8 : Byte)]',
+    '  let packed = @lz4.compress_frame(src, @lz4.FrameOptions::_bmoon_default())',
+    '  let unpacked = try { @lz4.decompress_frame(packed, 64UL) } catch { _ => abort("lz4 decode") }',
+    '  assert_eq(unpacked, src)',
+    '}',
+    '',
+  ].join('\n'),
+};
+
+export function consumerTestSource(packages = PACKAGES) {
+  return packages.map((pkg) => CONSUMER_TESTS[pkg] || '').join('\n');
 }
 
-export function consumerMoonPkg() {
-  return [
-    'import {',
-    '  "demo/cbor/cbor",',
-    '  "demo/toml/toml",',
-    '  "demo/lz4/lz4",',
-    '}',
-    '',
-  ].join('\n');
+export const CONSUMER_TEST_SOURCE = consumerTestSource(PACKAGES);
+export const CONSUMER_EXPECTED_TESTS = PACKAGES.length;
+
+export function consumerMoonMod(packages = PACKAGES) {
+  const lines = ['name = "demo/official_consumer"', 'version = "0.1.0"', 'import {'];
+  for (const pkg of packages) lines.push('  "demo/' + pkg + '@0.1.0",');
+  lines.push('}', '');
+  return lines.join('\n');
+}
+
+export function consumerMoonPkg(packages = PACKAGES) {
+  const lines = ['import {'];
+  for (const pkg of packages) lines.push('  "demo/' + pkg + '/' + pkg + '",');
+  lines.push('}', '');
+  return lines.join('\n');
 }
 
 export function consumerMoonWork(outDir, repoRoot = REPO_ROOT, packages = PACKAGES) {
@@ -83,7 +87,18 @@ export function parseMoonTestTotals(output) {
   return { total: Number(m[1]), passed: Number(m[2]), failed: Number(m[3]), found: true };
 }
 
-function run(cmd, args, cwd, timeoutMs = 900000) {
+export function consumerStatus(res, totals, expected) {
+  return res.status === 'PASS' &&
+    totals.found &&
+    expected > 0 &&
+    totals.total === expected &&
+    totals.passed === expected &&
+    totals.failed === 0
+    ? 'PASS'
+    : 'FAIL';
+}
+
+function run(cmd, args, cwd, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS) {
   const r = spawnSync(cmd, args, {
     cwd,
     encoding: 'utf8',
@@ -92,10 +107,12 @@ function run(cmd, args, cwd, timeoutMs = 900000) {
     env: { ...process.env },
   });
   const combined = (r.stdout || '') + (r.stderr || '');
+  const error = r.error ? (r.error.code || r.error.message || 'spawn-error') : null;
   return {
-    status: r.status === 0 ? 'PASS' : 'FAIL',
+    status: r.status === 0 && !r.error ? 'PASS' : 'FAIL',
     exit_code: r.status,
     timed_out: Boolean(r.error && r.error.code === 'ETIMEDOUT'),
+    error,
     stdout: r.stdout || '',
     stderr: r.stderr || '',
     output: combined.slice(-4000),
@@ -119,6 +136,12 @@ export function verifyExec(opts) {
   const packages = opts.packages || PACKAGES;
   const targets = opts.targets || DEFAULT_TARGETS;
   const repoRoot = opts.repoRoot || REPO_ROOT;
+  const commandTimeoutMs = opts.timeoutMs || DEFAULT_COMMAND_TIMEOUT_MS;
+  if (packages.length === 0) throw new Error('at least one package is required');
+  if (targets.length === 0) throw new Error('at least one target is required');
+  for (const pkg of packages) {
+    if (!PACKAGES.includes(pkg)) throw new Error('unknown package: ' + pkg);
+  }
   const check = verifyPackageOutput(outDir, packages);
   if (!check.ok) {
     throw new Error('missing generated package files: ' + check.missing.join(', '));
@@ -136,35 +159,42 @@ export function verifyExec(opts) {
     const entry = { release_build: {} };
     report.packages[pkg] = entry;
     for (const target of targets) {
-      const res = run('moon', ['build', '--target', target, '--release'], path.join(outDir, pkg));
+      const res = run('moon', ['build', '--target', target, '--release'], path.join(outDir, pkg), commandTimeoutMs);
       entry.release_build[target] = {
         status: res.status,
         exit_code: res.exit_code,
         timed_out: res.timed_out,
+        error: res.error,
       };
       report.totals.release_builds += 1;
       if (res.status === 'PASS') report.totals.release_passed += 1;
       else report.ok = false;
-      console.log('OFFICIAL_EXEC_RELEASE pkg=' + pkg + ' target=' + target + ' status=' + res.status + (res.timed_out ? ' timeout=true' : ''));
+      console.log(
+        'OFFICIAL_EXEC_RELEASE pkg=' + pkg + ' target=' + target + ' status=' + res.status +
+        (res.timed_out ? ' timeout=true' : '') + (res.error ? ' error=' + res.error : ''),
+      );
       if (res.status !== 'PASS') console.log(res.output);
     }
   }
   const workDir = opts.workDir ? path.resolve(opts.workDir) : fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-official-consumer-'));
   const createdWorkDir = !opts.workDir;
+  const expectedTests = consumerTestSource(packages).split(/\n/).filter((line) => line.startsWith('test "')).length;
   try {
     fs.mkdirSync(workDir, { recursive: true });
-    fs.writeFileSync(path.join(workDir, 'moon.mod'), consumerMoonMod());
-    fs.writeFileSync(path.join(workDir, 'moon.pkg'), consumerMoonPkg());
+    fs.writeFileSync(path.join(workDir, 'moon.mod'), consumerMoonMod(packages));
+    fs.writeFileSync(path.join(workDir, 'moon.pkg'), consumerMoonPkg(packages));
     fs.writeFileSync(path.join(workDir, 'moon.work'), consumerMoonWork(outDir, repoRoot, packages));
-    fs.writeFileSync(path.join(workDir, 'official_consumer_test.mbt'), CONSUMER_TEST_SOURCE);
+    fs.writeFileSync(path.join(workDir, 'official_consumer_test.mbt'), consumerTestSource(packages));
     for (const target of targets) {
-      const res = run('moon', ['test', '.', '--target', target], workDir);
+      const res = run('moon', ['test', '.', '--target', target], workDir, commandTimeoutMs);
       const totals = parseMoonTestTotals(res.stdout + '\n' + res.stderr);
-      const status = res.status === 'PASS' && totals.found && totals.failed === 0 ? 'PASS' : 'FAIL';
+      const status = consumerStatus(res, totals, expectedTests);
       report.consumer[target] = {
         status,
         exit_code: res.exit_code,
         timed_out: res.timed_out,
+        error: res.error,
+        expected: expectedTests,
         total: totals.total,
         passed: totals.passed,
         failed: totals.failed,
@@ -174,18 +204,24 @@ export function verifyExec(opts) {
       else report.ok = false;
       console.log(
         'OFFICIAL_EXEC_CONSUMER target=' + target + ' status=' + status +
-        ' tests=' + totals.total + ' passed=' + totals.passed + ' failed=' + totals.failed +
-        (res.timed_out ? ' timeout=true' : ''),
+        ' tests=' + totals.total + '/' + expectedTests + ' passed=' + totals.passed + ' failed=' + totals.failed +
+        (res.timed_out ? ' timeout=true' : '') + (res.error ? ' error=' + res.error : ''),
       );
       if (status !== 'PASS') console.log(res.output);
     }
   } finally {
     if (createdWorkDir && !opts.keepWork) fs.rmSync(workDir, { recursive: true, force: true });
   }
+  report.totals.expected_tests_per_target = expectedTests;
+  report.ok = report.ok &&
+    report.totals.release_builds > 0 &&
+    report.totals.release_passed === report.totals.release_builds &&
+    report.totals.consumer_targets === targets.length &&
+    report.totals.consumer_passed === targets.length;
   return report;
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     outDir: '',
     outJson: '',
@@ -194,6 +230,7 @@ function parseArgs(argv) {
     workDir: '',
     keepWork: false,
     repoRoot: REPO_ROOT,
+    timeoutMs: DEFAULT_COMMAND_TIMEOUT_MS,
   };
   for (let i = 0; i < argv.length; i = i + 1) {
     const a = argv[i];
@@ -210,15 +247,22 @@ function parseArgs(argv) {
     else if (a === '--work-dir') opts.workDir = val();
     else if (a === '--keep-work') opts.keepWork = true;
     else if (a === '--repo-root') opts.repoRoot = val();
+    else if (a === '--timeout-ms') opts.timeoutMs = Number(val());
     else if (a === '-h' || a === '--help') {
-      console.log('usage: node scripts/verify_blood_official_pkgs_exec.mjs --out-dir <dir> [--out-json <file>] [--targets native,js,wasm,wasm-gc] [--packages cbor,toml,lz4] [--work-dir <dir>] [--keep-work]');
+      console.log('usage: node scripts/verify_blood_official_pkgs_exec.mjs --out-dir <dir> [--out-json <file>] [--targets native,js,wasm,wasm-gc] [--packages cbor,toml,lz4] [--work-dir <dir>] [--timeout-ms <ms>] [--keep-work]');
       process.exit(0);
     } else throw new Error('unknown argument: ' + a);
   }
   if (!opts.outDir) throw new Error('--out-dir is required');
+  if (opts.targets.length === 0) throw new Error('--targets must not be empty');
+  if (opts.packages.length === 0) throw new Error('--packages must not be empty');
   for (const t of opts.targets) {
     if (!['native', 'js', 'wasm', 'wasm-gc'].includes(t)) throw new Error('unknown target: ' + t);
   }
+  for (const p of opts.packages) {
+    if (!PACKAGES.includes(p)) throw new Error('unknown package: ' + p);
+  }
+  if (!Number.isFinite(opts.timeoutMs) || opts.timeoutMs <= 0) throw new Error('--timeout-ms must be positive');
   return opts;
 }
 

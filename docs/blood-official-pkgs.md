@@ -31,8 +31,8 @@ curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.
 echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  /tmp/blood-official-bin.tar.gz" | sha256sum -c -
 tar -xzf /tmp/blood-official-bin.tar.gz -C /tmp/blood-official-bin
 
-# Unit tests for scope/error parsing helpers
-node --test scripts/run_blood_official_pkgs_test.mjs
+# Unit tests for scope/error parsing and execution gate helpers
+node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs
 
 # Re-measure production lane and collect the upstream-test lane separately
 node scripts/run_blood_official_pkgs.mjs \
@@ -42,13 +42,19 @@ node scripts/run_blood_official_pkgs.mjs \
   --blood-bin /tmp/blood-official-bin/blood \
   --mode report
 
-# Later integration gate: fail unless all selected targets type-check
+# Integration gate: require L3 type-check on all four targets and enforce the baseline ratchet
 node scripts/run_blood_official_pkgs.mjs \
   --blood-src /tmp/blood-official \
   --out-dir /tmp/blood-official-out \
   --out-json /tmp/blood-official.json \
+  --baseline docs/blood-official-pkgs-baseline.json \
   --blood-bin /tmp/blood-official-bin/blood \
   --mode require
+
+# Release-build the generated packages and run the external consumer on all four targets
+node scripts/verify_blood_official_pkgs_exec.mjs \
+  --out-dir /tmp/blood-official-out \
+  --out-json /tmp/blood-official-exec.json
 ```
 
 The JSON report contains the pinned SHA, per-file SHA-256, bmoon check and
@@ -109,8 +115,6 @@ node scripts/verify_blood_official_pkgs_exec.mjs \
 ```
 
 ## Historical baseline at bmoon `42e7322` (#61 follow-up)
-
-## Baseline at bmoon `42e7322` (#61 follow-up)
 
 `bmoon check --compat generic` passes for all three production inputs. The
 unmodified generated MoonBit fails `moon check` on all four targets at this
