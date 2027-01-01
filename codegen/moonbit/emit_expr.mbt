@@ -3087,7 +3087,10 @@ fn infer_loop_var_type_expr(
           }
         }
       }
-      if saw_self && other_ty != @ir.Infer {
+      // Only free-function calls carry enough information for this guess: for
+      // method calls like `rt.get_own(this.ix(), k)` an unrelated numeric
+      // argument must not retype the variable (it may be a Key and not UInt).
+      if saw_self && other_ty != @ir.Infer && (callee is @ir.Var(_)) {
         match other_ty {
           U64 | I64 | U32 => return other_ty
           _ => ()

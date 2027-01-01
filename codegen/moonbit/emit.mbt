@@ -212,7 +212,7 @@ fn escape_type_name(name : String) -> String {
   match name {
     "Error" | "Unit" => name + "_"
     _ =>
-      if name.contains(".") {
+      if name.contains(".") && !name.has_prefix("@") {
         let buf = StringBuilder()
         for ch in name {
           if ch == '.' {
