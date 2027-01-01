@@ -142,11 +142,11 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
   let mut ty : TypeExpr = match self.peek().kind {
     Ident("mut") => {
       let _ = self.advance()
-      Ref(true, self.parse_type())
+      Ref(true, self.parse_type_with_arrow(false))
     }
     Ident("own") | Ident("linear") | Ident("affine") | Ident("view") => {
       let _ = self.advance()
-      self.parse_type()
+      self.parse_type_with_arrow(false)
     }
     Amp => {
       let _ = self.advance()
@@ -156,7 +156,7 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
       } else {
         false
       }
-      Ref(is_mut, self.parse_type())
+      Ref(is_mut, self.parse_type_with_arrow(false))
     }
     Star => {
       let _ = self.advance()
@@ -169,7 +169,7 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
       } else {
         false
       }
-      Ref(is_mut, self.parse_type())
+      Ref(is_mut, self.parse_type_with_arrow(false))
     }
     LParen => {
       let open_tok = self.advance()

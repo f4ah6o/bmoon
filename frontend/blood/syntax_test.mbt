@@ -470,3 +470,13 @@ test "an implicit trailing closure keeps existing call arguments and type argume
   }
   assert_eq(body.stmts.length(), 1)
 }
+
+///|
+test "a view prefix leaves the closure return arrow outside the parameter" {
+  let (expr, errors) = @blood.parse_expr_str("apply { x: view i32 -> i32 => x }")
+  assert_eq(errors, [])
+  guard expr is Call(_, _, [arg], _) else { fail("expected apply") }
+  guard arg.value is Closure([x], ret, _, _) else { fail("expected callback") }
+  assert_eq(x.ty, Some(Named(["i32"], [])))
+  assert_eq(ret, x.ty)
+}
