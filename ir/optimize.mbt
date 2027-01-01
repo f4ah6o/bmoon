@@ -2746,19 +2746,6 @@ fn check_sra_producer_escapes(
 }
 
 ///|
-fn mark_all_cands_in_expr_escaped(
-  e : Expr,
-  cands : Map[String, String],
-  escaped : Map[String, Bool],
-) -> Unit {
-  cands.each(fn(vname, _) {
-    if count_var_refs_expr(e, vname) > 0 {
-      escaped[vname] = true
-    }
-  })
-}
-
-///|
 fn check_sra_escapes_expr(
   e : Expr,
   plain_structs : Map[String, StructDef],
@@ -2840,7 +2827,10 @@ fn check_sra_escapes_expr(
       check_sra_escapes_expr(c, plain_structs, cands, escaped)
       check_sra_escapes_block(b, plain_structs, cands, escaped)
     }
-    Closure(_, _, body) => mark_all_cands_in_expr_escaped(body, cands, escaped)
+    Closure(_, _, _) =>
+      // Conservative: a closure may capture and mutate any surrounding SRA
+      // candidate through a by-ref call. Disable SRA in such functions.
+      cands.each(fn(vname, _) { escaped[vname] = true })
     StringInterp(parts) =>
       for p in parts {
         match p {

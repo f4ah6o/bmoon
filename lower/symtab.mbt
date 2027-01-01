@@ -19,6 +19,7 @@ pub struct SymbolTable {
   structs_by_ns : Map[String, Map[String, Bool]]
   errors_by_ns : Map[String, Map[String, Bool]]
   fn_ref_params : Map[String, Array[Bool]]
+  field_enum_hints : Map[String, String]
 }
 
 ///|
@@ -49,6 +50,7 @@ fn SymbolTable::new() -> SymbolTable {
     structs_by_ns: Map([]),
     errors_by_ns: Map([]),
     fn_ref_params: Map([]),
+    field_enum_hints: Map([]),
   }
   // Register Blood prelude built-in enums for shorthand `.Variant` resolution
   st.register_builtin_enum("Option", ["Some", "None"])
@@ -129,13 +131,38 @@ fn SymbolTable::register_enum(
 }
 
 ///|
+fn enum_hint_of_type_expr(ty : @blood.TypeExpr) -> String? {
+  match ty {
+    Named(parts, args) if parts.length() == 1 && args.length() == 0 => {
+      let n = parts[0]
+      if is_primitive_type_name(n) || n == "Vec" || n == "Option" || n == "Result" {
+        None
+      } else {
+        Some(n)
+      }
+    }
+    _ => None
+  }
+}
+
+///|
 fn SymbolTable::register_item(
   self : SymbolTable,
   ns : String,
   item : @blood.Item,
 ) -> Unit {
   match item.kind {
-    EnumItem(e) => self.register_enum(ns, e)
+    EnumItem(e) => {
+      self.register_enum(ns, e)
+      for v in e.variants {
+        for rf in v.record_fields {
+          match enum_hint_of_type_expr(rf.ty) {
+            Some(en) => self.field_enum_hints[e.name + "." + v.name + "." + rf.name] = en
+            None => ()
+          }
+        }
+      }
+    }
     StructItem(s) => {
       let ns_structs = match self.structs_by_ns.get(ns) {
         Some(m) => m
@@ -146,6 +173,12 @@ fn SymbolTable::register_item(
         }
       }
       ns_structs[s.name] = true
+      for fd in s.fields {
+        match enum_hint_of_type_expr(fd.ty) {
+          Some(en) => self.field_enum_hints[s.name + "." + fd.name] = en
+          None => ()
+        }
+      }
     }
     ErrorItem(e) => {
       let ns_errs = match self.errors_by_ns.get(ns) {
@@ -219,6 +252,16 @@ pub fn SymbolTable::resolve_shorthand(
             None => ()
           }
         None => ()
+      }
+      let found : Ref[Bool] = Ref(false)
+      self.enums_by_ns.each(fn(_, m) {
+        match m.get(en) {
+          Some(vs) => if vs.contains(variant) { found.val = true }
+          None => ()
+        }
+      })
+      if found.val {
+        return Some(en)
       }
       ()
     }

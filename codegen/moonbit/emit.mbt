@@ -8,6 +8,10 @@ priv struct EmitCtx {
   enum_defs : Map[String, Bool]
   enum_variant_types : Map[String, Array[@ir.TypeRef]]
   enum_variant_single_field : Map[String, String]
+  enum_variant_record_field_types : Map[String, @ir.TypeRef]
+  enum_variants : Map[String, Array[String]]
+  enum_variant_has_payload : Map[String, Bool]
+  enum_variant_record_fields : Map[String, Array[String]]
   type_aliases : Map[String, @ir.TypeRef]
   renamed_consts : Map[String, String]
   pkg_renamed_consts : Map[String, String]
@@ -18,6 +22,7 @@ priv struct EmitCtx {
   fn_param_defaults : Map[String, Array[@ir.Expr?]]
   fn_ret_types : Map[String, @ir.TypeRef]
   fn_has_errors : Map[String, Bool]
+  fn_error_types : Map[String, Array[String]]
   module_var_types : Map[String, @ir.TypeRef]
   var_types : Map[String, @ir.TypeRef]
   str_byte_locals : Map[String, String]
@@ -26,11 +31,14 @@ priv struct EmitCtx {
   cur_fn_returns_option : Bool
   cur_fn_ret_type : @ir.TypeRef
   cur_fn_has_errors : Bool
+  cur_fn_error_types : Array[String]
   error_has_payload : Map[String, Bool]
   in_try_catch : Bool
   loop_defer_depth : Int
   active_defers : Array[@ir.Expr]
   uses_runtime : Ref[Bool]
+  pat_enum_hint : Ref[String]
+  expr_enum_hint : Ref[String]
 }
 
 ///|
@@ -73,6 +81,14 @@ pub fn collect_renamed_consts(m : @ir.Module) -> Map[String, String] {
       (match c.value {
         Some(v) => is_const_literal(v)
         None => false
+      }) &&
+      (match c.ty {
+        @ir.Slice(_) => false
+        _ => true
+      }) &&
+      (match c.value {
+        Some(@ir.BytesLit(_)) => false
+        _ => true
       })
     if !use_const && starts_with_upper(c.name) {
       out[m.name + "." + c.name] = "c_" + c.name
@@ -252,6 +268,8 @@ fn emit_type_with_imports(
     Str => "String"
     Never => "Unit"
     Array(elem) => "Array[" + emit_type_with_imports(elem, pkg_imports) + "]"
+    Slice(elem) =>
+      "MutArrayView[" + emit_type_with_imports(elem, pkg_imports) + "]"
     FixedArray(elem, _) =>
       "FixedArray[" + emit_type_with_imports(elem, pkg_imports) + "]"
     Tuple(elems) => {
@@ -293,6 +311,12 @@ fn emit_type_with_imports(
       if name == "std.bytes.Bytes" && args.length() == 0 {
         return "@runtime.BytesBuf"
       }
+      if name == "std.bytes.SpareWriter" && args.length() == 0 {
+        return "@runtime.SpareWriter"
+      }
+      if name == "std.bytes.ByteSet" && args.length() == 0 {
+        return "@runtime.ByteSet"
+      }
       if name == "std.text.Decoded" && args.length() == 0 {
         return "@runtime.Utf8Decoded"
       }
@@ -326,11 +350,16 @@ fn emit_type_with_imports(
       if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
         return "@runtime.Ordering"
       }
+      if name == "std.Ordering" && args.length() == 0 {
+        return "@runtime.Ordering"
+      }
       if name == "simd" && args.length() == 2 {
         match (args[0], args[1]) {
           (@ir.U8, @ir.Named("16", _)) => return "@runtime.SimdU8x16"
           (@ir.U8, @ir.Named("32", _)) => return "@runtime.SimdU8x32"
           (@ir.U16, @ir.Named("16", _)) => return "@runtime.SimdU16x16"
+          (@ir.Bool, @ir.Named("16", _)) => return "@runtime.SimdMask"
+          (@ir.Bool, @ir.Named("32", _)) => return "@runtime.SimdMask"
           _ => ()
         }
       }
@@ -743,6 +772,10 @@ fn synth_zero_default(
     F64 => Some("0.0")
     Str => Some("\"\"")
     Array(_) => Some("[]")
+    Slice(elem) =>
+      Some(
+        "([] : Array[" + emit_type_with_imports(elem, pkg_imports) + "]).mut_view()",
+      )
     Option(_) => Some("None")
     Named("Map", _) => Some("Map::new()")
     Named("Set", _) => Some("Set::new()")
@@ -1015,20 +1048,40 @@ fn build_emit_ctx(
   let enum_defs : Map[String, Bool] = Map([])
   let enum_variant_types : Map[String, Array[@ir.TypeRef]] = Map([])
   let enum_variant_single_field : Map[String, String] = Map([])
+  let enum_variant_record_field_types : Map[String, @ir.TypeRef] = Map([])
+  let enum_variants : Map[String, Array[String]] = Map([])
+  let enum_variant_has_payload : Map[String, Bool] = Map([])
+  let enum_variant_record_fields : Map[String, Array[String]] = Map([])
   let unit_enums : Map[String, Bool] = Map([])
   for e in m.enums {
     enum_defs[e.name] = true
+    let vnames : Array[String] = []
     if is_unit_only_enum(e) {
       unit_enums[e.name] = true
     }
     for v in e.variants {
+      vnames.push(v.name)
+      if v.tuple_fields.length() > 0 || v.record_fields.length() > 0 {
+        enum_variant_has_payload[e.name + "::" + v.name] = true
+      }
+      if v.record_fields.length() > 0 {
+        let rfs : Array[String] = []
+        for rf in v.record_fields {
+          rfs.push(rf.name)
+        }
+        enum_variant_record_fields[e.name + "::" + v.name] = rfs
+      }
       if v.tuple_fields.length() > 0 {
         enum_variant_types[e.name + "::" + v.name] = v.tuple_fields
+      }
+      for rf in v.record_fields {
+        enum_variant_record_field_types[e.name + "::" + v.name + "." + rf.name] = rf.ty
       }
       if v.tuple_fields.length() == 0 && v.record_fields.length() == 1 {
         enum_variant_single_field[e.name + "::" + v.name] = v.record_fields[0].name
       }
     }
+    enum_variants[e.name] = vnames
   }
   let type_aliases : Map[String, @ir.TypeRef] = Map([])
   for ta in m.type_aliases {
@@ -1063,6 +1116,14 @@ fn build_emit_ctx(
       (match c.value {
         Some(v) => is_const_literal(v)
         None => false
+      }) &&
+      (match c.ty {
+        @ir.Slice(_) => false
+        _ => true
+      }) &&
+      (match c.value {
+        Some(@ir.BytesLit(_)) => false
+        _ => true
       })
     if !use_const && starts_with_upper(c.name) {
       renamed_consts[c.name] = "c_" + c.name
@@ -1074,6 +1135,7 @@ fn build_emit_ctx(
   let fn_param_defaults : Map[String, Array[@ir.Expr?]] = Map([])
   let fn_ret_types : Map[String, @ir.TypeRef] = Map([])
   let fn_has_errors : Map[String, Bool] = Map([])
+  let fn_error_types : Map[String, Array[String]] = Map([])
   for f in m.functions {
     let key = match f.receiver {
       None => f.name
@@ -1097,6 +1159,7 @@ fn build_emit_ctx(
       fn_ret_types[key] = f.ret_type
     }
     fn_has_errors[key] = f.errors.length() > 0
+    fn_error_types[key] = f.errors
   }
   let module_var_types : Map[String, @ir.TypeRef] = Map([])
   for c in m.consts {
@@ -1205,6 +1268,7 @@ fn build_emit_ctx(
           )
         }
         fn_has_errors[key] = f.errors.length() > 0
+        fn_error_types[key] = f.errors
       }
     }
     for c in em.consts {
@@ -1223,6 +1287,10 @@ fn build_emit_ctx(
     enum_defs,
     enum_variant_types,
     enum_variant_single_field,
+    enum_variant_record_field_types,
+    enum_variants,
+    enum_variant_has_payload,
+    enum_variant_record_fields,
     type_aliases,
     renamed_consts,
     pkg_renamed_consts,
@@ -1233,6 +1301,7 @@ fn build_emit_ctx(
     fn_param_defaults,
     fn_ret_types,
     fn_has_errors,
+    fn_error_types,
     module_var_types,
     var_types: Map([]),
     str_byte_locals: Map([]),
@@ -1241,11 +1310,14 @@ fn build_emit_ctx(
     cur_fn_returns_option: false,
     cur_fn_ret_type: @ir.Infer,
     cur_fn_has_errors: false,
+    cur_fn_error_types: [],
     error_has_payload,
     in_try_catch: false,
     loop_defer_depth: 0,
     active_defers: [],
     uses_runtime: Ref(false),
+    pat_enum_hint: Ref(""),
+    expr_enum_hint: Ref(""),
   }
   // Fixed-point: promote any `mut` non-self param whose binding is directly
   // reassigned (or forwarded to a Ref param) to pass-by-Ref so mutations
@@ -1669,7 +1741,7 @@ pub fn emit_module_with_ext_info(
     }
     buf.write_string("\n///|\n")
     if ctx.plain_structs.contains(s.name) {
-      buf.write_string("#derive(Eq, Hash)\n")
+      buf.write_string("#derive(Eq, Hash, Show)\n")
     } else if eq_structs.contains(s.name) {
       if s.type_params.length() > 0 {
         buf.write_string("#derive(Eq, Show)\n")
@@ -1813,6 +1885,45 @@ pub fn emit_module_with_ext_info(
   }
   // Enums
   for e in m.enums {
+    if ctx.error_types.contains(e.name) {
+      buf.write_string("\n///|\n")
+      buf.write_string("pub(all) suberror ")
+      buf.write_string(escape_type_name(e.name))
+      emit_type_params(buf, e.type_params)
+      buf.write_string(" {\n")
+      for v in e.variants {
+        buf.write_string("  ")
+        buf.write_string(v.name)
+        if v.tuple_fields.length() > 0 {
+          buf.write_char('(')
+          for i = 0; i < v.tuple_fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            buf.write_string(
+              emit_type_with_imports(v.tuple_fields[i], pkg_imports),
+            )
+          }
+          buf.write_char(')')
+        } else if v.record_fields.length() > 0 {
+          buf.write_char('(')
+          for i = 0; i < v.record_fields.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            buf.write_string(escape_ident(v.record_fields[i].name))
+            buf.write_string("~ : ")
+            buf.write_string(
+              emit_type_with_imports(v.record_fields[i].ty, pkg_imports),
+            )
+          }
+          buf.write_char(')')
+        }
+        buf.write_char('\n')
+      }
+      buf.write_string("}\n")
+      continue
+    }
     buf.write_string("\n///|\n")
     if is_unit_only_enum(e) {
       buf.write_string("#derive(Eq, Show, Hash)\n")
@@ -1897,15 +2008,33 @@ pub fn emit_module_with_ext_info(
   // Trait Impls -> impl Trait for Target with method
   for imp in m.impls {
     let target_s = emit_type_with_imports(imp.target_ty, pkg_imports)
-    let tr_name = escape_type_name(imp.trait_name)
+    let mapped_trait = match imp.trait_name {
+      "std.Eq" => Some("Eq")
+      "std.Hash" => Some("Hash")
+      _ => None
+    }
+    let tr_name = match mapped_trait {
+      Some(t) => t
+      None => escape_type_name(imp.trait_name)
+    }
     for meth in imp.methods {
       buf.write_string("\n///|\n")
-      buf.write_string("pub impl ")
+      if mapped_trait is None {
+        buf.write_string("pub impl ")
+      } else {
+        buf.write_string("impl ")
+      }
       buf.write_string(tr_name)
       buf.write_string(" for ")
       buf.write_string(target_s)
       buf.write_string(" with ")
-      buf.write_string(escape_ident(meth.name))
+      buf.write_string(
+        if imp.trait_name == "std.Eq" && meth.name == "eq" {
+          "equal"
+        } else {
+          escape_ident(meth.name)
+        },
+      )
       buf.write_char('(')
       for idx = 0; idx < meth.params.length(); idx = idx + 1 {
         if idx > 0 {
@@ -1936,6 +2065,7 @@ pub fn emit_module_with_ext_info(
         cur_fn_returns_option,
         cur_fn_ret_type: meth.ret_type,
         cur_fn_has_errors,
+        cur_fn_error_types: meth.errors,
       }
       match meth.body {
         Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
@@ -1952,6 +2082,14 @@ pub fn emit_module_with_ext_info(
       (match c.value {
         Some(v) => is_const_literal(v)
         None => false
+      }) &&
+      (match c.ty {
+        @ir.Slice(_) => false
+        _ => true
+      }) &&
+      (match c.value {
+        Some(@ir.BytesLit(_)) => false
+        _ => true
       })
     if use_const {
       if c.is_pub {
@@ -1978,7 +2116,15 @@ pub fn emit_module_with_ext_info(
     }
     buf.write_string(" = ")
     match c.value {
-      Some(v) => emit_expr(buf, v, 0, ctx)
+      Some(v) =>
+        match c.ty {
+          @ir.Slice(elem) if elem == @ir.U8 => {
+            buf.write_string("@runtime.to_byte_view(")
+            emit_expr(buf, v, 0, ctx)
+            buf.write_char(')')
+          }
+          _ => emit_expr(buf, v, 0, ctx)
+        }
       None => buf.write_string("abort(\"uninitialized\")")
     }
     buf.write_char('\n')
@@ -2029,6 +2175,7 @@ pub fn emit_module_with_ext_info(
       cur_fn_returns_option,
       cur_fn_ret_type: f.ret_type,
       cur_fn_has_errors,
+      cur_fn_error_types: f.errors,
     }
     match f.body {
       Some(blk) => {
@@ -2050,6 +2197,12 @@ pub fn emit_module_with_ext_info(
         }
         if f.ret_type == @ir.Unit || f.ret_type == @ir.Never {
           emit_unit_block_stmts(buf, blk, 1, fn_ctx)
+        } else if (match f.ret_type {
+            @ir.Slice(_) => true
+            @ir.Named(n, _) => ctx.enum_defs.contains(n)
+            _ => false
+          }) {
+          emit_block_stmts_with_hint(buf, blk, f.ret_type, 1, fn_ctx)
         } else {
           emit_block_stmts(buf, blk, 1, fn_ctx)
         }

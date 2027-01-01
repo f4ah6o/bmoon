@@ -16,6 +16,13 @@ pub fn SimdMask::bitmask(self : SimdMask) -> UInt {
 }
 
 ///|
+pub fn simd_mask_not(m : SimdMask) -> SimdMask {
+  SimdMask::{
+    lanes: FixedArray::makei(m.lanes.length(), fn(i) { !m.lanes[i] }),
+  }
+}
+
+///|
 pub impl BitAnd for SimdMask with land(self, other) {
   let n = self.lanes.length()
   SimdMask::{
@@ -541,4 +548,37 @@ pub fn[T : BloodSimd] simd_shr(a : T, b : T) -> T {
 ///|
 pub fn[T : BloodSimd] simd_shl(a : T, b : T) -> T {
   a.blood_simd_shl(b)
+}
+
+///|
+pub fn[B : ByteMutBuf, T : BloodNum] simd_u8x32_store(
+  v : SimdU8x32,
+  dst : B,
+  offset : T,
+) -> Unit {
+  let base = offset.blood_to_i32()
+  for i = 0; i < 32; i = i + 1 {
+    dst.blood_set_byte(base + i, v.lanes[i])
+  }
+}
+
+///|
+pub fn[B : ByteMutBuf, T : BloodNum] simd_u8x16_store(
+  v : SimdU8x16,
+  dst : B,
+  offset : T,
+) -> Unit {
+  let base = offset.blood_to_i32()
+  for i = 0; i < 16; i = i + 1 {
+    dst.blood_set_byte(base + i, v.lanes[i])
+  }
+}
+
+///|
+pub fn simd_u8x16_wrapping_sub(a : SimdU8x16, b : SimdU8x16) -> SimdU8x16 {
+  SimdU8x16::{
+    lanes: FixedArray::makei(16, fn(i) {
+      ((a.lanes[i].to_int() - b.lanes[i].to_int()) & 0xff).to_byte()
+    }),
+  }
 }
