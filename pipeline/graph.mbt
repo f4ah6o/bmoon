@@ -47,12 +47,12 @@ pub fn build_dep_graph(modules : Array[@ir.Module]) -> DepGraph {
   }
 
   // Tarjan's SCC algorithm
-  let index_map : Map[String, Int] = Map([])
-  let lowlink : Map[String, Int] = Map([])
+  let index_map : Map[String, Int32] = Map([])
+  let lowlink : Map[String, Int32] = Map([])
   let on_stack : Map[String, Bool] = Map([])
   let stack : Array[String] = []
   let sccs : Array[Array[String]] = []
-  let next_index : Ref[Int] = { val: 0 }
+  let next_index : Ref[Int32] = { val: 0, }
 
   fn strongconnect(v : String) -> Unit {
     let idx = next_index.val
@@ -112,5 +112,5 @@ pub fn build_dep_graph(modules : Array[@ir.Module]) -> DepGraph {
       cycles.push(comp)
     }
   }
-  { nodes, edges, sccs, cycles }
+  { nodes, edges, sccs, cycles, }
 }

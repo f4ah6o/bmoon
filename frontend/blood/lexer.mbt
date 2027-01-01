@@ -29,7 +29,7 @@ fn is_oct_digit(c : Char) -> Bool {
 }
 
 ///|
-fn chars_to_string(chars : Array[Char], start : Int, end : Int) -> String {
+fn chars_to_string(chars : Array[Char], start : Int32, end : Int32) -> String {
   let buf = StringBuilder()
   for i = start; i < end; i = i + 1 {
     buf.write_char(chars[i])
@@ -43,10 +43,10 @@ fn chars_to_string(chars : Array[Char], start : Int, end : Int) -> String {
 /// strings and braces inside `${...}`).
 fn scan_quoted_string(
   chars : Array[Char],
-  n : Int,
-  i_ref : Ref[Int],
-  line_ref : Ref[Int],
-  col_ref : Ref[Int],
+  n : Int32,
+  i_ref : Ref[Int32],
+  line_ref : Ref[Int32],
+  col_ref : Ref[Int32],
   allow_interp : Bool,
 ) -> String {
   let buf = StringBuilder()
@@ -77,9 +77,9 @@ fn scan_quoted_string(
           buf.write_char('"')
           i = i + 1
           col = col + 1
-          let sub_i : Ref[Int] = { val: i }
-          let sub_line : Ref[Int] = { val: line }
-          let sub_col : Ref[Int] = { val: col }
+          let sub_i : Ref[Int32] = { val: i, }
+          let sub_line : Ref[Int32] = { val: line, }
+          let sub_col : Ref[Int32] = { val: col, }
           let inner = scan_quoted_string(
             chars, n, sub_i, sub_line, sub_col, true,
           )
@@ -156,7 +156,10 @@ fn format_triple_quoted_string(raw : Array[Char]) -> String {
   let mut start = 0
   let mut end = raw.length()
   // Strip single leading newline (\r\n or \n) immediately after opening `"""`
-  if start < end && raw[start] == '\r' && start + 1 < end && raw[start + 1] == '\n' {
+  if start < end &&
+    raw[start] == '\r' &&
+    start + 1 < end &&
+    raw[start + 1] == '\n' {
     start = start + 2
   } else if start < end && raw[start] == '\n' {
     start = start + 1
@@ -272,42 +275,42 @@ fn format_triple_quoted_string(raw : Array[Char]) -> String {
 }
 
 ///|
-fn cu_is_ident_start(c : Int) -> Bool {
+fn cu_is_ident_start(c : Int32) -> Bool {
   (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95
 }
 
 ///|
-fn cu_is_digit(c : Int) -> Bool {
+fn cu_is_digit(c : Int32) -> Bool {
   c >= 48 && c <= 57
 }
 
 ///|
-fn cu_is_ident_continue(c : Int) -> Bool {
+fn cu_is_ident_continue(c : Int32) -> Bool {
   cu_is_ident_start(c) || cu_is_digit(c)
 }
 
 ///|
-fn cu_is_hex_digit(c : Int) -> Bool {
+fn cu_is_hex_digit(c : Int32) -> Bool {
   cu_is_digit(c) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)
 }
 
 ///|
-fn cu_is_bin_digit(c : Int) -> Bool {
+fn cu_is_bin_digit(c : Int32) -> Bool {
   c == 48 || c == 49
 }
 
 ///|
-fn cu_is_oct_digit(c : Int) -> Bool {
+fn cu_is_oct_digit(c : Int32) -> Bool {
   c >= 48 && c <= 55
 }
 
 ///|
 fn scan_quoted_string_bmp(
   source : String,
-  n : Int,
-  i_ref : Ref[Int],
-  line_ref : Ref[Int],
-  col_ref : Ref[Int],
+  n : Int32,
+  i_ref : Ref[Int32],
+  line_ref : Ref[Int32],
+  col_ref : Ref[Int32],
   allow_interp : Bool,
 ) -> String {
   let body_start = i_ref.val
@@ -336,9 +339,9 @@ fn scan_quoted_string_bmp(
         if ic == 34 {
           i = i + 1
           col = col + 1
-          let sub_i : Ref[Int] = { val: i }
-          let sub_line : Ref[Int] = { val: line }
-          let sub_col : Ref[Int] = { val: col }
+          let sub_i : Ref[Int32] = { val: i, }
+          let sub_line : Ref[Int32] = { val: line, }
+          let sub_col : Ref[Int32] = { val: col, }
           let _ = scan_quoted_string_bmp(
             source, n, sub_i, sub_line, sub_col, true,
           )
@@ -415,10 +418,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       continue
     }
     if c == 10 {
-      tokens.push({
-        kind: Newline,
-        span: { start: i, end: i + 1, line, col },
-      })
+      tokens.push({ kind: Newline, span: { start: i, end: i + 1, line, col, }, })
       i = i + 1
       line = line + 1
       col = 1
@@ -467,9 +467,9 @@ fn tokenize_bmp(source : String) -> Array[Token] {
     let start_col = col
     // Byte string literal: b"..."
     if c == 98 && i + 1 < n && source.code_unit_at(i + 1).to_int() == 34 {
-      let i_ref : Ref[Int] = { val: i + 2 }
-      let line_ref : Ref[Int] = { val: line }
-      let col_ref : Ref[Int] = { val: col + 2 }
+      let i_ref : Ref[Int32] = { val: i + 2, }
+      let line_ref : Ref[Int32] = { val: line, }
+      let col_ref : Ref[Int32] = { val: col + 2, }
       let content = scan_quoted_string_bmp(
         source, n, i_ref, line_ref, col_ref, false,
       )
@@ -478,7 +478,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       col = col_ref.val
       tokens.push({
         kind: ByteStringLit(content),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -505,8 +505,8 @@ fn tokenize_bmp(source : String) -> Array[Token] {
           if rch == 34 {
             let mut matched = 0
             while matched < hashes &&
-              j + 1 + matched < n &&
-              source.code_unit_at(j + 1 + matched).to_int() == 35 {
+                  j + 1 + matched < n &&
+                  source.code_unit_at(j + 1 + matched).to_int() == 35 {
               matched = matched + 1
             }
             if matched == hashes {
@@ -542,7 +542,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         col = cur_col
         tokens.push({
           kind: StringLit(buf.to_string()),
-          span: { start, end: i, line: start_line, col: start_col },
+          span: { start, end: i, line: start_line, col: start_col, },
         })
         continue
       }
@@ -589,15 +589,15 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       }
       tokens.push({
         kind: StringLit(format_triple_quoted_string(raw)),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
     // Regular string literal (with ${...} interpolation support)
     if c == 34 {
-      let i_ref : Ref[Int] = { val: i + 1 }
-      let line_ref : Ref[Int] = { val: line }
-      let col_ref : Ref[Int] = { val: col + 1 }
+      let i_ref : Ref[Int32] = { val: i + 1, }
+      let line_ref : Ref[Int32] = { val: line, }
+      let col_ref : Ref[Int32] = { val: col + 1, }
       let content = scan_quoted_string_bmp(
         source, n, i_ref, line_ref, col_ref, true,
       )
@@ -606,7 +606,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       col = col_ref.val
       tokens.push({
         kind: StringLit(content),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -616,8 +616,8 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       col = col + 1
       let body_start = i
       while i < n &&
-        source.code_unit_at(i).to_int() != 39 &&
-        source.code_unit_at(i).to_int() != 10 {
+            source.code_unit_at(i).to_int() != 39 &&
+            source.code_unit_at(i).to_int() != 10 {
         if source.code_unit_at(i).to_int() == 92 && i + 1 < n {
           i = i + 2
           col = col + 2
@@ -633,7 +633,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       }
       tokens.push({
         kind: CharLit(source.unsafe_substring(start=body_start, end=body_end)),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -648,7 +648,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
       let text = source.unsafe_substring(start~, end=i)
       tokens.push({
         kind: Ident(text),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -664,10 +664,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         i = i + 2
         col = col + 2
         while i < n &&
-          (
-            cu_is_hex_digit(source.code_unit_at(i).to_int()) ||
-            source.code_unit_at(i).to_int() == 95
-          ) {
+              (
+                cu_is_hex_digit(source.code_unit_at(i).to_int()) ||
+                source.code_unit_at(i).to_int() == 95
+              ) {
           i = i + 1
           col = col + 1
         }
@@ -680,10 +680,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         i = i + 2
         col = col + 2
         while i < n &&
-          (
-            cu_is_bin_digit(source.code_unit_at(i).to_int()) ||
-            source.code_unit_at(i).to_int() == 95
-          ) {
+              (
+                cu_is_bin_digit(source.code_unit_at(i).to_int()) ||
+                source.code_unit_at(i).to_int() == 95
+              ) {
           i = i + 1
           col = col + 1
         }
@@ -696,10 +696,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         i = i + 2
         col = col + 2
         while i < n &&
-          (
-            cu_is_oct_digit(source.code_unit_at(i).to_int()) ||
-            source.code_unit_at(i).to_int() == 95
-          ) {
+              (
+                cu_is_oct_digit(source.code_unit_at(i).to_int()) ||
+                source.code_unit_at(i).to_int() == 95
+              ) {
           i = i + 1
           col = col + 1
         }
@@ -707,10 +707,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         i = i + 1
         col = col + 1
         while i < n &&
-          (
-            cu_is_digit(source.code_unit_at(i).to_int()) ||
-            source.code_unit_at(i).to_int() == 95
-          ) {
+              (
+                cu_is_digit(source.code_unit_at(i).to_int()) ||
+                source.code_unit_at(i).to_int() == 95
+              ) {
           i = i + 1
           col = col + 1
         }
@@ -721,10 +721,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
           i = i + 1
           col = col + 1
           while i < n &&
-            (
-              cu_is_digit(source.code_unit_at(i).to_int()) ||
-              source.code_unit_at(i).to_int() == 95
-            ) {
+                (
+                  cu_is_digit(source.code_unit_at(i).to_int()) ||
+                  source.code_unit_at(i).to_int() == 95
+                ) {
             i = i + 1
             col = col + 1
           }
@@ -747,10 +747,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
             col = col + (exp_i - i)
             i = exp_i
             while i < n &&
-              (
-                cu_is_digit(source.code_unit_at(i).to_int()) ||
-                source.code_unit_at(i).to_int() == 95
-              ) {
+                  (
+                    cu_is_digit(source.code_unit_at(i).to_int()) ||
+                    source.code_unit_at(i).to_int() == 95
+                  ) {
               i = i + 1
               col = col + 1
             }
@@ -769,10 +769,14 @@ fn tokenize_bmp(source : String) -> Array[Token] {
         }
       }
       let text = source.unsafe_substring(start~, end=i)
-      let kind : TokenKind = if is_float { FloatLit(text) } else { IntLit(text) }
+      let kind : TokenKind = if is_float {
+        FloatLit(text)
+      } else {
+        IntLit(text)
+      }
       tokens.push({
         kind,
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -793,7 +797,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
           col = col + 3
           tokens.push({
             kind,
-            span: { start, end: i, line: start_line, col: start_col },
+            span: { start, end: i, line: start_line, col: start_col, },
           })
           continue
         }
@@ -833,7 +837,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
           col = col + 2
           tokens.push({
             kind,
-            span: { start, end: i, line: start_line, col: start_col },
+            span: { start, end: i, line: start_line, col: start_col, },
           })
           continue
         }
@@ -875,13 +879,10 @@ fn tokenize_bmp(source : String) -> Array[Token] {
     }
     tokens.push({
       kind,
-      span: { start, end: i, line: start_line, col: start_col },
+      span: { start, end: i, line: start_line, col: start_col, },
     })
   }
-  tokens.push({
-    kind: Eof,
-    span: { start: n, end: n, line, col },
-  })
+  tokens.push({ kind: Eof, span: { start: n, end: n, line, col, }, })
   tokens
 }
 
@@ -889,7 +890,7 @@ fn tokenize_bmp(source : String) -> Array[Token] {
 /// Tokenize Blood source text under the given dialect.
 pub fn tokenize(
   source : String,
-  dialect? : BloodDialect = BloodDialect::latest(),
+  dialect~ : BloodDialect = BloodDialect::latest(),
 ) -> Array[Token] {
   let _ = dialect
   let slen = source.length()
@@ -918,10 +919,7 @@ pub fn tokenize(
       continue
     }
     if c == '\n' {
-      tokens.push({
-        kind: Newline,
-        span: { start: i, end: i + 1, line, col },
-      })
+      tokens.push({ kind: Newline, span: { start: i, end: i + 1, line, col, }, })
       i = i + 1
       line = line + 1
       col = 1
@@ -967,9 +965,9 @@ pub fn tokenize(
     let start_col = col
     // Byte string literal: b"..."
     if c == 'b' && i + 1 < n && chars[i + 1] == '"' {
-      let i_ref : Ref[Int] = { val: i + 2 }
-      let line_ref : Ref[Int] = { val: line }
-      let col_ref : Ref[Int] = { val: col + 2 }
+      let i_ref : Ref[Int32] = { val: i + 2, }
+      let line_ref : Ref[Int32] = { val: line, }
+      let col_ref : Ref[Int32] = { val: col + 2, }
       let content = scan_quoted_string(
         chars, n, i_ref, line_ref, col_ref, false,
       )
@@ -978,7 +976,7 @@ pub fn tokenize(
       col = col_ref.val
       tokens.push({
         kind: ByteStringLit(content),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -999,8 +997,8 @@ pub fn tokenize(
           if chars[j] == '"' {
             let mut matched = 0
             while matched < hashes &&
-              j + 1 + matched < n &&
-              chars[j + 1 + matched] == '#' {
+                  j + 1 + matched < n &&
+                  chars[j + 1 + matched] == '#' {
               matched = matched + 1
             }
             if matched == hashes {
@@ -1037,7 +1035,7 @@ pub fn tokenize(
         col = cur_col
         tokens.push({
           kind: StringLit(buf.to_string()),
-          span: { start, end: i, line: start_line, col: start_col },
+          span: { start, end: i, line: start_line, col: start_col, },
         })
         continue
       }
@@ -1081,22 +1079,22 @@ pub fn tokenize(
       }
       tokens.push({
         kind: StringLit(format_triple_quoted_string(raw)),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
     // Regular string literal (with ${...} interpolation support)
     if c == '"' {
-      let i_ref : Ref[Int] = { val: i + 1 }
-      let line_ref : Ref[Int] = { val: line }
-      let col_ref : Ref[Int] = { val: col + 1 }
+      let i_ref : Ref[Int32] = { val: i + 1, }
+      let line_ref : Ref[Int32] = { val: line, }
+      let col_ref : Ref[Int32] = { val: col + 1, }
       let content = scan_quoted_string(chars, n, i_ref, line_ref, col_ref, true)
       i = i_ref.val
       line = line_ref.val
       col = col_ref.val
       tokens.push({
         kind: StringLit(content),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -1123,7 +1121,7 @@ pub fn tokenize(
       }
       tokens.push({
         kind: CharLit(buf.to_string()),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -1138,7 +1136,7 @@ pub fn tokenize(
       let text = chars_to_string(chars, start, i)
       tokens.push({
         kind: Ident(text),
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -1215,10 +1213,14 @@ pub fn tokenize(
         }
       }
       let text = chars_to_string(chars, start, i)
-      let kind : TokenKind = if is_float { FloatLit(text) } else { IntLit(text) }
+      let kind : TokenKind = if is_float {
+        FloatLit(text)
+      } else {
+        IntLit(text)
+      }
       tokens.push({
         kind,
-        span: { start, end: i, line: start_line, col: start_col },
+        span: { start, end: i, line: start_line, col: start_col, },
       })
       continue
     }
@@ -1239,7 +1241,7 @@ pub fn tokenize(
           col = col + 3
           tokens.push({
             kind,
-            span: { start, end: i, line: start_line, col: start_col },
+            span: { start, end: i, line: start_line, col: start_col, },
           })
           continue
         }
@@ -1279,7 +1281,7 @@ pub fn tokenize(
           col = col + 2
           tokens.push({
             kind,
-            span: { start, end: i, line: start_line, col: start_col },
+            span: { start, end: i, line: start_line, col: start_col, },
           })
           continue
         }
@@ -1321,12 +1323,9 @@ pub fn tokenize(
     }
     tokens.push({
       kind,
-      span: { start, end: i, line: start_line, col: start_col },
+      span: { start, end: i, line: start_line, col: start_col, },
     })
   }
-  tokens.push({
-    kind: Eof,
-    span: { start: n, end: n, line, col },
-  })
+  tokens.push({ kind: Eof, span: { start: n, end: n, line, col, }, })
   tokens
 }

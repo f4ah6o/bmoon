@@ -32,25 +32,41 @@ pub fn[B : ToByteArray] enc_base64_str(b : B, mode : Base64Mode) -> String {
     let v = (bs[i].to_int() << 16) |
       (bs[i + 1].to_int() << 8) |
       bs[i + 2].to_int()
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 6) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at(v & 63).to_int()))
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()),
+    )
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()),
+    )
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 6) & 63).to_int()),
+    )
+    sb.write_char(Int32::unsafe_to_char(alpha.code_unit_at(v & 63).to_int()))
     i = i + 3
   }
   let rem = n - i
   if rem == 1 {
     let v = bs[i].to_int() << 16
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()))
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()),
+    )
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()),
+    )
     if pad {
       sb.write_string("==")
     }
   } else if rem == 2 {
     let v = (bs[i].to_int() << 16) | (bs[i + 1].to_int() << 8)
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()))
-    sb.write_char(Int::unsafe_to_char(alpha.code_unit_at((v >> 6) & 63).to_int()))
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 18) & 63).to_int()),
+    )
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 12) & 63).to_int()),
+    )
+    sb.write_char(
+      Int32::unsafe_to_char(alpha.code_unit_at((v >> 6) & 63).to_int()),
+    )
     if pad {
       sb.write_char('=')
     }
@@ -59,7 +75,7 @@ pub fn[B : ToByteArray] enc_base64_str(b : B, mode : Base64Mode) -> String {
 }
 
 ///|
-fn b64_val(c : Int, is_url : Bool) -> Int {
+fn b64_val(c : Int32, is_url : Bool) -> Int32 {
   if c >= 0x41 && c <= 0x5a {
     c - 0x41
   } else if c >= 0x61 && c <= 0x7a {
@@ -89,7 +105,7 @@ pub fn[B : ToByteArray] enc_base64_decode_vec(
     Url | UrlNoPad => true
     Standard | StandardNoPad => false
   }
-  let clean : Array[Int] = []
+  let clean : Array[Int32] = []
   let mut pad_count = 0
   for i = 0; i < bs.length(); i = i + 1 {
     let c = bs[i].to_int()
@@ -116,7 +132,7 @@ pub fn[B : ToByteArray] enc_base64_decode_vec(
   if m % 4 == 1 {
     raise Malformed(at=bs.length().to_uint64())
   }
-  let out : Array[Byte] = Array(capacity=(m * 3) / 4)
+  let out : Array[Byte] = Array(capacity=m * 3 / 4)
   let mut i = 0
   while i + 4 <= m {
     let v = (clean[i] << 18) |
@@ -143,13 +159,13 @@ pub fn[B : ToByteArray] enc_base64_decode_vec(
 ///|
 priv struct BitReader {
   data : Array[Byte]
-  mut pos : Int
-  mut buf : UInt
-  mut cnt : Int
+  mut pos : Int32
+  mut buf : UInt32
+  mut cnt : Int32
 }
 
 ///|
-fn BitReader::read_bits(self : BitReader, n : Int) -> Int raise Malformed {
+fn BitReader::read_bits(self : BitReader, n : Int32) -> Int32 raise Malformed {
   while self.cnt < n {
     if self.pos >= self.data.length() {
       raise Malformed(at=self.pos.to_uint64())
@@ -173,7 +189,7 @@ fn BitReader::align_byte(self : BitReader) -> Unit {
 }
 
 ///|
-fn BitReader::read_byte(self : BitReader) -> Int raise Malformed {
+fn BitReader::read_byte(self : BitReader) -> Int32 raise Malformed {
   if self.pos >= self.data.length() {
     raise Malformed(at=self.pos.to_uint64())
   }
@@ -184,12 +200,12 @@ fn BitReader::read_byte(self : BitReader) -> Int raise Malformed {
 
 ///|
 priv struct HuffTable {
-  counts : Array[Int]
-  symbols : Array[Int]
+  counts : Array[Int32]
+  symbols : Array[Int32]
 }
 
 ///|
-fn build_huff(lens : Array[Int]) -> HuffTable raise Malformed {
+fn build_huff(lens : Array[Int32]) -> HuffTable raise Malformed {
   let counts = Array::make(16, 0)
   let mut total = 0
   for i = 0; i < lens.length(); i = i + 1 {
@@ -214,11 +230,11 @@ fn build_huff(lens : Array[Int]) -> HuffTable raise Malformed {
       offs[l] = offs[l] + 1
     }
   }
-  { counts, symbols }
+  { counts, symbols, }
 }
 
 ///|
-fn decode_huff(br : BitReader, tbl : HuffTable) -> Int raise Malformed {
+fn decode_huff(br : BitReader, tbl : HuffTable) -> Int32 raise Malformed {
   let mut code = 0
   let mut first = 0
   let mut index = 0
@@ -265,23 +281,23 @@ fn inflate_huff_block(
   lit_tbl : HuffTable,
   dist_tbl : HuffTable,
   out : Array[Byte],
-  max_out : Int,
+  max_out : Int32,
 ) -> Unit raise Malformed {
-  let len_base : Array[Int] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
-    67, 83, 99, 115, 131, 163, 195, 227, 258,
+  let len_base : Array[Int32] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67,
+    83, 99, 115, 131, 163, 195, 227, 258,
   ]
-  let len_extra : Array[Int] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5,
-    5, 5, 5, 0,
+  let len_extra : Array[Int32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5,
+    5, 5, 0,
   ]
-  let dist_base : Array[Int] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513,
-    769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+  let dist_base : Array[Int32] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+    1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
   ]
-  let dist_extra : Array[Int] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
-    11, 11, 12, 12, 13, 13,
+  let dist_extra : Array[Int32] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11,
+    11, 12, 12, 13, 13,
   ]
   while true {
     let sym = decode_huff(br, lit_tbl)
@@ -328,9 +344,9 @@ pub fn[B : ToByteArray, T : BloodNum] deflate_inflate_raw(
 ) -> Array[Byte] raise Malformed {
   let bs = b.to_byte_array()
   let limit = max_out.blood_to_i32()
-  let br : BitReader = { data: bs, pos: 0, buf: 0U, cnt: 0 }
+  let br : BitReader = { data: bs, pos: 0, buf: 0U, cnt: 0, }
   let out : Array[Byte] = []
-  let cl_order : Array[Int] = [
+  let cl_order : Array[Int32] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
   ]
   while true {
@@ -409,11 +425,11 @@ pub fn[B : ToByteArray, T : BloodNum] deflate_inflate_raw(
           raise Malformed(at=br.pos.to_uint64())
         }
       }
-      let lit_lens : Array[Int] = Array(capacity=hlit)
+      let lit_lens : Array[Int32] = Array(capacity=hlit)
       for i = 0; i < hlit; i = i + 1 {
         lit_lens.push(all_lens[i])
       }
-      let dist_lens : Array[Int] = Array(capacity=hdist)
+      let dist_lens : Array[Int32] = Array(capacity=hdist)
       for i = 0; i < hdist; i = i + 1 {
         dist_lens.push(all_lens[hlit + i])
       }

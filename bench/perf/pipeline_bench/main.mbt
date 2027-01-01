@@ -92,15 +92,15 @@ extern "js" fn js_hash_digest() -> String =
   #| () => globalThis.__bmoon_perf_hash.digest('hex')
 
 ///|
-extern "js" fn js_utf8_bytes(s : String) -> Int =
+extern "js" fn js_utf8_bytes(s : String) -> Int32 =
   #| (s) => Buffer.byteLength(s, 'utf8')
 
 ///|
-extern "js" fn js_parse_int(s : String, fallback : Int) -> Int =
+extern "js" fn js_parse_int(s : String, fallback : Int32) -> Int32 =
   #| (s, fb) => { const n = parseInt(s, 10); return Number.isFinite(n) ? n : fb; }
 
 ///|
-extern "js" fn js_exit(code : Int) -> Unit =
+extern "js" fn js_exit(code : Int32) -> Unit =
   #| (code) => { if (typeof process !== 'undefined') process.exit(code); }
 
 ///|
@@ -126,7 +126,7 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
-fn count_lines(s : String) -> Int {
+fn count_lines(s : String) -> Int32 {
   if s.length() == 0 {
     return 0
   }
@@ -140,11 +140,17 @@ fn count_lines(s : String) -> Int {
       last_nl = false
     }
   }
-  if last_nl { n } else { n + 1 }
+  if last_nl {
+    n
+  } else {
+    n + 1
+  }
 }
 
 ///|
-fn hash_emitted_files(files : Array[@pipeline.EmittedFile]) -> (String, Int, Int) {
+fn hash_emitted_files(
+  files : Array[@pipeline.EmittedFile],
+) -> (String, Int32, Int32) {
   js_hash_reset()
   let mut total_bytes = 0
   let mut total_lines = 0
@@ -176,8 +182,8 @@ fn double_array_json(arr : Array[Double]) -> String {
 ///|
 fn run_stage_profile(
   inputs : Array[@pipeline.SourceInput],
-  warmup : Int,
-  iters : Int,
+  warmup : Int32,
+  iters : Int32,
 ) -> Unit {
   let dialect = @blood.BloodDialect::latest()
   let lex_ms : Array[Double] = []
@@ -231,13 +237,16 @@ fn run_stage_profile(
         }
       }
       let em = @moonbit.emit_module_with_ext_info(
-        m, pkg_imports, all_renamed, lowered.modules,
+        m,
+        pkg_imports,
+        all_renamed,
+        lowered.modules,
       )
       emitted_chars = emitted_chars + em.code.length()
     }
     let t5 = js_now_ms()
     if iter == warmup {
-      total_tokens = tok_cnt + (fn_cnt * 0) + (emitted_chars * 0)
+      total_tokens = tok_cnt + fn_cnt * 0 + emitted_chars * 0
       total_modules = lowered.modules.length()
     }
     if iter >= warmup {
@@ -277,7 +286,9 @@ fn main {
   let iters = if raw_iters < 1 { 1 } else { raw_iters }
 
   if input_dir.length() == 0 {
-    println("{\"status\":\"error\",\"message\":\"BMOON_PERF_INPUT is required\"}")
+    println(
+      "{\"status\":\"error\",\"message\":\"BMOON_PERF_INPUT is required\"}",
+    )
     js_exit(2)
     return
   }
@@ -302,7 +313,7 @@ fn main {
     js_hash_update("\u0000")
     js_hash_update(content)
     js_hash_update("\u0000")
-    inputs.push({ path: p, content })
+    inputs.push({ path: p, content, })
   }
   let input_sha256 = js_hash_digest()
 
@@ -332,7 +343,11 @@ fn main {
   for w = 0; w < warmup; w = w + 1 {
     let wr = @pipeline.compile_project(inputs, opts)
     if wr.has_errors() {
-      println("{\"status\":\"error\",\"message\":\"compile_project failed during warmup\",\"errors\":" + wr.diagnostics.length().to_string() + "}")
+      println(
+        "{\"status\":\"error\",\"message\":\"compile_project failed during warmup\",\"errors\":" +
+        wr.diagnostics.length().to_string() +
+        "}",
+      )
       js_exit(1)
       return
     }
@@ -382,7 +397,13 @@ fn main {
       peak_array_buffers_mib = cur_ab
     }
     let iter_num = i + 1
-    if iter_num == 1 || iter_num == 5 || iter_num == 10 || iter_num == 20 || iter_num == 50 || iter_num == 100 || iter_num == iters {
+    if iter_num == 1 ||
+      iter_num == 5 ||
+      iter_num == 10 ||
+      iter_num == 20 ||
+      iter_num == 50 ||
+      iter_num == 100 ||
+      iter_num == iters {
       sweep_iters.push(iter_num.to_double())
       sweep_rss_mib.push(cur_rss)
       sweep_heap_used_mib.push(cur_heap)
@@ -413,7 +434,9 @@ fn main {
 
   let status_str = if err_count > 0 { "error" } else { "ok" }
   let buf = StringBuilder()
-  buf.write_string("{\"status\":\"" + status_str + "\",\"mode\":\"pipeline_in_memory\"")
+  buf.write_string(
+    "{\"status\":\"" + status_str + "\",\"mode\":\"pipeline_in_memory\"",
+  )
   buf.write_string(",\"input_files\":" + inputs.length().to_string())
   buf.write_string(",\"input_lines\":" + input_lines.to_string())
   buf.write_string(",\"input_bytes\":" + input_bytes.to_string())
@@ -422,7 +445,9 @@ fn main {
   buf.write_string(",\"output_lines\":" + output_lines.to_string())
   buf.write_string(",\"output_bytes\":" + output_bytes.to_string())
   buf.write_string(",\"output_sha256\":\"" + first_hash + "\"")
-  buf.write_string(",\"deterministic\":" + (if deterministic { "true" } else { "false" }))
+  buf.write_string(
+    ",\"deterministic\":" + (if deterministic { "true" } else { "false" }),
+  )
   buf.write_string(",\"errors\":" + err_count.to_string())
   buf.write_string(",\"warmup\":" + warmup.to_string())
   buf.write_string(",\"iters\":" + iters.to_string())
@@ -432,17 +457,25 @@ fn main {
   buf.write_string(",\"before_heap_used_mib\":" + mem_before_heap.to_string())
   buf.write_string(",\"peak_rss_mib\":" + peak_rss_mib.to_string())
   buf.write_string(",\"peak_heap_used_mib\":" + peak_heap_used_mib.to_string())
-  buf.write_string(",\"peak_heap_total_mib\":" + peak_heap_total_mib.to_string())
+  buf.write_string(
+    ",\"peak_heap_total_mib\":" + peak_heap_total_mib.to_string(),
+  )
   buf.write_string(",\"peak_external_mib\":" + peak_external_mib.to_string())
-  buf.write_string(",\"peak_array_buffers_mib\":" + peak_array_buffers_mib.to_string())
+  buf.write_string(
+    ",\"peak_array_buffers_mib\":" + peak_array_buffers_mib.to_string(),
+  )
   buf.write_string(",\"after_iters_rss_mib\":" + post_iters_rss.to_string())
-  buf.write_string(",\"after_iters_heap_used_mib\":" + post_iters_heap.to_string())
+  buf.write_string(
+    ",\"after_iters_heap_used_mib\":" + post_iters_heap.to_string(),
+  )
   buf.write_string(",\"gc_exposed\":" + (if has_gc { "true" } else { "false" }))
   buf.write_string(",\"after_gc_rss_mib\":" + post_gc_rss.to_string())
   buf.write_string(",\"after_gc_heap_used_mib\":" + post_gc_heap.to_string())
   buf.write_string(",\"sweep_iters\":" + double_array_json(sweep_iters))
   buf.write_string(",\"sweep_rss_mib\":" + double_array_json(sweep_rss_mib))
-  buf.write_string(",\"sweep_heap_used_mib\":" + double_array_json(sweep_heap_used_mib))
+  buf.write_string(
+    ",\"sweep_heap_used_mib\":" + double_array_json(sweep_heap_used_mib),
+  )
   buf.write_string("}")
   buf.write_string(",\"samples_ms\":" + double_array_json(samples_ms))
   buf.write_string("}")

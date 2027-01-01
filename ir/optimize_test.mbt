@@ -1,7 +1,7 @@
 ///|
 /// Minimal Core IR interpreter for semantic-equivalence verification of `optimize_module`.
 priv enum Val {
-  VInt(Int)
+  VInt(Int32)
   VBool(Bool)
   VUnit
   VEnum(String, Array[Val])
@@ -9,7 +9,7 @@ priv enum Val {
 }
 
 ///|
-fn val_to_int(v : Val) -> Int {
+fn val_to_int(v : Val) -> Int32 {
   match v {
     VInt(n) => n
     _ => 0
@@ -25,7 +25,7 @@ fn val_to_bool(v : Val) -> Bool {
 }
 
 ///|
-fn parse_int_lit_simple(s : String) -> Int {
+fn parse_int_lit_simple(s : String) -> Int32 {
   let mut acc = 0
   for ch in s {
     if ch >= '0' && ch <= '9' {
@@ -202,7 +202,11 @@ fn eval_block(
 }
 
 ///|
-fn eval_module_fn(m : @ir.Module, fn_name : String, args : Array[Int]) -> Int {
+fn eval_module_fn(
+  m : @ir.Module,
+  fn_name : String,
+  args : Array[Int32],
+) -> Int32 {
   let fns : Map[String, @ir.Func] = Map([])
   for f in m.functions {
     fns[f.name] = f
@@ -280,10 +284,7 @@ fn test_block_calls_name(blk : @ir.Block, target : String) -> Bool {
         if test_expr_calls_name(c, target) || test_block_calls_name(b, target) {
           return true
         }
-      Loop(_, b) =>
-        if test_block_calls_name(b, target) {
-          return true
-        }
+      Loop(_, b) => if test_block_calls_name(b, target) { return true }
       _ => ()
     }
   }
@@ -302,10 +303,7 @@ fn block_has_match(blk : @ir.Block) -> Bool {
         if expr_has_match(c) || block_has_match(b) {
           return true
         }
-      Loop(_, b) =>
-        if block_has_match(b) {
-          return true
-        }
+      Loop(_, b) => if block_has_match(b) { return true }
       _ => ()
     }
   }
@@ -340,10 +338,7 @@ fn block_has_struct_lit(blk : @ir.Block) -> Bool {
         if expr_has_struct_lit(c) || block_has_struct_lit(b) {
           return true
         }
-      Loop(_, b) =>
-        if block_has_struct_lit(b) {
-          return true
-        }
+      Loop(_, b) => if block_has_struct_lit(b) { return true }
       _ => ()
     }
   }
@@ -401,12 +396,12 @@ fn empty_module(
 
 ///|
 fn plain_param(name : String, ty : @ir.TypeRef) -> @ir.Param {
-  { name, ty, is_mut: false, pass_by_ref: false, default_val: None }
+  { name, ty, is_mut: false, pass_by_ref: false, default_val: None, }
 }
 
 ///|
 fn plain_arg(value : @ir.Expr) -> @ir.CallArg {
-  { is_mut: false, by_ref: false, label: None, value }
+  { is_mut: false, by_ref: false, label: None, value, }
 }
 
 ///|
@@ -448,24 +443,19 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
       stmts: [
         Let(PatIdent("acc", true), true, I32, Some(IntLit("1")), None),
         Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
-        While(
-          None,
-          Binary("<", Var("i"), Var("n")),
-          {
-            stmts: [
-              Assign(
-                "=",
-                Var("acc"),
-                Call(
-                  Var("helper_mix"),
-                  [],
-                  [plain_arg(Var("acc")), plain_arg(Var("i"))],
-                ),
-              ),
-              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
-            ],
-          },
-        ),
+        While(None, Binary("<", Var("i"), Var("n")), {
+          stmts: [
+            Assign(
+              "=",
+              Var("acc"),
+              Call(Var("helper_mix"), [], [
+                plain_arg(Var("acc")),
+                plain_arg(Var("i")),
+              ]),
+            ),
+            Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+          ],
+        }),
         ExprStmt(Var("acc")),
       ],
     }),
@@ -492,8 +482,8 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     is_linear: false,
     type_params: [],
     fields: [
-      { name: "x", ty: I32, is_pub: false, default_val: None },
-      { name: "y", ty: I32, is_pub: false, default_val: None },
+      { name: "x", ty: I32, is_pub: false, default_val: None, },
+      { name: "y", ty: I32, is_pub: false, default_val: None, },
     ],
     tuple_fields: [],
     derives: [],
@@ -503,8 +493,8 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     is_pub: true,
     type_params: [],
     variants: [
-      { name: "Add", tuple_fields: [I32], record_fields: [] },
-      { name: "Swap", tuple_fields: [], record_fields: [] },
+      { name: "Add", tuple_fields: [I32], record_fields: [], },
+      { name: "Swap", tuple_fields: [], record_fields: [], },
     ],
     derives: [],
   }
@@ -524,35 +514,32 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     body: Some({
       stmts: [
         ExprStmt(
-          Match(
-            Var("op"),
-            [
-              {
-                pat: PatVariant("Op", "Add", [PatIdent("v", false)], [], false),
-                guard_expr: None,
-                body: StructLit(
-                  "Pair",
-                  [
-                    ("x", Some(Binary("+", Field(Var("p"), "x"), Var("v")))),
-                    ("y", Some(Binary("^", Field(Var("p"), "y"), Var("v")))),
-                  ],
-                  None,
-                ),
-              },
-              {
-                pat: PatVariant("Op", "Swap", [], [], false),
-                guard_expr: None,
-                body: StructLit(
-                  "Pair",
-                  [
-                    ("x", Some(Field(Var("p"), "y"))),
-                    ("y", Some(Field(Var("p"), "x"))),
-                  ],
-                  None,
-                ),
-              },
-            ],
-          ),
+          Match(Var("op"), [
+            {
+              pat: PatVariant("Op", "Add", [PatIdent("v", false)], [], false),
+              guard_expr: None,
+              body: StructLit(
+                "Pair",
+                [
+                  ("x", Some(Binary("+", Field(Var("p"), "x"), Var("v")))),
+                  ("y", Some(Binary("^", Field(Var("p"), "y"), Var("v")))),
+                ],
+                None,
+              ),
+            },
+            {
+              pat: PatVariant("Op", "Swap", [], [], false),
+              guard_expr: None,
+              body: StructLit(
+                "Pair",
+                [
+                  ("x", Some(Field(Var("p"), "y"))),
+                  ("y", Some(Field(Var("p"), "x"))),
+                ],
+                None,
+              ),
+            },
+          ]),
         ),
       ],
     }),
@@ -583,54 +570,49 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
           None,
         ),
         Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
-        While(
-          None,
-          Binary("<", Var("i"), Var("n")),
-          {
-            stmts: [
-              Let(
-                PatIdent("op", false),
-                false,
-                Named("Op", []),
-                Some(
-                  If(
-                    Binary("==", Binary("&", Var("i"), IntLit("1")), IntLit("0")),
-                    {
-                      stmts: [
-                        ExprStmt(
-                          Call(
-                            Field(Var("Op"), "Add"),
-                            [],
-                            [plain_arg(Binary("+", Var("i"), IntLit("3")))],
-                          ),
-                        ),
-                      ],
-                    },
-                    Some(BlockExpr({ stmts: [ExprStmt(Field(Var("Op"), "Swap"))] })),
+        While(None, Binary("<", Var("i"), Var("n")), {
+          stmts: [
+            Let(
+              PatIdent("op", false),
+              false,
+              Named("Op", []),
+              Some(
+                If(
+                  Binary("==", Binary("&", Var("i"), IntLit("1")), IntLit("0")),
+                  {
+                    stmts: [
+                      ExprStmt(
+                        Call(Field(Var("Op"), "Add"), [], [
+                          plain_arg(Binary("+", Var("i"), IntLit("3"))),
+                        ]),
+                      ),
+                    ],
+                  },
+                  Some(
+                    BlockExpr({ stmts: [ExprStmt(Field(Var("Op"), "Swap"))], }),
                   ),
                 ),
-                None,
               ),
-              Let(
-                PatIdent("prev", false),
-                false,
-                Named("Pair", []),
-                Some(Var("p")),
-                None,
-              ),
-              Assign(
-                "=",
-                Var("p"),
-                Call(
-                  Var("apply_op"),
-                  [],
-                  [plain_arg(Var("prev")), plain_arg(Var("op"))],
-                ),
-              ),
-              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
-            ],
-          },
-        ),
+              None,
+            ),
+            Let(
+              PatIdent("prev", false),
+              false,
+              Named("Pair", []),
+              Some(Var("p")),
+              None,
+            ),
+            Assign(
+              "=",
+              Var("p"),
+              Call(Var("apply_op"), [], [
+                plain_arg(Var("prev")),
+                plain_arg(Var("op")),
+              ]),
+            ),
+            Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+          ],
+        }),
         ExprStmt(Binary("+", Field(Var("p"), "x"), Field(Var("p"), "y"))),
       ],
     }),
@@ -661,8 +643,8 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     is_linear: false,
     type_params: [],
     fields: [
-      { name: "x", ty: I32, is_pub: false, default_val: None },
-      { name: "y", ty: I32, is_pub: false, default_val: None },
+      { name: "x", ty: I32, is_pub: false, default_val: None, },
+      { name: "y", ty: I32, is_pub: false, default_val: None, },
     ],
     tuple_fields: [],
     derives: [],
@@ -682,7 +664,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
         ExprStmt(
           If(
             Binary("==", Var("n"), IntLit("0")),
-            { stmts: [ExprStmt(IntLit("0"))] },
+            { stmts: [ExprStmt(IntLit("0"))], },
             Some(
               BlockExpr({
                 stmts: [
@@ -690,11 +672,9 @@ test "optimize_module preserves escaping structs and recursive helpers" {
                     Binary(
                       "+",
                       Var("n"),
-                      Call(
-                        Var("rec_sum"),
-                        [],
-                        [plain_arg(Binary("-", Var("n"), IntLit("1")))],
-                      ),
+                      Call(Var("rec_sum"), [], [
+                        plain_arg(Binary("-", Var("n"), IntLit("1"))),
+                      ]),
                     ),
                   ),
                 ],
@@ -748,24 +728,20 @@ test "optimize_module preserves escaping structs and recursive helpers" {
       stmts: [
         Let(PatIdent("acc", true), true, I32, Some(IntLit("0")), None),
         Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
-        While(
-          None,
-          Binary("<", Var("i"), Var("n")),
-          {
-            stmts: [
-              Assign(
-                "=",
+        While(None, Binary("<", Var("i"), Var("n")), {
+          stmts: [
+            Assign(
+              "=",
+              Var("acc"),
+              Binary(
+                "+",
                 Var("acc"),
-                Binary(
-                  "+",
-                  Var("acc"),
-                  Call(Var("rec_sum"), [], [plain_arg(Var("i"))]),
-                ),
+                Call(Var("rec_sum"), [], [plain_arg(Var("i"))]),
               ),
-              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
-            ],
-          },
-        ),
+            ),
+            Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+          ],
+        }),
         ExprStmt(Var("acc")),
       ],
     }),
@@ -793,7 +769,7 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
     ret_type: I32,
     effects: [],
     errors: [],
-    body: Some({ stmts: [ExprStmt(Binary("+", Var("x"), IntLit("1")))] }),
+    body: Some({ stmts: [ExprStmt(Binary("+", Var("x"), IntLit("1")))], }),
   }
   // Parameter `step` shadows top-level helper `step`
   let shadowed_caller : @ir.Func = {
@@ -810,20 +786,16 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
       stmts: [
         Let(PatIdent("acc", true), true, I32, Some(IntLit("0")), None),
         Let(PatIdent("i", true), true, I32, Some(IntLit("0")), None),
-        While(
-          None,
-          Binary("<", Var("i"), Var("n")),
-          {
-            stmts: [
-              Assign(
-                "=",
-                Var("acc"),
-                Call(Var("step"), [], [plain_arg(Var("acc"))]),
-              ),
-              Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
-            ],
-          },
-        ),
+        While(None, Binary("<", Var("i"), Var("n")), {
+          stmts: [
+            Assign(
+              "=",
+              Var("acc"),
+              Call(Var("step"), [], [plain_arg(Var("acc"))]),
+            ),
+            Assign("=", Var("i"), Binary("+", Var("i"), IntLit("1"))),
+          ],
+        }),
         ExprStmt(Var("acc")),
       ],
     }),
@@ -834,8 +806,8 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
     is_pub: true,
     type_params: [],
     variants: [
-      { name: "Add", tuple_fields: [I32], record_fields: [] },
-      { name: "Swap", tuple_fields: [], record_fields: [] },
+      { name: "Add", tuple_fields: [I32], record_fields: [], },
+      { name: "Swap", tuple_fields: [], record_fields: [], },
     ],
     derives: [],
   }
@@ -861,41 +833,38 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
               {
                 stmts: [
                   ExprStmt(
-                    Call(
-                      Field(Var("Op"), "Add"),
-                      [],
-                      [plain_arg(Call(Var("opaque_effect"), [], []))],
-                    ),
+                    Call(Field(Var("Op"), "Add"), [], [
+                      plain_arg(Call(Var("opaque_effect"), [], [])),
+                    ]),
                   ),
                 ],
               },
-              Some(BlockExpr({ stmts: [ExprStmt(Field(Var("Op"), "Swap"))] })),
+              Some(BlockExpr({ stmts: [ExprStmt(Field(Var("Op"), "Swap"))], })),
             ),
           ),
           None,
         ),
         Let(PatIdent("prev", false), false, I32, Some(Var("x")), None),
         ExprStmt(
-          Match(
-            Var("op"),
-            [
-              {
-                pat: PatVariant("Op", "Add", [PatIdent("v", false)], [], false),
-                guard_expr: None,
-                body: Binary("+", Var("prev"), Var("v")),
-              },
-              {
-                pat: PatVariant("Op", "Swap", [], [], false),
-                guard_expr: None,
-                body: Var("prev"),
-              },
-            ],
-          ),
+          Match(Var("op"), [
+            {
+              pat: PatVariant("Op", "Add", [PatIdent("v", false)], [], false),
+              guard_expr: None,
+              body: Binary("+", Var("prev"), Var("v")),
+            },
+            {
+              pat: PatVariant("Op", "Swap", [], [], false),
+              guard_expr: None,
+              body: Var("prev"),
+            },
+          ]),
         ),
       ],
     }),
   }
-  let orig = empty_module([], [op_enum], [helper_fn, shadowed_caller, impure_fuse_fn])
+  let orig = empty_module([], [op_enum], [
+    helper_fn, shadowed_caller, impure_fuse_fn,
+  ])
   let opt = @ir.optimize_module(orig)
   // Shadowed `step` call must remain intact
   assert_eq(test_block_calls_name(opt.functions[1].body.unwrap(), "step"), true)

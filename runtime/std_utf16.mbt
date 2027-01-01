@@ -12,7 +12,7 @@ pub fn utf16_is_low_surrogate(u : UInt16) -> Bool {
 }
 
 ///|
-pub fn utf16_surrogate_scalar(hi : UInt16, lo : UInt16) -> Int {
+pub fn utf16_surrogate_scalar(hi : UInt16, lo : UInt16) -> Int32 {
   0x10000 + (((hi.to_int() - 0xd800) << 10) | (lo.to_int() - 0xdc00))
 }
 

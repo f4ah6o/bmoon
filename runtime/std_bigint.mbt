@@ -52,13 +52,13 @@ pub fn bigint_bit_len(x : BigInt) -> UInt64 {
   }
   let one = BigInt::from_int(1)
   let mut hi = 1
-  while (one << hi) <= a {
+  while one << hi <= a {
     hi = hi * 2
   }
   let mut lo = hi / 2
   while lo + 1 < hi {
     let mid = lo + (hi - lo) / 2
-    if (one << mid) <= a {
+    if one << mid <= a {
       lo = mid
     } else {
       hi = mid
@@ -264,7 +264,7 @@ pub fn bigint_to_f64(x : BigInt) -> Double {
     mant = mant + 1UL
   }
   let mut exp = bits - 1
-  if mant >= (1UL << 53) {
+  if mant >= 1UL << 53 {
     mant = mant >> 1
     exp = exp + 1
   }
@@ -277,41 +277,41 @@ pub fn bigint_to_f64(x : BigInt) -> Double {
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_u8(self) {
+pub impl BloodNum for BigInt with fn blood_to_u8(self) {
   bigint_to_u64_wrapping(self).to_byte()
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_u16(self) {
+pub impl BloodNum for BigInt with fn blood_to_u16(self) {
   bigint_to_u64_wrapping(self).to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_u32(self) {
+pub impl BloodNum for BigInt with fn blood_to_u32(self) {
   bigint_to_u64_wrapping(self).to_uint()
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_u64(self) {
+pub impl BloodNum for BigInt with fn blood_to_u64(self) {
   bigint_to_u64_wrapping(self)
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_i32(self) {
+pub impl BloodNum for BigInt with fn blood_to_i32(self) {
   bigint_to_u64_wrapping(self).to_int()
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_i64(self) {
+pub impl BloodNum for BigInt with fn blood_to_i64(self) {
   bigint_to_u64_wrapping(self).reinterpret_as_int64()
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_f32(self) {
+pub impl BloodNum for BigInt with fn blood_to_f32(self) {
   Float::from_double(bigint_to_f64(self))
 }
 
 ///|
-pub impl BloodNum for BigInt with blood_to_f64(self) {
+pub impl BloodNum for BigInt with fn blood_to_f64(self) {
   bigint_to_f64(self)
 }

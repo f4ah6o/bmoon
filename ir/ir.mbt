@@ -173,8 +173,19 @@ pub(all) enum TypeRef {
 /// Return true if a type is a value primitive that requires `Ref[T]` when passed `mut`.
 pub fn TypeRef::is_value_primitive(self : TypeRef) -> Bool {
   match self {
-    Bool | U8 | U16 | U32 | U64 | I8 | I16 | I32 | I64 | F32 | F64 | Char | Str =>
-      true
+    Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str => true
     _ => false
   }
 }

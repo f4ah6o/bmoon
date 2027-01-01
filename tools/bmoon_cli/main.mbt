@@ -44,7 +44,7 @@ extern "js" fn js_write_file(p : String, content : String) -> Unit =
   #| }
 
 ///|
-extern "js" fn js_dir_guard_status(dir : String) -> Int =
+extern "js" fn js_dir_guard_status(dir : String) -> Int32 =
   #| (dir) => {
   #|   const fs = process.getBuiltinModule ? process.getBuiltinModule('node:fs') : require('fs');
   #|   const path = process.getBuiltinModule ? process.getBuiltinModule('node:path') : require('path');
@@ -58,7 +58,7 @@ extern "js" fn js_dir_guard_status(dir : String) -> Int =
   #| }
 
 ///|
-extern "js" fn js_exit(code : Int) -> Unit =
+extern "js" fn js_exit(code : Int32) -> Unit =
   #| (code) => { if (typeof process !== 'undefined') process.exit(code); }
 
 ///|
@@ -84,11 +84,11 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
-fn hex_digit(n : Int) -> Char {
+fn hex_digit(n : Int32) -> Char {
   if n < 10 {
-    Int::unsafe_to_char(48 + n)
+    Int32::unsafe_to_char(48 + n)
   } else {
-    Int::unsafe_to_char(87 + n)
+    Int32::unsafe_to_char(87 + n)
   }
 }
 
@@ -311,7 +311,9 @@ fn print_human_diags(diags : Array[@pipeline.Diagnostic]) -> Unit {
     } else {
       ""
     }
-    println("[\{d.code}] \{severity_str(d.severity)}(\{d.stage})\{loc}: \{d.message}")
+    println(
+      "[\{d.code}] \{severity_str(d.severity)}(\{d.stage})\{loc}: \{d.message}",
+    )
   }
 }
 
@@ -344,7 +346,13 @@ fn main {
         message: "invalid --targets value (expected comma-separated list of native,js,wasm,wasm-gc)",
       }
       if is_json {
-        println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+        println(
+          "{\"schema_version\":\"1.0.0\",\"command\":" +
+          json_escape(cmd) +
+          ",\"status\":\"error\",\"diagnostics\":[" +
+          diag_to_json(d) +
+          "]}",
+        )
       } else {
         print_human_diags([d])
       }
@@ -360,10 +368,18 @@ fn main {
           file: "",
           line: 0,
           col: 0,
-          message: "unsupported target '" + t + "' (expected one of native, js, wasm, wasm-gc)",
+          message: "unsupported target '" +
+          t +
+          "' (expected one of native, js, wasm, wasm-gc)",
         }
         if is_json {
-          println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+          println(
+            "{\"schema_version\":\"1.0.0\",\"command\":" +
+            json_escape(cmd) +
+            ",\"status\":\"error\",\"diagnostics\":[" +
+            diag_to_json(d) +
+            "]}",
+          )
         } else {
           print_human_diags([d])
         }
@@ -383,7 +399,13 @@ fn main {
       message: "missing input Blood source path",
     }
     if is_json {
-      println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+      println(
+        "{\"schema_version\":\"1.0.0\",\"command\":" +
+        json_escape(cmd) +
+        ",\"status\":\"error\",\"diagnostics\":[" +
+        diag_to_json(d) +
+        "]}",
+      )
     } else {
       print_human_diags([d])
     }
@@ -403,7 +425,13 @@ fn main {
       message: "no .blood source files found at input path",
     }
     if is_json {
-      println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+      println(
+        "{\"schema_version\":\"1.0.0\",\"command\":" +
+        json_escape(cmd) +
+        ",\"status\":\"error\",\"diagnostics\":[" +
+        diag_to_json(d) +
+        "]}",
+      )
     } else {
       print_human_diags([d])
     }
@@ -413,10 +441,11 @@ fn main {
 
   let inputs : Array[@pipeline.SourceInput] = []
   for p in file_paths {
-    inputs.push({ path: p, content: js_read_file(p) })
+    inputs.push({ path: p, content: js_read_file(p), })
   }
 
-  let compat_mode : @pipeline.CompatMode = if compat_env == "" || compat_env == "generic" {
+  let compat_mode : @pipeline.CompatMode = if compat_env == "" ||
+    compat_env == "generic" {
     Generic
   } else if compat_env == "blood-browser-js" {
     BloodBrowserJs
@@ -428,10 +457,18 @@ fn main {
       file: "",
       line: 0,
       col: 0,
-      message: "invalid --compat mode '" + compat_env + "' (expected 'generic' or 'blood-browser-js')",
+      message: "invalid --compat mode '" +
+      compat_env +
+      "' (expected 'generic' or 'blood-browser-js')",
     }
     if is_json {
-      println("{\"schema_version\":\"1.0.0\",\"command\":" + json_escape(cmd) + ",\"status\":\"error\",\"diagnostics\":[" + diag_to_json(d) + "]}")
+      println(
+        "{\"schema_version\":\"1.0.0\",\"command\":" +
+        json_escape(cmd) +
+        ",\"status\":\"error\",\"diagnostics\":[" +
+        diag_to_json(d) +
+        "]}",
+      )
     } else {
       print_human_diags([d])
     }
@@ -483,7 +520,18 @@ fn main {
         message: "transpile requires --out <dir>",
       }
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [d], "error"))
+        println(
+          build_report_json(
+            cmd,
+            input_dir,
+            out_dir,
+            compat_str,
+            targets,
+            res,
+            [d],
+            "error",
+          ),
+        )
       } else {
         print_human_diags([d])
       }
@@ -492,7 +540,18 @@ fn main {
     }
     if res.has_errors() {
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], "error"))
+        println(
+          build_report_json(
+            cmd,
+            input_dir,
+            out_dir,
+            compat_str,
+            targets,
+            res,
+            [],
+            "error",
+          ),
+        )
       } else {
         print_human_diags(res.diagnostics)
       }
@@ -516,7 +575,18 @@ fn main {
         message: reason,
       }
       if is_json {
-        println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [d], "error"))
+        println(
+          build_report_json(
+            cmd,
+            input_dir,
+            out_dir,
+            compat_str,
+            targets,
+            res,
+            [d],
+            "error",
+          ),
+        )
       } else {
         print_human_diags([d])
       }
@@ -526,11 +596,27 @@ fn main {
     for f in res.files {
       js_write_file(out_dir + "/" + f.rel_path, f.content)
     }
-    js_write_file(out_dir + "/.bmoon-generated", "schema=1.0.0\nmodule=" + module_name + "\n")
+    js_write_file(
+      out_dir + "/.bmoon-generated",
+      "schema=1.0.0\nmodule=" + module_name + "\n",
+    )
     if is_json {
-      println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], "ok"))
+      println(
+        build_report_json(
+          cmd,
+          input_dir,
+          out_dir,
+          compat_str,
+          targets,
+          res,
+          [],
+          "ok",
+        ),
+      )
     } else {
-      println("OK transpile: \{res.files.length()} files written to \{out_dir} (modules=\{res.module_reports.length()}, tests=\{res.stats.emitted_tests})")
+      println(
+        "OK transpile: \{res.files.length()} files written to \{out_dir} (modules=\{res.module_reports.length()}, tests=\{res.stats.emitted_tests})",
+      )
       print_human_diags(res.diagnostics)
     }
     return
@@ -538,14 +624,25 @@ fn main {
 
   // check or report
   if is_json {
-    println(build_report_json(cmd, input_dir, out_dir, compat_str, targets, res, [], ""))
+    println(
+      build_report_json(
+        cmd,
+        input_dir,
+        out_dir,
+        compat_str,
+        targets,
+        res,
+        [],
+        "",
+      ),
+    )
+  } else if res.has_errors() {
+    print_human_diags(res.diagnostics)
   } else {
-    if res.has_errors() {
-      print_human_diags(res.diagnostics)
-    } else {
-      println("OK \{cmd}: files=\{res.stats.files_count} modules=\{res.module_reports.length()} fns=\{res.stats.lower_stats.fns_count} tests=\{res.stats.emitted_tests} cycles=\{res.dep_graph.cycles.length()}")
-      print_human_diags(res.diagnostics)
-    }
+    println(
+      "OK \{cmd}: files=\{res.stats.files_count} modules=\{res.module_reports.length()} fns=\{res.stats.lower_stats.fns_count} tests=\{res.stats.emitted_tests} cycles=\{res.dep_graph.cycles.length()}",
+    )
+    print_human_diags(res.diagnostics)
   }
   if res.has_errors() {
     js_exit(1)

@@ -2,9 +2,9 @@
 /// Structural AST statistics and external reference inventory for a parsed file.
 #derive(Eq, Debug)
 pub(all) struct FileStats {
-  fn_count : Int
-  stmt_count : Int
-  expr_count : Int
+  fn_count : Int32
+  stmt_count : Int32
+  expr_count : Int32
   external_refs : Array[String]
 }
 
@@ -18,7 +18,11 @@ fn record_path_if_external(
     return
   }
   let root = parts[0]
-  if root == "std" || root == "base" || root == "web" || root == "unorm" || root == "core" {
+  if root == "std" ||
+    root == "base" ||
+    root == "web" ||
+    root == "unorm" ||
+    root == "core" {
     let buf = StringBuilder()
     let max_segs = if parts.length() >= 3 { 3 } else { parts.length() }
     for i = 0; i < max_segs; i = i + 1 {
@@ -98,9 +102,9 @@ fn extract_field_chain(expr : Expr, out : Array[String]) -> Bool {
 ///|
 fn walk_expr(
   expr : Expr,
-  stmt_count : Ref[Int],
-  expr_count : Ref[Int],
-  fn_count : Ref[Int],
+  stmt_count : Ref[Int32],
+  expr_count : Ref[Int32],
+  fn_count : Ref[Int32],
   seen : Map[String, Bool],
   refs : Array[String],
 ) -> Unit {
@@ -270,9 +274,9 @@ fn walk_expr(
 ///|
 fn walk_block(
   blk : Block,
-  stmt_count : Ref[Int],
-  expr_count : Ref[Int],
-  fn_count : Ref[Int],
+  stmt_count : Ref[Int32],
+  expr_count : Ref[Int32],
+  fn_count : Ref[Int32],
   seen : Map[String, Bool],
   refs : Array[String],
 ) -> Unit {
@@ -300,7 +304,10 @@ fn walk_block(
           Some(e) => walk_expr(e, stmt_count, expr_count, fn_count, seen, refs)
           None => ()
         }
-      Continue(_, args, _) => for a in args { walk_expr(a, stmt_count, expr_count, fn_count, seen, refs) }
+      Continue(_, args, _) =>
+        for a in args {
+          walk_expr(a, stmt_count, expr_count, fn_count, seen, refs)
+        }
       While(_, cond, body, _)
       | WhileLet(_, _, cond, body, _)
       | For(_, _, cond, body, _) => {
@@ -322,9 +329,9 @@ fn walk_block(
 ///|
 fn walk_item(
   item : Item,
-  stmt_count : Ref[Int],
-  expr_count : Ref[Int],
-  fn_count : Ref[Int],
+  stmt_count : Ref[Int32],
+  expr_count : Ref[Int32],
+  fn_count : Ref[Int32],
   seen : Map[String, Bool],
   refs : Array[String],
 ) -> Unit {
@@ -444,9 +451,9 @@ fn walk_item(
 /// Collect AST node counts and external references (`std.*`, `base.*`, etc.)
 /// from a parsed `SourceFile`.
 pub fn analyze_file(file : SourceFile) -> FileStats {
-  let stmt_count : Ref[Int] = { val: 0 }
-  let expr_count : Ref[Int] = { val: 0 }
-  let fn_count : Ref[Int] = { val: 0 }
+  let stmt_count : Ref[Int32] = { val: 0, }
+  let expr_count : Ref[Int32] = { val: 0, }
+  let fn_count : Ref[Int32] = { val: 0, }
   let seen : Map[String, Bool] = Map([])
   let refs : Array[String] = []
   for item in file.items {

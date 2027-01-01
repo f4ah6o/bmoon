@@ -1,10 +1,10 @@
 ///|
 #derive(Eq, Debug)
 pub(all) struct Span {
-  start : Int
-  end : Int
-  line : Int
-  col : Int
+  start : Int32
+  end : Int32
+  line : Int32
+  col : Int32
 }
 
 ///|

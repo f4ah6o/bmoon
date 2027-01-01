@@ -10,7 +10,7 @@ pub(all) enum Visibility {
 #derive(Eq, Debug)
 pub(all) struct Attribute {
   name : String
-  args_token_count : Int
+  args_token_count : Int32
   span : Span
 }
 

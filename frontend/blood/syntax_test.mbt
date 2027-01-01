@@ -415,7 +415,10 @@ test "parse_tokens matches parse including unknown tokens and synthetic eof" {
   let toks = @blood.tokenize(src)
   let via_tokens = @blood.parse_tokens(toks)
   assert_eq(via_tokens.namespace_path, via_parse.namespace_path)
-  assert_eq(via_tokens.items.map(i => i.name()), via_parse.items.map(i => i.name()))
+  assert_eq(
+    via_tokens.items.map(i => i.name()),
+    via_parse.items.map(i => i.name()),
+  )
   assert_eq(via_tokens.errors, via_parse.errors)
   // Missing trailing Eof token is handled safely via synthetic Eof.
   let no_eof : Array[@blood.Token] = []
@@ -424,7 +427,10 @@ test "parse_tokens matches parse including unknown tokens and synthetic eof" {
   }
   let via_no_eof = @blood.parse_tokens(no_eof)
   assert_eq(via_no_eof.namespace_path, via_parse.namespace_path)
-  assert_eq(via_no_eof.items.map(i => i.name()), via_parse.items.map(i => i.name()))
+  assert_eq(
+    via_no_eof.items.map(i => i.name()),
+    via_parse.items.map(i => i.name()),
+  )
   assert_eq(via_no_eof.errors, [])
   // Empty token stream returns an empty SourceFile with no errors.
   let empty = @blood.parse_tokens([])
@@ -464,7 +470,9 @@ test "an implicit trailing closure keeps existing call arguments and type argume
     fail("expected a call with two arguments")
   }
   assert_eq(ty, Named(["i32"], []))
-  guard arg.value is IntLit("1", _) else { fail("expected the original argument") }
+  guard arg.value is IntLit("1", _) else {
+    fail("expected the original argument")
+  }
   guard callback.value is Closure([], None, BlockExpr(body), _) else {
     fail("expected a zero-argument closure")
   }
@@ -473,7 +481,9 @@ test "an implicit trailing closure keeps existing call arguments and type argume
 
 ///|
 test "a view prefix leaves the closure return arrow outside the parameter" {
-  let (expr, errors) = @blood.parse_expr_str("apply { x: view i32 -> i32 => x }")
+  let (expr, errors) = @blood.parse_expr_str(
+    "apply { x: view i32 -> i32 => x }",
+  )
   assert_eq(errors, [])
   guard expr is Call(_, _, [arg], _) else { fail("expected apply") }
   guard arg.value is Closure([x], ret, _, _) else { fail("expected callback") }
@@ -505,7 +515,9 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   assert_eq(file.errors, [])
   guard file.items is [item] else { fail("expected one function item") }
   guard item.kind is FnItem(decl) else { fail("expected a function item") }
-  guard decl.params is [opt, cb] else { fail("expected two function parameters") }
+  guard decl.params is [opt, cb] else {
+    fail("expected two function parameters")
+  }
   assert_eq(opt.ty, Some(Named(["Option"], [Named(["u64"], [])])))
   guard cb.ty is Some(FnType([Named(["Event"], [])], Some(Unit), [], [])) else {
     fail("expected Event -> () to parse as a function type")
@@ -528,7 +540,11 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   let (is_nl, errors) = @blood.parse_expr_str("opt is\n .Some(v)")
   assert_eq(errors, [])
   guard is_nl
-    is IsPattern(Ident("opt", _), Variant(["Some"], true, [Ident("v", false)], [], false), _) else {
+    is IsPattern(
+      Ident("opt", _),
+      Variant(["Some"], true, [Ident("v", false)], [], false),
+      _,
+    ) else {
     fail("expected a newline-continued is pattern")
   }
   // A zero-field variant followed by a block is an if-body, not a struct pattern.
@@ -545,7 +561,12 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   )
   assert_eq(errors, [])
   guard if_bind
-    is If(IsPattern(_, Variant(_, true, [], _, false), _), _, Some(BlockExpr(_)), _) else {
+    is If(
+      IsPattern(_, Variant(_, true, [], _, false), _),
+      _,
+      Some(BlockExpr(_)),
+      _,
+    ) else {
     fail("expected a struct-pattern binding in the if condition")
   }
   // Shorthand fields followed by a continuation operator are a struct pattern, not a then-block.
@@ -554,7 +575,12 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   )
   assert_eq(errors, [])
   guard if_short
-    is If(Binary("&&", IsPattern(_, Variant(_, true, [], fields, false), _), _, _), _, Some(_), _) else {
+    is If(
+      Binary("&&", IsPattern(_, Variant(_, true, [], fields, false), _), _, _),
+      _,
+      Some(_),
+      _,
+    ) else {
     fail("expected a shorthand struct pattern in a compound condition")
   }
   assert_eq(fields.length(), 1)
@@ -594,7 +620,17 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   )
   assert_eq(errors, [])
   guard if_mixed
-    is If(Binary("&&", IsPattern(_, Variant(_, true, [], mixed_fields, false), _), _, _), _, Some(_), _) else {
+    is If(
+      Binary(
+        "&&",
+        IsPattern(_, Variant(_, true, [], mixed_fields, false), _),
+        _,
+        _,
+      ),
+      _,
+      Some(_),
+      _,
+    ) else {
     fail("expected a mixed struct pattern in a compound condition")
   }
   assert_eq(mixed_fields.length(), 2)
@@ -603,14 +639,21 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
   )
   assert_eq(errors, [])
   guard if_rest
-    is If(Binary("&&", IsPattern(_, Variant(_, true, [], _, true), _), _, _), _, Some(_), _) else {
+    is If(
+      Binary("&&", IsPattern(_, Variant(_, true, [], _, true), _), _, _),
+      _,
+      Some(_),
+      _,
+    ) else {
     fail("expected a rest struct pattern in a compound condition")
   }
   let (if_array, errors) = @blood.parse_expr_str(
     "if xs is [ .Foo { a } ] && a > 0 { 1 } else { 0 }",
   )
   assert_eq(errors, [])
-  assert_true(if_array is If(Binary("&&", IsPattern(_, Array(_), _), _, _), _, Some(_), _))
+  assert_true(
+    if_array is If(Binary("&&", IsPattern(_, Array(_), _), _, _), _, Some(_), _),
+  )
 }
 
 ///|

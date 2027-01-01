@@ -8,7 +8,7 @@
 
 ///|
 priv struct OptCtx {
-  mut next_id : Int
+  mut next_id : Int32
 }
 
 ///|
@@ -22,7 +22,7 @@ fn OptCtx::fresh(self : OptCtx, base : String) -> String {
 /// Count AST nodes and verify a helper body is pure & control-flow-self-contained
 /// (no return/break/continue/raise/perform/resume/try/closure/assign).
 /// Returns -1 if ineligible, otherwise the node count.
-fn check_pure_helper_block(blk : Block, budget : Int) -> Int {
+fn check_pure_helper_block(blk : Block, budget : Int32) -> Int32 {
   let mut count = 1
   for stmt in blk.stmts {
     let sc = check_pure_helper_stmt(stmt, budget - count)
@@ -38,7 +38,7 @@ fn check_pure_helper_block(blk : Block, budget : Int) -> Int {
 }
 
 ///|
-fn check_pure_helper_stmt(stmt : Stmt, budget : Int) -> Int {
+fn check_pure_helper_stmt(stmt : Stmt, budget : Int32) -> Int32 {
   if budget <= 0 {
     return -1
   }
@@ -50,21 +50,29 @@ fn check_pure_helper_stmt(stmt : Stmt, budget : Int) -> Int {
       match init_opt {
         Some(e) => {
           let c = check_pure_helper_expr(e, budget - 1)
-          if c < 0 { -1 } else { c + 1 }
+          if c < 0 {
+            -1
+          } else {
+            c + 1
+          }
         }
         None => -1
       }
     }
     ExprStmt(e) => {
       let c = check_pure_helper_expr(e, budget - 1)
-      if c < 0 { -1 } else { c + 1 }
+      if c < 0 {
+        -1
+      } else {
+        c + 1
+      }
     }
     _ => -1
   }
 }
 
 ///|
-fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
+fn check_pure_helper_expr(expr : Expr, budget : Int32) -> Int32 {
   if budget <= 0 {
     return -1
   }
@@ -80,7 +88,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
     | EnumCtor(_, _) => 1
     Unary(_, inner) | Field(inner, _) | Cast(inner, _) | IsPattern(inner, _) => {
       let c = check_pure_helper_expr(inner, budget - 1)
-      if c < 0 { -1 } else { c + 1 }
+      if c < 0 {
+        -1
+      } else {
+        c + 1
+      }
     }
     Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
       let ca = check_pure_helper_expr(a, budget - 1)
@@ -88,7 +100,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         return -1
       }
       let cb = check_pure_helper_expr(b, budget - 1 - ca)
-      if cb < 0 { -1 } else { 1 + ca + cb }
+      if cb < 0 {
+        -1
+      } else {
+        1 + ca + cb
+      }
     }
     Call(callee, _, args) => {
       let cc = check_pure_helper_expr(callee, budget - 1)
@@ -106,7 +122,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         }
         total = total + ca
       }
-      if total > budget { -1 } else { total }
+      if total > budget {
+        -1
+      } else {
+        total
+      }
     }
     TupleExpr(es) | ArrayLit(es) => {
       let mut total = 1
@@ -117,7 +137,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         }
         total = total + ce
       }
-      if total > budget { -1 } else { total }
+      if total > budget {
+        -1
+      } else {
+        total
+      }
     }
     StructLit(_, fields, spread) => {
       let mut total = 1
@@ -143,7 +167,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         }
         None => ()
       }
-      if total > budget { -1 } else { total }
+      if total > budget {
+        -1
+      } else {
+        total
+      }
     }
     BlockExpr(blk) => check_pure_helper_block(blk, budget)
     If(cond, tb, eb) => {
@@ -166,7 +194,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         }
         None => ()
       }
-      if total > budget { -1 } else { total }
+      if total > budget {
+        -1
+      } else {
+        total
+      }
     }
     Match(scrut, arms) => {
       let cs = check_pure_helper_expr(scrut, budget - 1)
@@ -191,7 +223,11 @@ fn check_pure_helper_expr(expr : Expr, budget : Int) -> Int {
         }
         total = total + cb
       }
-      if total > budget { -1 } else { total }
+      if total > budget {
+        -1
+      } else {
+        total
+      }
     }
     _ => -1
   }
@@ -230,10 +266,7 @@ fn expr_calls_name(e : Expr, target : String) -> Bool {
     StructLit(_, fields, spread) => {
       for f in fields {
         match f.1 {
-          Some(v) =>
-            if expr_calls_name(v, target) {
-              return true
-            }
+          Some(v) => if expr_calls_name(v, target) { return true }
           None => ()
         }
       }
@@ -256,10 +289,7 @@ fn expr_calls_name(e : Expr, target : String) -> Bool {
       }
       for arm in arms {
         match arm.guard_expr {
-          Some(g) =>
-            if expr_calls_name(g, target) {
-              return true
-            }
+          Some(g) => if expr_calls_name(g, target) { return true }
           None => ()
         }
         if expr_calls_name(arm.body, target) {
@@ -419,16 +449,12 @@ fn alpha_rename_expr(
       }
     Unary(op, inner) => Unary(op, alpha_rename_expr(inner, ctx, env))
     Binary(op, a, b) =>
-      Binary(
-        op,
-        alpha_rename_expr(a, ctx, env),
-        alpha_rename_expr(b, ctx, env),
-      )
+      Binary(op, alpha_rename_expr(a, ctx, env), alpha_rename_expr(b, ctx, env))
     Call(callee, targs, args) => {
       let new_callee = alpha_rename_expr(callee, ctx, env)
       let new_args : Array[CallArg] = []
       for a in args {
-        new_args.push({ ..a, value: alpha_rename_expr(a.value, ctx, env) })
+        new_args.push({ ..a, value: alpha_rename_expr(a.value, ctx, env), })
       }
       Call(new_callee, targs, new_args)
     }
@@ -502,7 +528,7 @@ fn alpha_rename_expr(
           None => None
         }
         let new_body = alpha_rename_expr(arm.body, ctx, arm_env)
-        new_arms.push({ pat: new_pat, guard_expr: new_guard, body: new_body })
+        new_arms.push({ pat: new_pat, guard_expr: new_guard, body: new_body, })
       }
       Match(new_scrut, new_arms)
     }
@@ -515,10 +541,10 @@ fn alpha_rename_expr(
 fn inline_helpers_block(
   blk : Block,
   helpers : Map[String, Func],
-  shadowed : Map[String, Int],
+  shadowed : Map[String, Int32],
   ctx : OptCtx,
   in_loop : Bool,
-  depth : Int,
+  depth : Int32,
   active : Array[String],
 ) -> Block {
   let stmts : Array[Stmt] = []
@@ -534,10 +560,10 @@ fn inline_helpers_block(
 fn inline_helpers_stmt(
   stmt : Stmt,
   helpers : Map[String, Func],
-  shadowed : Map[String, Int],
+  shadowed : Map[String, Int32],
   ctx : OptCtx,
   in_loop : Bool,
-  depth : Int,
+  depth : Int32,
   active : Array[String],
 ) -> Stmt {
   match stmt {
@@ -569,9 +595,7 @@ fn inline_helpers_stmt(
       let new_defers : Array[Expr] = []
       for d in defers {
         new_defers.push(
-          inline_helpers_expr(
-            d, helpers, shadowed, ctx, in_loop, depth, active,
-          ),
+          inline_helpers_expr(d, helpers, shadowed, ctx, in_loop, depth, active),
         )
       }
       TryFinally(
@@ -652,10 +676,10 @@ fn inline_helpers_stmt(
 fn inline_helpers_expr(
   expr : Expr,
   helpers : Map[String, Func],
-  shadowed : Map[String, Int],
+  shadowed : Map[String, Int32],
   ctx : OptCtx,
   in_loop : Bool,
-  depth : Int,
+  depth : Int32,
   active : Array[String],
 ) -> Expr {
   match expr {
@@ -665,7 +689,13 @@ fn inline_helpers_expr(
         new_args.push({
           ..a,
           value: inline_helpers_expr(
-            a.value, helpers, shadowed, ctx, in_loop, depth, active,
+            a.value,
+            helpers,
+            shadowed,
+            ctx,
+            in_loop,
+            depth,
+            active,
           ),
         })
       }
@@ -781,9 +811,7 @@ fn inline_helpers_expr(
       let out : Array[Expr] = []
       for e in es {
         out.push(
-          inline_helpers_expr(
-            e, helpers, shadowed, ctx, in_loop, depth, active,
-          ),
+          inline_helpers_expr(e, helpers, shadowed, ctx, in_loop, depth, active),
         )
       }
       TupleExpr(out)
@@ -792,9 +820,7 @@ fn inline_helpers_expr(
       let out : Array[Expr] = []
       for e in es {
         out.push(
-          inline_helpers_expr(
-            e, helpers, shadowed, ctx, in_loop, depth, active,
-          ),
+          inline_helpers_expr(e, helpers, shadowed, ctx, in_loop, depth, active),
         )
       }
       ArrayLit(out)
@@ -845,9 +871,7 @@ fn inline_helpers_expr(
     If(c, tb, eb) =>
       If(
         inline_helpers_expr(c, helpers, shadowed, ctx, in_loop, depth, active),
-        inline_helpers_block(
-          tb, helpers, shadowed, ctx, in_loop, depth, active,
-        ),
+        inline_helpers_block(tb, helpers, shadowed, ctx, in_loop, depth, active),
         match eb {
           Some(e) =>
             Some(
@@ -864,9 +888,7 @@ fn inline_helpers_expr(
         inline_helpers_expr(
           scrut, helpers, shadowed, ctx, in_loop, depth, active,
         ),
-        inline_helpers_block(
-          tb, helpers, shadowed, ctx, in_loop, depth, active,
-        ),
+        inline_helpers_block(tb, helpers, shadowed, ctx, in_loop, depth, active),
         match eb {
           Some(e) =>
             Some(
@@ -892,7 +914,13 @@ fn inline_helpers_expr(
             None => None
           },
           body: inline_helpers_expr(
-            arm.body, helpers, shadowed, ctx, in_loop, depth, active,
+            arm.body,
+            helpers,
+            shadowed,
+            ctx,
+            in_loop,
+            depth,
+            active,
           ),
         })
       }
@@ -909,7 +937,13 @@ fn inline_helpers_expr(
         new_arms.push({
           pat: arm.pat,
           body: inline_helpers_expr(
-            arm.body, helpers, shadowed, ctx, in_loop, depth, active,
+            arm.body,
+            helpers,
+            shadowed,
+            ctx,
+            in_loop,
+            depth,
+            active,
           ),
         })
       }
@@ -958,7 +992,7 @@ fn is_fresh_opt_let(stmt : Stmt) -> Bool {
 fn ensure_else_expr(e : Expr) -> Expr {
   match e {
     If(_, _, _) | IfLet(_, _, _, _) | BlockExpr(_) => e
-    other => BlockExpr({ stmts: [ExprStmt(other)] })
+    other => BlockExpr({ stmts: [ExprStmt(other)], })
   }
 }
 
@@ -967,7 +1001,7 @@ fn flatten_else_expr(e : Expr) -> Expr {
   match e {
     If(_, _, _) | IfLet(_, _, _, _) => flatten_expr(e)
     BlockExpr(b) => BlockExpr(flatten_block_exprs(b))
-    other => BlockExpr({ stmts: [ExprStmt(flatten_expr(other))] })
+    other => BlockExpr({ stmts: [ExprStmt(flatten_expr(other))], })
   }
 }
 
@@ -1052,7 +1086,7 @@ fn flatten_block_exprs(blk : Block) -> Block {
       other => out.push(flatten_stmt(other))
     }
   }
-  { stmts: out }
+  { stmts: out, }
 }
 
 ///|
@@ -1101,7 +1135,7 @@ fn flatten_expr(expr : Expr) -> Expr {
     Call(callee, targs, args) => {
       let new_args : Array[CallArg] = []
       for a in args {
-        new_args.push({ ..a, value: flatten_expr(a.value) })
+        new_args.push({ ..a, value: flatten_expr(a.value), })
       }
       Call(flatten_expr(callee), targs, new_args)
     }
@@ -1134,7 +1168,8 @@ fn flatten_expr(expr : Expr) -> Expr {
         },
       )
     }
-    BlockExpr(blk) => flatten_single_expr_block(BlockExpr(flatten_block_exprs(blk)))
+    BlockExpr(blk) =>
+      flatten_single_expr_block(BlockExpr(flatten_block_exprs(blk)))
     If(c, tb, eb) =>
       If(
         flatten_expr(c),
@@ -1171,7 +1206,7 @@ fn flatten_expr(expr : Expr) -> Expr {
     TryCatch(blk, arms) => {
       let new_arms : Array[CatchArm] = []
       for arm in arms {
-        new_arms.push({ pat: arm.pat, body: flatten_expr(arm.body) })
+        new_arms.push({ pat: arm.pat, body: flatten_expr(arm.body), })
       }
       TryCatch(flatten_block_exprs(blk), new_arms)
     }
@@ -1411,7 +1446,7 @@ fn subst_var_block(blk : Block, from : String, to : String) -> Block {
   for s in blk.stmts {
     out.push(subst_var_stmt(s, from, to))
   }
-  { stmts: out }
+  { stmts: out, }
 }
 
 ///|
@@ -1424,7 +1459,7 @@ fn subst_var_expr(expr : Expr, from : String, to : String) -> Expr {
     Call(callee, targs, args) => {
       let new_args : Array[CallArg] = []
       for a in args {
-        new_args.push({ ..a, value: subst_var_expr(a.value, from, to) })
+        new_args.push({ ..a, value: subst_var_expr(a.value, from, to), })
       }
       Call(subst_var_expr(callee, from, to), targs, new_args)
     }
@@ -1529,13 +1564,14 @@ fn forward_fresh_aliases_block(blk : Block) -> Block {
     let mut forwarded = false
     match cur {
       Let(PatIdent(alias_name, false), false, _, Some(Var(src_name)), None) if alias_name.has_prefix(
-        "__bmoon_opt_",
-      ) => {
+          "__bmoon_opt_",
+        ) => {
         let mut_or_bound : Map[String, Bool] = Map([])
         for j = i + 1; j < n; j = j + 1 {
           collect_mutated_or_bound_stmt(stmts[j], mut_or_bound)
         }
-        if !mut_or_bound.contains(src_name) && !mut_or_bound.contains(alias_name) {
+        if !mut_or_bound.contains(src_name) &&
+          !mut_or_bound.contains(alias_name) {
           for j = i + 1; j < n; j = j + 1 {
             stmts[j] = subst_var_stmt(stmts[j], alias_name, src_name)
           }
@@ -1549,7 +1585,7 @@ fn forward_fresh_aliases_block(blk : Block) -> Block {
     }
     i = i + 1
   }
-  { stmts: out }
+  { stmts: out, }
 }
 
 ///|
@@ -1584,11 +1620,7 @@ fn forward_fresh_aliases_stmt(stmt : Stmt) -> Stmt {
     Return(Some(e)) => Return(Some(forward_fresh_aliases_expr(e)))
     Break(lbl, Some(e)) => Break(lbl, Some(forward_fresh_aliases_expr(e)))
     While(lbl, c, b) =>
-      While(
-        lbl,
-        forward_fresh_aliases_expr(c),
-        forward_fresh_aliases_block(b),
-      )
+      While(lbl, forward_fresh_aliases_expr(c), forward_fresh_aliases_block(b))
     WhileLet(lbl, p, c, b) =>
       WhileLet(
         lbl,
@@ -1597,7 +1629,12 @@ fn forward_fresh_aliases_stmt(stmt : Stmt) -> Stmt {
         forward_fresh_aliases_block(b),
       )
     For(lbl, p, it, b) =>
-      For(lbl, p, forward_fresh_aliases_expr(it), forward_fresh_aliases_block(b))
+      For(
+        lbl,
+        p,
+        forward_fresh_aliases_expr(it),
+        forward_fresh_aliases_block(b),
+      )
     Loop(lbl, b) => Loop(lbl, forward_fresh_aliases_block(b))
     ExprStmt(e) => ExprStmt(forward_fresh_aliases_expr(e))
     other => other
@@ -1672,7 +1709,7 @@ fn forward_fresh_aliases_expr(expr : Expr) -> Expr {
 ///|
 fn extract_known_ctor(
   e : Expr,
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
 ) -> (String, String, Array[Expr])? {
   let e = flatten_single_expr_block(e)
   match e {
@@ -1756,13 +1793,7 @@ fn match_ctor_against_arms(
                 let fresh = ctx.fresh(bname)
                 env[bname] = fresh
                 stmts.push(
-                  Let(
-                    PatIdent(fresh, false),
-                    false,
-                    Infer,
-                    Some(args[i]),
-                    None,
-                  ),
+                  Let(PatIdent(fresh, false), false, Infer, Some(args[i]), None),
                 )
               }
               PatWildcard => stmts.push(ExprStmt(args[i]))
@@ -1802,12 +1833,12 @@ fn match_ctor_against_arms(
 fn can_fold_ctor_tree(
   e : Expr,
   arms : Array[MatchArm],
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
 ) -> Bool {
   let e = flatten_single_expr_block(e)
   match extract_known_ctor(e, enums) {
     Some((en, vn, args)) => {
-      let dummy : OptCtx = { next_id: 0 }
+      let dummy : OptCtx = { next_id: 0, }
       match_ctor_against_arms(en, vn, args, arms, dummy) != None
     }
     None =>
@@ -1837,7 +1868,7 @@ fn can_fold_ctor_tree(
 fn fold_match_into_ctor_tree(
   e : Expr,
   arms : Array[MatchArm],
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
   ctx : OptCtx,
 ) -> Expr {
   let e = flatten_single_expr_block(e)
@@ -1864,11 +1895,9 @@ fn fold_match_into_ctor_tree(
           }
           If(
             cond,
-            { stmts: new_tb_stmts },
+            { stmts: new_tb_stmts, },
             Some(
-              ensure_else_expr(
-                fold_match_into_ctor_tree(eb, arms, enums, ctx),
-              ),
+              ensure_else_expr(fold_match_into_ctor_tree(eb, arms, enums, ctx)),
             ),
           )
         }
@@ -1885,7 +1914,7 @@ fn fold_match_into_ctor_tree(
               )
             other => new_stmts.push(other)
           }
-          BlockExpr({ stmts: new_stmts })
+          BlockExpr({ stmts: new_stmts, })
         }
         _ => Match(e, arms)
       }
@@ -1893,7 +1922,7 @@ fn fold_match_into_ctor_tree(
 }
 
 ///|
-fn count_var_refs_expr(e : Expr, target : String) -> Int {
+fn count_var_refs_expr(e : Expr, target : String) -> Int32 {
   match e {
     Var(n) => if n == target { 1 } else { 0 }
     Unary(_, a) | Field(a, _) | Cast(a, _) | IsPattern(a, _) =>
@@ -1962,7 +1991,7 @@ fn count_var_refs_expr(e : Expr, target : String) -> Int {
 }
 
 ///|
-fn count_var_refs_stmt(stmt : Stmt, target : String) -> Int {
+fn count_var_refs_stmt(stmt : Stmt, target : String) -> Int32 {
   match stmt {
     Let(_, _, _, init_opt, else_opt) =>
       (match init_opt {
@@ -1992,7 +2021,7 @@ fn count_var_refs_stmt(stmt : Stmt, target : String) -> Int {
 }
 
 ///|
-fn count_var_refs_block(blk : Block, target : String) -> Int {
+fn count_var_refs_block(blk : Block, target : String) -> Int32 {
   let mut c = 0
   for s in blk.stmts {
     c = c + count_var_refs_stmt(s, target)
@@ -2011,7 +2040,7 @@ fn is_pure_local_snapshot_let(stmt : Stmt) -> Bool {
 ///|
 fn expr_is_reorder_safe(
   e : Expr,
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
 ) -> Bool {
   match e {
     IntLit(_)
@@ -2038,10 +2067,7 @@ fn expr_is_reorder_safe(
     StructLit(_, fields, spread) => {
       for f in fields {
         match f.1 {
-          Some(v) =>
-            if !expr_is_reorder_safe(v, enums) {
-              return false
-            }
+          Some(v) => if !expr_is_reorder_safe(v, enums) { return false }
           None => ()
         }
       }
@@ -2069,10 +2095,7 @@ fn expr_is_reorder_safe(
             if !expr_is_reorder_safe(init, enums) {
               return false
             }
-          ExprStmt(x) =>
-            if !expr_is_reorder_safe(x, enums) {
-              return false
-            }
+          ExprStmt(x) => if !expr_is_reorder_safe(x, enums) { return false }
           _ => return false
         }
       }
@@ -2092,7 +2115,7 @@ fn expr_is_reorder_safe(
 ///|
 fn fuse_match_over_if_block(
   blk : Block,
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
   ctx : OptCtx,
 ) -> Block {
   let stmts : Array[Stmt] = []
@@ -2106,7 +2129,13 @@ fn fuse_match_over_if_block(
       continue
     }
     match stmts[i] {
-      Let(PatIdent(vname, false), false, _, Some(If(_, _, Some(_)) as init_if), None) => {
+      Let(
+        PatIdent(vname, false),
+        false,
+        _,
+        Some(If(_, _, Some(_)) as init_if),
+        None,
+      ) => {
         // Look ahead past zero or more pure immutable local snapshots (e.g. `let prev = p`)
         // only when `init_if` is guaranteed side-effect-free (reorder-safe).
         let mut j = i + 1
@@ -2162,13 +2191,13 @@ fn fuse_match_over_if_block(
       out.push(stmts[i])
     }
   }
-  { stmts: out }
+  { stmts: out, }
 }
 
 ///|
 fn fuse_match_over_if_stmt(
   stmt : Stmt,
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
   ctx : OptCtx,
 ) -> Stmt {
   match stmt {
@@ -2230,7 +2259,7 @@ fn fuse_match_over_if_stmt(
 ///|
 fn fuse_match_over_if_expr(
   expr : Expr,
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
   ctx : OptCtx,
 ) -> Expr {
   match expr {
@@ -2305,7 +2334,7 @@ fn fuse_match_over_if_expr(
 
 ///|
 /// Pass 3: Non-escaping local plain-struct Scalar Replacement of Aggregates (SRA).
-fn inc_decl_count(counts : Map[String, Int], name : String) -> Unit {
+fn inc_decl_count(counts : Map[String, Int32], name : String) -> Unit {
   match counts.get(name) {
     Some(c) => counts[name] = c + 1
     None => counts[name] = 1
@@ -2313,7 +2342,7 @@ fn inc_decl_count(counts : Map[String, Int], name : String) -> Unit {
 }
 
 ///|
-fn count_pat_decls(pat : Pattern, counts : Map[String, Int]) -> Unit {
+fn count_pat_decls(pat : Pattern, counts : Map[String, Int32]) -> Unit {
   match pat {
     PatIdent(name, _) => inc_decl_count(counts, name)
     PatVariant(_, _, args, fields, _) => {
@@ -2333,7 +2362,7 @@ fn count_pat_decls(pat : Pattern, counts : Map[String, Int]) -> Unit {
 }
 
 ///|
-fn count_decls_block(blk : Block, counts : Map[String, Int]) -> Unit {
+fn count_decls_block(blk : Block, counts : Map[String, Int32]) -> Unit {
   for stmt in blk.stmts {
     match stmt {
       Let(pat, _, _, init_opt, else_opt) => {
@@ -2375,7 +2404,7 @@ fn count_decls_block(blk : Block, counts : Map[String, Int]) -> Unit {
 }
 
 ///|
-fn count_decls_expr(e : Expr, counts : Map[String, Int]) -> Unit {
+fn count_decls_expr(e : Expr, counts : Map[String, Int32]) -> Unit {
   match e {
     BlockExpr(b) | LoopExpr(_, b) => count_decls_block(b, counts)
     If(c, tb, eb) => {
@@ -2442,7 +2471,9 @@ fn struct_lit_is_complete(
   spread : Expr?,
   sdef : StructDef,
 ) -> Bool {
-  if sname != sdef.name || spread != None || fields.length() != sdef.fields.length() {
+  if sname != sdef.name ||
+    spread != None ||
+    fields.length() != sdef.fields.length() {
     return false
   }
   let seen : Map[String, Bool] = Map([])
@@ -2500,7 +2531,7 @@ fn is_struct_producer(
 fn collect_sra_candidates_block(
   blk : Block,
   plain_structs : Map[String, StructDef],
-  decl_counts : Map[String, Int],
+  decl_counts : Map[String, Int32],
   cands : Map[String, String],
 ) -> Unit {
   for stmt in blk.stmts {
@@ -2540,7 +2571,7 @@ fn collect_sra_candidates_block(
 fn collect_sra_candidates_expr(
   e : Expr,
   plain_structs : Map[String, StructDef],
-  decl_counts : Map[String, Int],
+  decl_counts : Map[String, Int32],
   cands : Map[String, String],
 ) -> Unit {
   match e {
@@ -2692,7 +2723,7 @@ fn check_sra_producer_escapes(
       let n = tb.stmts.length()
       for i = 0; i < n - 1; i = i + 1 {
         check_sra_escapes_block(
-          { stmts: [tb.stmts[i]] },
+          { stmts: [tb.stmts[i]], },
           plain_structs,
           cands,
           escaped,
@@ -2706,7 +2737,7 @@ fn check_sra_producer_escapes(
             )
           other =>
             check_sra_escapes_block(
-              { stmts: [other] },
+              { stmts: [other], },
               plain_structs,
               cands,
               escaped,
@@ -2719,7 +2750,7 @@ fn check_sra_producer_escapes(
       let n = b.stmts.length()
       for i = 0; i < n - 1; i = i + 1 {
         check_sra_escapes_block(
-          { stmts: [b.stmts[i]] },
+          { stmts: [b.stmts[i]], },
           plain_structs,
           cands,
           escaped,
@@ -2733,7 +2764,7 @@ fn check_sra_producer_escapes(
             )
           other =>
             check_sra_escapes_block(
-              { stmts: [other] },
+              { stmts: [other], },
               plain_structs,
               cands,
               escaped,
@@ -2766,10 +2797,7 @@ fn check_sra_escapes_expr(
   escaped : Map[String, Bool],
 ) -> Unit {
   match e {
-    Var(vname) =>
-      if cands.contains(vname) {
-        escaped[vname] = true
-      }
+    Var(vname) => if cands.contains(vname) { escaped[vname] = true }
     Field(Var(vname), fname) if cands.contains(vname) =>
       match cands.get(vname) {
         Some(sn) =>
@@ -2799,10 +2827,7 @@ fn check_sra_escapes_expr(
       for f in fields {
         match f.1 {
           Some(v) => check_sra_escapes_expr(v, plain_structs, cands, escaped)
-          None =>
-            if cands.contains(f.0) {
-              escaped[f.0] = true
-            }
+          None => if cands.contains(f.0) { escaped[f.0] = true }
         }
       }
       match spread {
@@ -2951,7 +2976,7 @@ fn emit_sra_assign_stmts(
       let n = tb.stmts.length()
       for i = 0; i < n - 1; i = i + 1 {
         let rewritten = sra_rewrite_block(
-          { stmts: [tb.stmts[i]] },
+          { stmts: [tb.stmts[i]], },
           plain_structs,
           cands,
           ctx,
@@ -2981,10 +3006,10 @@ fn emit_sra_assign_stmts(
           if nested.length() == 1 {
             match nested[0] {
               ExprStmt(e) => ensure_else_expr(e)
-              _ => BlockExpr({ stmts: nested })
+              _ => BlockExpr({ stmts: nested, })
             }
           } else {
-            BlockExpr({ stmts: nested })
+            BlockExpr({ stmts: nested, })
           }
         }
         other_else =>
@@ -2994,14 +3019,14 @@ fn emit_sra_assign_stmts(
             ),
           })
       }
-      [ExprStmt(If(new_cond, { stmts: new_tb }, Some(else_expr)))]
+      [ExprStmt(If(new_cond, { stmts: new_tb, }, Some(else_expr)))]
     }
     BlockExpr(b) => {
       let out : Array[Stmt] = []
       let n = b.stmts.length()
       for i = 0; i < n - 1; i = i + 1 {
         let rewritten = sra_rewrite_block(
-          { stmts: [b.stmts[i]] },
+          { stmts: [b.stmts[i]], },
           plain_structs,
           cands,
           ctx,
@@ -3025,7 +3050,14 @@ fn emit_sra_assign_stmts(
       }
       out
     }
-    _ => [Assign("=", Var(vname), sra_rewrite_expr(rhs, plain_structs, cands, ctx))]
+    _ =>
+      [
+        Assign(
+          "=",
+          Var(vname),
+          sra_rewrite_expr(rhs, plain_structs, cands, ctx),
+        ),
+      ]
   }
 }
 
@@ -3040,8 +3072,8 @@ fn sra_rewrite_block(
   for stmt in blk.stmts {
     match stmt {
       Let(PatIdent(vname, _), is_mut, _, Some(init), None) if cands.contains(
-        vname,
-      ) =>
+          vname,
+        ) =>
         match cands.get(vname) {
           Some(sn) =>
             match plain_structs.get(sn) {
@@ -3178,7 +3210,7 @@ fn sra_rewrite_block(
       other => out.push(other)
     }
   }
-  { stmts: out }
+  { stmts: out, }
 }
 
 ///|
@@ -3208,11 +3240,7 @@ fn sra_rewrite_expr(
           value: sra_rewrite_expr(a.value, plain_structs, cands, ctx),
         })
       }
-      Call(
-        sra_rewrite_expr(callee, plain_structs, cands, ctx),
-        targs,
-        new_args,
-      )
+      Call(sra_rewrite_expr(callee, plain_structs, cands, ctx), targs, new_args)
     }
     Index(a, b) =>
       Index(
@@ -3223,7 +3251,9 @@ fn sra_rewrite_expr(
     IsPattern(a, pat) =>
       IsPattern(sra_rewrite_expr(a, plain_structs, cands, ctx), pat)
     TupleExpr(es) =>
-      TupleExpr(es.map(fn(x) { sra_rewrite_expr(x, plain_structs, cands, ctx) }))
+      TupleExpr(
+        es.map(fn(x) { sra_rewrite_expr(x, plain_structs, cands, ctx) }),
+      )
     ArrayLit(es) =>
       ArrayLit(es.map(fn(x) { sra_rewrite_expr(x, plain_structs, cands, ctx) }))
     ArrayRepeat(a, b) =>
@@ -3317,9 +3347,7 @@ fn sra_rewrite_expr(
       for p in parts {
         match p {
           InterpExpr(x) =>
-            out.push(
-              InterpExpr(sra_rewrite_expr(x, plain_structs, cands, ctx)),
-            )
+            out.push(InterpExpr(sra_rewrite_expr(x, plain_structs, cands, ctx)))
           InterpLit(s) => out.push(InterpLit(s))
         }
       }
@@ -3350,7 +3378,7 @@ fn sra_optimize_block(
   if plain_structs.length() == 0 {
     return blk
   }
-  let decl_counts : Map[String, Int] = Map([])
+  let decl_counts : Map[String, Int32] = Map([])
   for p in params {
     inc_decl_count(decl_counts, p.name)
   }
@@ -3366,11 +3394,7 @@ fn sra_optimize_block(
     let escaped : Map[String, Bool] = Map([])
     check_sra_escapes_block(blk, plain_structs, cands, escaped)
     let to_remove : Array[String] = []
-    escaped.each(fn(k, _) {
-      if cands.contains(k) {
-        to_remove.push(k)
-      }
-    })
+    escaped.each(fn(k, _) { if cands.contains(k) { to_remove.push(k) } })
     if to_remove.length() > 0 {
       for k in to_remove {
         cands.remove(k)
@@ -3390,11 +3414,11 @@ fn optimize_block_all(
   params : Array[Param],
   fn_name : String,
   helpers : Map[String, Func],
-  enums : Map[String, Map[String, Int]],
+  enums : Map[String, Map[String, Int32]],
   plain_structs : Map[String, StructDef],
   ctx : OptCtx,
 ) -> Block {
-  let decl_counts : Map[String, Int] = Map([])
+  let decl_counts : Map[String, Int32] = Map([])
   for p in params {
     inc_decl_count(decl_counts, p.name)
   }
@@ -3424,10 +3448,10 @@ pub fn optimize_module(m : Module) -> Module {
       helpers[f.name] = f
     }
   }
-  let enums : Map[String, Map[String, Int]] = Map([])
+  let enums : Map[String, Map[String, Int32]] = Map([])
   for en in m.enums {
     if en.type_params.length() == 0 {
-      let vs : Map[String, Int] = Map([])
+      let vs : Map[String, Int32] = Map([])
       for v in en.variants {
         if v.record_fields.length() == 0 {
           vs[v.name] = v.tuple_fields.length()
@@ -3454,15 +3478,21 @@ pub fn optimize_module(m : Module) -> Module {
       }
     }
   }
-  let ctx : OptCtx = { next_id: 0 }
+  let ctx : OptCtx = { next_id: 0, }
   let new_fns : Array[Func] = []
   for f in m.functions {
     match f.body {
       Some(body) => {
         let opt_body = optimize_block_all(
-          body, f.params, f.name, helpers, enums, plain_structs, ctx,
+          body,
+          f.params,
+          f.name,
+          helpers,
+          enums,
+          plain_structs,
+          ctx,
         )
-        new_fns.push({ ..f, body: Some(opt_body) })
+        new_fns.push({ ..f, body: Some(opt_body), })
       }
       None => new_fns.push(f)
     }
@@ -3470,9 +3500,15 @@ pub fn optimize_module(m : Module) -> Module {
   let new_tests : Array[TestDef] = []
   for t in m.tests {
     let opt_body = optimize_block_all(
-      t.body, t.params, "", helpers, enums, plain_structs, ctx,
+      t.body,
+      t.params,
+      "",
+      helpers,
+      enums,
+      plain_structs,
+      ctx,
     )
-    new_tests.push({ ..t, body: opt_body })
+    new_tests.push({ ..t, body: opt_body, })
   }
-  { ..m, functions: new_fns, tests: new_tests }
+  { ..m, functions: new_fns, tests: new_tests, }
 }

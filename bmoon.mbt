@@ -8,7 +8,7 @@ pub fn default_dialect() -> @blood.BloodDialect {
 /// Tokenize Blood source text using the active frontend dialect.
 pub fn tokenize_blood(
   source : String,
-  dialect? : @blood.BloodDialect = default_dialect(),
+  dialect~ : @blood.BloodDialect = default_dialect(),
 ) -> Array[@blood.Token] {
   @blood.tokenize(source, dialect~)
 }
@@ -23,8 +23,8 @@ pub fn emit_moonbit(m : @ir.Module) -> String {
 /// Transpile a single Blood source string end-to-end into Pure MoonBit source code.
 pub fn transpile_blood_single(
   source : String,
-  dialect? : @blood.BloodDialect = default_dialect(),
-) -> (String, Int, Int) {
+  dialect~ : @blood.BloodDialect = default_dialect(),
+) -> (String, Int32, Int32) {
   let sf = @blood.parse(source, dialect~)
   let lowered = @lower.lower_single(sf)
   let buf = StringBuilder()
