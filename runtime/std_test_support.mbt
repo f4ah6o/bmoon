@@ -449,6 +449,7 @@ pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
 ///|
 /// Minimal JSON validity check used by `std.json.decode` call sites in the
 /// official package tests (`try std.json.decode<Value>(bytes) is .Ok(_)`).
+#warnings("-result_error_return")
 pub fn[A : ToByteArray] json_decode_ok(s : A) -> Result[Unit, Malformed] {
   let arr = s.to_byte_array()
   let n = arr.length()
