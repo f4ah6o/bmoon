@@ -135,38 +135,122 @@ pub fn u64_mul_wide(a : UInt64, b : UInt64) -> U64Wide {
 
 ///|
 pub fn f64_to_shortest_compact(x : Double) -> String {
-  // Blood `push_f64_shortest_compact`: integral values drop `.0`; `-0.0` prints `-0`.
-  let bits = x.reinterpret_as_uint64()
-  if bits == 0x8000_0000_0000_0000UL {
-    return "-0"
-  }
-  x.to_string()
+  f64_format_blood_shortest(x, false)
 }
 
 ///|
 /// Blood `push_f64_shortest`: shortest decimal keeping a trailing `.0` for
 /// integral values (`PointZero` layout); `-0.0` prints `-0.0`.
 pub fn f64_to_shortest_point_zero(x : Double) -> String {
+  f64_format_blood_shortest(x, true)
+}
+
+///|
+/// Re-layout MoonBit's shortest decimal for `x` in Blood's ryu layout: plain
+/// decimal when the decimal point is in `1..=16` digits or up to 3 leading
+/// fractional zeros, otherwise scientific `d.ddde[-]N` without a `+` sign or
+/// zero-padded exponent. `point_zero` keeps `.0` for integral values.
+fn f64_format_blood_shortest(x : Double, point_zero : Bool) -> String {
   let bits = x.reinterpret_as_uint64()
   if bits == 0x8000_0000_0000_0000UL {
-    return "-0.0"
+    return if point_zero { "-0.0" } else { "-0" }
   }
+  let neg = (bits >> 63) != 0UL
   let s = x.to_string()
-  let mut has_dot = false
-  let mut has_exp = false
-  for c in s {
-    if c == '.' {
-      has_dot = true
-    }
-    if c == 'e' || c == 'E' {
-      has_exp = true
-    }
+  if s == "inf" || s == "-inf" || s == "NaN" || s == "nan" {
+    return s
   }
-  if s == "inf" || s == "-inf" || s == "NaN" || s == "nan" || has_dot || has_exp {
-    s
+  let chars = s.to_array()
+  let digits = StringBuilder()
+  let mut frac_digits = 0
+  let mut seen_dot = false
+  let mut exp_part = 0
+  let mut i = 0
+  if i < chars.length() && (chars[i] == '-' || chars[i] == '+') {
+    i = i + 1
+  }
+  let mut evaluating_exp = false
+  let mut exp_neg = false
+  while i < chars.length() {
+    let c = chars[i]
+    if evaluating_exp {
+      if c == '-' {
+        exp_neg = true
+      } else if c == '+' {
+        ()
+      } else {
+        exp_part = exp_part * 10 + (c.to_int() - 48)
+      }
+    } else if c == 'e' || c == 'E' {
+      evaluating_exp = true
+    } else if c == '.' {
+      seen_dot = true
+    } else {
+      digits.write_char(c)
+      if seen_dot {
+        frac_digits = frac_digits + 1
+      }
+    }
+    i = i + 1
+  }
+  let exp10 = if exp_neg { -exp_part } else { exp_part }
+  let mut dg = digits.to_string()
+  let mut lead = 0
+  while lead + 1 < dg.length() && dg.code_unit_at(lead) == '0'.to_int().to_uint16() {
+    lead = lead + 1
+  }
+  dg = dg.substring(start=lead)
+  let point = dg.length() - frac_digits + exp10
+  let mut klen = dg.length()
+  while klen > 1 && dg.code_unit_at(klen - 1) == '0'.to_int().to_uint16() {
+    klen = klen - 1
+  }
+  let sig = dg.substring(end=klen)
+  let out = StringBuilder()
+  if neg {
+    out.write_char('-')
+  }
+  let n = sig.length()
+  if point >= 1 && point <= 16 {
+    if n <= point {
+      out.write_string(sig)
+      let mut z = n
+      while z < point {
+        out.write_char('0')
+        z = z + 1
+      }
+      if point_zero {
+        out.write_string(".0")
+      }
+    } else {
+      out.write_string(sig.substring(end=point))
+      out.write_char('.')
+      out.write_string(sig.substring(start=point))
+    }
+  } else if point <= 0 && -point <= 3 {
+    out.write_string("0.")
+    let mut z = 0
+    while z < -point {
+      out.write_char('0')
+      z = z + 1
+    }
+    out.write_string(sig)
   } else {
-    s + ".0"
+    out.write_char(sig.code_unit_at(0).unsafe_to_char())
+    if n > 1 {
+      out.write_char('.')
+      out.write_string(sig.substring(start=1))
+    }
+    out.write_char('e')
+    let e = point - 1
+    if e < 0 {
+      out.write_char('-')
+      out.write_string((-e).to_string())
+    } else {
+      out.write_string(e.to_string())
+    }
   }
+  out.to_string()
 }
 
 

@@ -1263,9 +1263,13 @@ pub fn[T : BloodSaturatingAdd] saturating_add(a : T, b : T) -> T {
 }
 
 ///|
-pub fn[T, I : BloodNum] array_swap_remove(arr : Array[T], idx : I) -> T {
+pub fn[T, I : BloodNum] array_swap_remove(arr : Array[T], idx : I) -> T raise NotFound {
   let i = idx.blood_to_i32()
-  let last = arr.length() - 1
+  let n = arr.length()
+  if i < 0 || i >= n {
+    raise NotFound
+  }
+  let last = n - 1
   let removed = arr[i]
   if i != last {
     arr[i] = arr[last]
