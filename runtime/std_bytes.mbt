@@ -787,9 +787,8 @@ pub impl Sliceable for Bytes with blood_slice_from(self, start) {
 
 ///|
 fn utf8_slice_str(s : String, start : Int, end : Int) -> String {
-  let total = utf8_str_len(s)
-  let lo = if start < 0 { 0 } else if start > total { total } else { start }
-  let hi = if end < lo { lo } else if end > total { total } else { end }
+  let lo = if start < 0 { 0 } else { start }
+  let hi = if end < lo { 0 } else { end }
   if hi <= lo {
     return ""
   }
@@ -847,7 +846,7 @@ pub impl Sliceable for String with blood_slice(self, start, end) {
 
 ///|
 pub impl Sliceable for String with blood_slice_from(self, start) {
-  utf8_slice_str(self, start, utf8_str_len(self))
+  utf8_slice_str(self, start, 2147483647)
 }
 
 ///|
@@ -859,7 +858,7 @@ pub impl Sliceable for StringView with blood_slice(self, start, end) {
 ///|
 pub impl Sliceable for StringView with blood_slice_from(self, start) {
   let s = self.to_owned()
-  let out = utf8_slice_str(s, start, utf8_str_len(s))
+  let out = utf8_slice_str(s, start, 2147483647)
   out.clamped_view(start=0, end=out.length())
 }
 
