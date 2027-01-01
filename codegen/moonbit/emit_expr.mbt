@@ -610,6 +610,17 @@ fn rewrite_view_callee(callee : @ir.Expr, ctx : EmitCtx) -> @ir.Expr {
 }
 
 ///|
+fn flatten_and(e : @ir.Expr, out : Array[@ir.Expr]) -> Unit {
+  match e {
+    @ir.Binary("&&", a, b) => {
+      flatten_and(a, out)
+      flatten_and(b, out)
+    }
+    _ => out.push(e)
+  }
+}
+
+///|
 fn parse_tuple_index(fname : String) -> Int32? {
   if fname.length() == 0 {
     return None
@@ -5988,25 +5999,32 @@ fn emit_expr(
         buf.write_string("@runtime.to_i32(")
         emit_expr(buf, rhs, indent, ctx)
         buf.write_char(')')
-      } else if op == "&&" || op == "||" {
-        emit_operand_expr(buf, lhs, indent, ctx)
-        buf.write_char(' ')
-        buf.write_string(op)
-        buf.write_char(' ')
-        if op == "&&" {
-          match lhs {
-            IsPattern(scrut, pat) => {
-              let scrut_ty = infer_expr_type(scrut, ctx)
-              let rhs_undo : Array[(String, @ir.TypeRef?)] = []
-              bind_pat_var_types_scoped(pat, scrut_ty, ctx, rhs_undo)
-              emit_operand_expr(buf, rhs, indent, ctx)
-              restore_var_scope(ctx.var_types, rhs_undo)
-            }
-            _ => emit_operand_expr(buf, rhs, indent, ctx)
+      } else if op == "&&" {
+        let ops : Array[@ir.Expr] = []
+        flatten_and(@ir.Binary("&&", lhs, rhs), ops)
+        let chain_undo : Array[(String, @ir.TypeRef?)] = []
+        for i = 0; i < ops.length(); i = i + 1 {
+          if i > 0 {
+            buf.write_string(" && ")
           }
-        } else {
-          emit_operand_expr(buf, rhs, indent, ctx)
+          let operand = ops[i]
+          emit_operand_expr(buf, operand, indent, ctx)
+          match operand {
+            IsPattern(scrut, pat) =>
+              bind_pat_var_types_scoped(
+                pat,
+                infer_expr_type(scrut, ctx),
+                ctx,
+                chain_undo,
+              )
+            _ => ()
+          }
         }
+        restore_var_scope(ctx.var_types, chain_undo)
+      } else if op == "||" {
+        emit_operand_expr(buf, lhs, indent, ctx)
+        buf.write_string(" || ")
+        emit_operand_expr(buf, rhs, indent, ctx)
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
