@@ -430,8 +430,9 @@ pub trait ByteSink {
 
 ///|
 pub impl ByteSink for Array[Byte] with blood_push_bytes(self, bs) {
-  for b in bs {
-    self.push(b)
+  // `Array::append` grows the target once instead of per pushed byte.
+  if bs.length() > 0 {
+    self.append(bs.copy())
   }
 }
 
