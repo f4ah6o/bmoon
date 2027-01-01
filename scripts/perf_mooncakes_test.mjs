@@ -4,15 +4,20 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  BLOOD_OFFICIAL_PKG_PIN,
   DATE_CORPUS,
   DEFERRED_CANDIDATES,
   EXCLUDED_CANDIDATES,
+  GAATO_LZ4_VERSION,
+  MOONBITSTACK_MOONJSON_VERSION,
+  MOONBIT_COMMUNITY_TOML_VERSION,
   computeExpectedDateAnswers,
   computeExpectedJsonAnswers,
   computeExpectedRegexpAnswers,
   evaluateMooncakesPair,
   parseBenchmarkOutput,
   runComparatorNegativeControl,
+  runOfficialPkgNegativeControl,
   verifyPairOutputs,
 } from './perf_mooncakes.mjs';
 
@@ -93,7 +98,54 @@ test('Date pair verification rejects wrong epoch or wrong format hash and suppre
 
 test('js_date is promoted out of DEFERRED_CANDIDATES', () => {
   assert.equal(DEFERRED_CANDIDATES.some((c) => c.bmoon_module === 'js_date'), false);
-  assert.equal(DEFERRED_CANDIDATES.length, 0);
+  assert.deepEqual(
+    DEFERRED_CANDIDATES.map((c) => c.bmoon_module),
+    ['blood/pkg/cbor', 'blood/pkg/toml', 'blood/pkg/lz4'],
+  );
+});
+
+test('official Blood packages are recorded as DEFERRED with source/check/compile evidence and null ratios', () => {
+  assert.equal(DEFERRED_CANDIDATES.length, 3);
+  const byModule = Object.fromEntries(DEFERRED_CANDIDATES.map((c) => [c.bmoon_module, c]));
+  const cbor = byModule['blood/pkg/cbor'];
+  const toml = byModule['blood/pkg/toml'];
+  const lz4 = byModule['blood/pkg/lz4'];
+  assert.equal(cbor.mooncakes_package, 'moonbitstack/moonjson/cbor');
+  assert.equal(cbor.mooncakes_version, MOONBITSTACK_MOONJSON_VERSION);
+  assert.equal(toml.mooncakes_package, 'moonbit-community/toml');
+  assert.equal(toml.mooncakes_version, MOONBIT_COMMUNITY_TOML_VERSION);
+  assert.equal(lz4.mooncakes_package, 'gaato/lz4');
+  assert.equal(lz4.mooncakes_version, GAATO_LZ4_VERSION);
+  for (const c of DEFERRED_CANDIDATES) {
+    assert.equal(c.status, 'DEFERRED');
+    assert.equal(c.independent, true);
+    assert.equal(c.compat_mode, 'generic');
+    assert.equal(c.blood_official_sha, BLOOD_OFFICIAL_PKG_PIN);
+    assert.equal(c.speed_ratio_pct, null);
+    assert.equal(c.time_ratio_x, null);
+    assert.equal(c.preflight.bmoon_check.status, 'ok');
+    assert.equal(c.preflight.bmoon_check.errors, 0);
+    assert.equal(c.preflight.generated_compile.status, 'error');
+    assert.ok(c.preflight.generated_compile.errors > 0);
+    assert.equal(c.preflight.abba_status, 'NOT_RUN');
+    assert.match(c.reason, /no speed ratio is emitted/);
+    assert.ok(c.preflight.correctness_contract.length > 20);
+    assert.ok(c.source_links.blood_source.includes(BLOOD_OFFICIAL_PKG_PIN));
+  }
+  assert.match(cbor.preflight.correctness_contract, /CBOR: RFC 8949 deterministic encoding byte-for-byte/);
+  assert.match(toml.preflight.correctness_contract, /TOML: normalized output equality/);
+  assert.match(lz4.preflight.correctness_contract, /LZ4: mutual encode\/decode equality/);
+});
+
+test('official-package negative control suppresses injected wrong CBOR/TOML/LZ4 answers and unranked deferred ratios', () => {
+  const res = runOfficialPkgNegativeControl();
+  assert.equal(res.status, 'PASS');
+  assert.equal(res.cases_tested, 3);
+  assert.deepEqual(res.details, [
+    'cbor_cbor_byte_mismatch=CAUGHT_AND_UNRANKED',
+    'toml_toml_normalized_mismatch=CAUGHT_AND_UNRANKED',
+    'lz4_lz4_roundtrip_mismatch=CAUGHT_AND_UNRANKED',
+  ]);
 });
 
 test('Date corpus in MoonBit matches the independent JS DATE_CORPUS definition', () => {

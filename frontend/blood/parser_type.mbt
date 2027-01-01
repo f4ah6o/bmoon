@@ -320,6 +320,40 @@ fn Parser::parse_type(self : Parser) -> TypeExpr {
     let _ = self.advance()
     ty = Optional(ty)
   }
+  // Blood function types are written `A -> B` (with optional effect clauses).
+  if self.peek().kind == Arrow && !self.in_closure_params {
+    let _ = self.advance()
+    let ret = self.parse_type()
+    let needs : Array[TypeExpr] = []
+    let fails : Array[TypeExpr] = []
+    while true {
+      let saved = self.pos
+      self.skip_newlines()
+      match self.peek().kind {
+        Ident("from") => {
+          let _ = self.advance()
+          let _ = self.parse_type_set()
+        }
+        Ident("needs") => {
+          let _ = self.advance()
+          for t in self.parse_type_set() {
+            needs.push(t)
+          }
+        }
+        Ident("fails") => {
+          let _ = self.advance()
+          for t in self.parse_type_set() {
+            fails.push(t)
+          }
+        }
+        _ => {
+          self.pos = saved
+          break
+        }
+      }
+    }
+    ty = FnType([ty], Some(ret), needs, fails)
+  }
   ty
 }
 

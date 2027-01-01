@@ -221,7 +221,9 @@ fn Parser::parse_while_stmt(
     let body = self.parse_block()
     WhileLet(label, pat, expr, body, start_span)
   } else {
+    self.cond_ctx = self.cond_ctx + 1
     let cond = self.parse_expr(false)
+    self.cond_ctx = self.cond_ctx - 1
     let body = self.parse_block()
     While(label, cond, body, start_span)
   }
@@ -235,6 +237,12 @@ fn Parser::parse_for_stmt(
 ) -> Stmt {
   let _ = self.advance() // consume `for`
   let pat = self.parse_pattern()
+  // Blood allows an explicit loop-variable type (`for i: u64 in 0..n`).
+  // The type is only an annotation for the reference compiler; bmoon infers it.
+  if self.peek().kind == Colon {
+    let _ = self.advance()
+    let _ = self.parse_type()
+  }
   if self.peek().kind == Ident("in") {
     let _ = self.advance()
   } else {
@@ -473,7 +481,7 @@ fn Parser::parse_variant_pattern_tail(
         break
       }
     }
-  } else if allow_struct_pat && self.peek().kind == LBrace {
+  } else if allow_struct_pat && self.peek().kind == LBrace && self.brace_is_struct_pattern() {
     let open_tok = self.advance()
     while true {
       self.skip_newlines()
@@ -531,6 +539,87 @@ fn Parser::parse_variant_pattern_tail(
     }
   }
   Variant(path, shorthand, args, fields, has_rest)
+}
+
+///|
+/// Decide whether a `{ ... }` following a variant pattern is a struct pattern
+/// or the then-block of an `if`/`while` condition. In a condition context, a
+/// brace group is a struct pattern only when it is clearly one (`..`), contains
+/// field bindings (`name: pat`), or is followed by another block.
+fn Parser::brace_is_struct_pattern(self : Parser) -> Bool {
+  if self.cond_ctx == 0 {
+    return true
+  }
+  let start = self.pos
+  let mut first = start + 1
+  while first < self.tokens.length() && self.tokens[first].kind == Newline {
+    first = first + 1
+  }
+  if first >= self.tokens.length() {
+    return false
+  }
+  let mut first_idx = first
+  let mut is_field_binding = false
+  match self.tokens[first_idx].kind {
+    DotDot | DotDotDot => return true
+    Ident(name) => {
+      match name {
+        "let"
+        | "if"
+        | "for"
+        | "while"
+        | "match"
+        | "return"
+        | "break"
+        | "continue"
+        | "defer"
+        | "try"
+        | "pub"
+        | "fn"
+        | "const"
+        | "static"
+        | "struct"
+        | "enum"
+        | "type"
+        | "use" => return self.brace_followed_by_block(start)
+        _ => ()
+      }
+      if name == "mut" && first_idx + 1 < self.tokens.length() {
+        first_idx = first_idx + 1
+      }
+      if first_idx + 1 < self.tokens.length() &&
+        self.tokens[first_idx + 1].kind == Colon {
+        is_field_binding = true
+      }
+    }
+    _ => ()
+  }
+  if is_field_binding {
+    return true
+  }
+  self.brace_followed_by_block(start)
+}
+
+///|
+fn Parser::brace_followed_by_block(self : Parser, start : Int) -> Bool {
+  let mut idx = start + 1
+  let mut depth = 1
+  while idx < self.tokens.length() && depth > 0 {
+    match self.tokens[idx].kind {
+      LBrace => depth = depth + 1
+      RBrace => depth = depth - 1
+      Eof => depth = 0
+      _ => ()
+    }
+    if depth > 0 {
+      idx = idx + 1
+    }
+  }
+  let mut after = idx + 1
+  while after < self.tokens.length() && self.tokens[after].kind == Newline {
+    after = after + 1
+  }
+  after < self.tokens.length() && self.tokens[after].kind == LBrace
 }
 
 ///|
@@ -631,7 +720,8 @@ fn Parser::can_continue_across_newline(self : Parser) -> Bool {
     return false
   }
   match self.tokens[idx].kind {
-    QuestionQuestion | PipePipe | AmpAmp | Question | Plus => true
+    QuestionQuestion | PipePipe | AmpAmp | Question | Plus | Pipe | Caret => true
+    Ident("is") => true
     Dot =>
       // Only continue method chains like `\n .foo()`, never shorthand `.Variant`
       if idx + 1 < self.tokens.length() {
@@ -664,7 +754,7 @@ fn Parser::parse_binary_expr(
     // Allow `expr is Pattern` at comparison precedence (4)
     if self.peek().kind == Ident("is") && min_prec <= 4 {
       let is_tok = self.advance()
-      let pat = self.parse_pattern_with_opts(allow_struct_lit)
+      let pat = self.parse_pattern_with_opts(true)
       left = IsPattern(left, pat, is_tok.span)
       continue
     }
@@ -688,6 +778,12 @@ fn Parser::parse_binary_expr(
       // Continuation of postfix expression across newline (e.g. `foo\n .bar()`)
       left = self.parse_postfix_tail(left, allow_struct_lit)
       continue
+    }
+    if skipped_nl {
+      match self.peek().kind {
+        Ident("is") | Ident("as") | Ident("catch") => continue
+        _ => ()
+      }
     }
     match binary_prec(self.peek().kind) {
       Some((prec, op)) => {
@@ -1105,6 +1201,7 @@ fn Parser::looks_like_trailing_closure(self : Parser) -> Bool {
 fn Parser::parse_trailing_closure(self : Parser) -> Expr {
   let open_tok = self.advance() // consume `{`
   self.skip_newlines()
+  self.in_closure_params = true
   let params : Array[Param] = if self.peek().kind == LParen {
     self.parse_param_list()
   } else if self.peek().kind == FatArrow {
@@ -1159,6 +1256,7 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
     }
     ps
   }
+  self.in_closure_params = false
   self.skip_newlines()
   let ret : TypeExpr? = if self.peek().kind == Arrow {
     let _ = self.advance()
@@ -1731,7 +1829,9 @@ fn Parser::parse_pipe_closure(self : Parser, start_span : Span) -> Expr {
 ///|
 fn Parser::parse_fn_closure(self : Parser, start_span : Span) -> Expr {
   let _ = self.advance() // consume `fn`
+  self.in_closure_params = true
   let params = self.parse_param_list()
+  self.in_closure_params = false
   let ret : TypeExpr? = if self.peek().kind == Arrow {
     let _ = self.advance()
     Some(self.parse_type())
@@ -1762,7 +1862,9 @@ fn Parser::parse_if_expr(self : Parser, start_span : Span) -> Expr {
     let else_branch = self.parse_optional_else()
     IfLet(pat, scrut, then_block, else_branch, start_span)
   } else {
+    self.cond_ctx = self.cond_ctx + 1
     let cond = self.parse_expr(false)
+    self.cond_ctx = self.cond_ctx - 1
     let then_block = self.parse_block()
     let else_branch = self.parse_optional_else()
     If(cond, then_block, else_branch, start_span)

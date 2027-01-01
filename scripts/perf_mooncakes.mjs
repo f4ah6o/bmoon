@@ -11,6 +11,9 @@
  *  2. js_big  vs moonbitlang/core/bigint      -> EXCLUDED (delegates internally to BigInt)
  *  3. js_regexp vs moonbitlang/regexp@0.3.7   -> MEASURED (independent regex search & capture)
  *  4. js_date vs moonbitlang/x/time@0.5.10    -> MEASURED (independent ISO-8601 parse & format)
+ *  5. blood/pkg/cbor vs moonbitstack/moonjson@0.6.1 (cbor) -> DEFERRED (generated MoonBit compile fails)
+ *  6. blood/pkg/toml vs moonbit-community/toml@0.5.2       -> DEFERRED (generated MoonBit compile fails)
+ *  7. blood/pkg/lz4  vs gaato/lz4@0.1.1                    -> DEFERRED (generated MoonBit compile fails)
  */
 
 import crypto from 'node:crypto';
@@ -27,8 +30,13 @@ import {
 } from './perf_lib.mjs';
 
 export const BLOOD_BROWSER_PIN = 'b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb';
+export const BLOOD_OFFICIAL_PKG_PIN = 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309';
+export const BLOOD_OFFICIAL_PKG_REF = 'v0.0.30';
 export const MOONBIT_REGEXP_VERSION = '0.3.7';
 export const MOONBIT_X_VERSION = '0.5.10';
+export const MOONBITSTACK_MOONJSON_VERSION = '0.6.1';
+export const MOONBIT_COMMUNITY_TOML_VERSION = '0.5.2';
+export const GAATO_LZ4_VERSION = '0.1.1';
 
 export const EXCLUDED_CANDIDATES = [
   {
@@ -49,7 +57,203 @@ export const EXCLUDED_CANDIDATES = [
   },
 ];
 
-export const DEFERRED_CANDIDATES = [];
+export const DEFERRED_CANDIDATES = [
+  {
+    id: 'blood_pkg_cbor_vs_moonjson_cbor',
+    priority: 5,
+    domain: 'cbor',
+    bmoon_module: 'blood/pkg/cbor',
+    mooncakes_package: 'moonbitstack/moonjson/cbor',
+    mooncakes_version: MOONBITSTACK_MOONJSON_VERSION,
+    status: 'DEFERRED',
+    independent: true,
+    compat_mode: 'generic',
+    blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
+    blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
+    reason:
+      'Production sources (7 files, 275 fns) pass bmoon check --compat generic (parse_ok 7/7, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 391 errors (130 unbound Blood std namespaces such as std.bytes/std.slice, 82 unsupported buf[T]/type spellings, 47 missing buffer methods, 35 type mismatches, plus error/result codegen). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+    preflight: {
+      scope:
+        'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
+      source_review: {
+        files: 7,
+        functions: 275,
+        extern_ffi_unsafe: 0,
+        moonbitlang_core_references: 0,
+        note: 'Pure Blood source; generated code uses @runtime primitive operations only and leaves Blood std.* names unresolved, so no algorithm-level delegation was found.',
+      },
+      bmoon_check: {
+        command: 'node scripts/bmoon.mjs check <prod-dir> --compat generic --json',
+        status: 'ok',
+        files: 7,
+        parse_ok: 7,
+        functions: 275,
+        emitted_files: 4,
+        errors: 0,
+        warnings: 0,
+      },
+      generated_compile: {
+        command: 'moon check --target native (unmodified generated module + runtime)',
+        status: 'error',
+        errors: 391,
+        codes: { '3002': 82, '4014': 35, '4015': 47, '4018': 24, '4021': 130, '4074': 38, '4139': 6 },
+      },
+      correctness_contract:
+        'CBOR: RFC 8949 deterministic encoding byte-for-byte equality against an independent Node.js oracle; injected wrong bytes must suppress speed ratio.',
+      abba_status: 'NOT_RUN',
+      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+    },
+    source_links: {
+      blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/cbor`,
+      mooncakes_source: 'https://github.com/moonbitstack/moonjson/tree/v0.6.1/src/cbor',
+      mooncakes_docs: 'https://mooncakes.io/docs/moonbitstack/moonjson',
+    },
+    speed_ratio_pct: null,
+    time_ratio_x: null,
+  },
+  {
+    id: 'blood_pkg_toml_vs_moonbit_community_toml',
+    priority: 6,
+    domain: 'toml',
+    bmoon_module: 'blood/pkg/toml',
+    mooncakes_package: 'moonbit-community/toml',
+    mooncakes_version: MOONBIT_COMMUNITY_TOML_VERSION,
+    status: 'DEFERRED',
+    independent: true,
+    compat_mode: 'generic',
+    blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
+    blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
+    reason:
+      'Production sources (17 files, 440 fns) pass bmoon check --compat generic (parse_ok 17/17, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 1303 errors (281 unsupported buf[T]/type spellings, 230 unbound Blood std namespaces, 171 named-field enum codegen failures, 152 trait/impl mismatches, 107 constructor/arity errors, plus missing buffer methods). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+    preflight: {
+      scope:
+        'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
+      source_review: {
+        files: 17,
+        functions: 440,
+        extern_ffi_unsafe: 0,
+        moonbitlang_core_references: 0,
+        note: 'Pure Blood source; generated code uses @runtime primitive operations only and leaves Blood std.* names unresolved, so no algorithm-level delegation was found.',
+      },
+      bmoon_check: {
+        command: 'node scripts/bmoon.mjs check <prod-dir> --compat generic --json',
+        status: 'ok',
+        files: 17,
+        parse_ok: 17,
+        functions: 440,
+        emitted_files: 4,
+        errors: 0,
+        warnings: 0,
+      },
+      generated_compile: {
+        command: 'moon check --target native (unmodified generated module + runtime)',
+        status: 'error',
+        errors: 1303,
+        codes: { '3002': 171, '4014': 88, '4015': 58, '4018': 152, '4021': 230, '4028': 281, '4080': 171, '4086': 107 },
+      },
+      correctness_contract:
+        'TOML: normalized output equality against an independent Node.js oracle; injected wrong normalized output must suppress speed ratio.',
+      abba_status: 'NOT_RUN',
+      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+    },
+    source_links: {
+      blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/toml`,
+      mooncakes_source: 'https://github.com/moonbit-community/toml-parser/tree/v0.5.2',
+      mooncakes_docs: 'https://mooncakes.io/docs/moonbit-community/toml',
+    },
+    speed_ratio_pct: null,
+    time_ratio_x: null,
+  },
+  {
+    id: 'blood_pkg_lz4_vs_gaato_lz4',
+    priority: 7,
+    domain: 'lz4',
+    bmoon_module: 'blood/pkg/lz4',
+    mooncakes_package: 'gaato/lz4',
+    mooncakes_version: GAATO_LZ4_VERSION,
+    status: 'DEFERRED',
+    independent: true,
+    compat_mode: 'generic',
+    blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
+    blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
+    reason:
+      'Production sources (4 files, 64 fns) pass bmoon check --compat generic (parse_ok 4/4, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 155 errors (52 abstract Error enum constructions, 44 unbound Blood std namespaces such as std.simd/std.bytes, 23 type mismatches from buf[T]/Byte codegen, 10 missing buffer methods, 8 type-spelling errors, plus mutability and error-closure codegen). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+    preflight: {
+      scope:
+        'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
+      source_review: {
+        files: 4,
+        functions: 64,
+        extern_ffi_unsafe: 0,
+        moonbitlang_core_references: 0,
+        note: 'Pure Blood source; generated code uses @runtime primitive operations only and leaves Blood std.* names unresolved, so no algorithm-level delegation was found.',
+      },
+      bmoon_check: {
+        command: 'node scripts/bmoon.mjs check <prod-dir> --compat generic --json',
+        status: 'ok',
+        files: 4,
+        parse_ok: 4,
+        functions: 64,
+        emitted_files: 4,
+        errors: 0,
+        warnings: 0,
+      },
+      generated_compile: {
+        command: 'moon check --target native (unmodified generated module + runtime)',
+        status: 'error',
+        errors: 155,
+        codes: { '3002': 8, '4014': 23, '4015': 10, '4018': 8, '4021': 44, '4028': 5, '4029': 52 },
+      },
+      correctness_contract:
+        'LZ4: mutual encode/decode equality (Blood-encoded bytes decoded by Mooncakes and vice versa) plus block/frame round-trip; injected decode mismatch must suppress speed ratio.',
+      abba_status: 'NOT_RUN',
+      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+    },
+    source_links: {
+      blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/lz4`,
+      mooncakes_source: 'https://github.com/gaato/codecs.mbt',
+      mooncakes_docs: 'https://mooncakes.io/docs/gaato/lz4',
+    },
+    speed_ratio_pct: null,
+    time_ratio_x: null,
+  },
+];
+
+/**
+ * Negative control for the official-package candidates: a wrong answer in any
+ * of the CBOR/TOML/LZ4 domains must never receive a speed ratio, and deferred
+ * candidates must stay unranked with null ratios.
+ */
+export function runOfficialPkgNegativeControl() {
+  const domains = [
+    ['cbor', 'cbor_byte_mismatch'],
+    ['toml', 'toml_normalized_mismatch'],
+    ['lz4', 'lz4_roundtrip_mismatch'],
+  ];
+  const details = [];
+  for (const [domain, kind] of domains) {
+    const verification = { verified: false, errors: [`${kind}: injected wrong ${domain} output`] };
+    const ev = evaluateMooncakesPair({
+      bmoonStats: { median: 5 },
+      mooncakesStats: { median: 9 },
+      verification,
+      opsPerBatch: 100,
+    });
+    if (ev.verified || ev.speed_ratio_pct !== null || ev.time_ratio_x !== null || ev.status !== 'MISMATCH') {
+      throw new Error(`Official-package negative control failed for ${domain}: wrong answer was not suppressed`);
+    }
+    details.push(`${domain}_${kind}=CAUGHT_AND_UNRANKED`);
+  }
+  for (const candidate of DEFERRED_CANDIDATES) {
+    if (candidate.status !== 'DEFERRED' || candidate.speed_ratio_pct !== null || candidate.time_ratio_x !== null) {
+      throw new Error(`Official-package negative control failed: ${candidate.id} must remain DEFERRED with null ratios`);
+    }
+    if (!candidate.reason || !candidate.preflight?.correctness_contract) {
+      throw new Error(`Official-package negative control failed: ${candidate.id} lacks evidence or correctness contract`);
+    }
+  }
+  return { status: 'PASS', cases_tested: domains.length, details };
+}
 
 /**
  * Independent JSON corpus definition matching bench/mooncakes/corpus_json/corpus.mbt.
@@ -672,6 +876,10 @@ function main() {
   // 1. Mandatory negative control before any benchmark execution
   const negControl = runComparatorNegativeControl();
   console.log(`MOONCAKES_NEGATIVE_CONTROL status=${negControl.status} details=${negControl.details.join(',')}`);
+  const officialNegControl = runOfficialPkgNegativeControl();
+  console.log(
+    `MOONCAKES_OFFICIAL_NEGATIVE_CONTROL status=${officialNegControl.status} details=${officialNegControl.details.join(',')}`
+  );
 
   // 2. Verify pinned blood-browser SHA
   const bloodShaRes = spawnSync('git', ['-C', opts.bloodDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -845,14 +1053,20 @@ function main() {
       timestamp_utc: envInfo.timestamp_utc,
       generator_sha: envInfo.git_sha,
       blood_browser_sha: BLOOD_BROWSER_PIN,
+      blood_official_pkg_sha: BLOOD_OFFICIAL_PKG_PIN,
+      blood_official_pkg_ref: BLOOD_OFFICIAL_PKG_REF,
       toolchain_version: envInfo.moon_version,
       cpu_model: envInfo.cpu_model,
       ci_runner: envInfo.ci_runner,
       negative_control: negControl,
+      official_pkg_negative_control: officialNegControl,
       package_lock: {
         'moonbitlang/core/json': 'stdlib (bundled with moon toolchain)',
         'moonbitlang/regexp': MOONBIT_REGEXP_VERSION,
         'moonbitlang/x/time': MOONBIT_X_VERSION,
+        'moonbitstack/moonjson/cbor': MOONBITSTACK_MOONJSON_VERSION,
+        'moonbit-community/toml': MOONBIT_COMMUNITY_TOML_VERSION,
+        'gaato/lz4': GAATO_LZ4_VERSION,
       },
       // Strictly pairwise per-domain only — NO composite or overall Mooncakes score.
       pairs: [pairJson, pairRegexp, pairDate],

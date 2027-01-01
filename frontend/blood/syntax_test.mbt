@@ -438,3 +438,44 @@ test "parse_tokens matches parse including unknown tokens and synthetic eof" {
   assert_eq(bad_tokens.errors, bad_parse.errors)
   assert_true(bad_tokens.errors.length() > 0)
 }
+
+///|
+test "generic Blood syntax used by official packages: typed for, is-struct patterns, continuations, function types" {
+  let src =
+    #|pub fn scan(opt: Option<u64>, cb: Event -> () from { cb }) -> u64 {
+    #|  let mut n = 0
+    #|  for i: u64 in 0..n { n = n + i }
+    #|  if opt is .Some { v: k } { n = n + k }
+    #|  if opt is .None { n = n + 1 }
+    #|  if opt is .Keep | .Json { n = n + 2 }
+    #|  let d = std.bytes.load_u64_le(data, 0)
+    #|      ^ std.bytes.load_u64_le(data, 1)
+    #|  let f: u8 = 1u8
+    #|      | 2u8
+    #|  if opt is
+    #|      .Some(v)
+    #|      && v > 0 {
+    #|    n = n + v
+    #|  }
+    #|  n
+    #|}
+  let file = @blood.parse(src)
+  assert_eq(file.errors, [])
+  // A zero-field variant followed by a block is an if-body, not a struct pattern.
+  let (if_block, errors) = @blood.parse_expr_str(
+    "if focus is .Keep | .Json { d.selected = .Some(.Open(child)) }",
+  )
+  assert_eq(errors, [])
+  guard if_block is If(IsPattern(_, Or(_), _), _, None, _) else {
+    fail("expected an if with an or-pattern condition and a then-block")
+  }
+  // A variant with named fields binds them before its then-block.
+  let (if_bind, errors) = @blood.parse_expr_str(
+    "if b is .Unsigned { v: bv } { av == bv } else { false }",
+  )
+  assert_eq(errors, [])
+  guard if_bind
+    is If(IsPattern(_, Variant(_, true, [], _, false), _), _, Some(BlockExpr(_)), _) else {
+    fail("expected a struct-pattern binding in the if condition")
+  }
+}

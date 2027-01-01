@@ -107,8 +107,8 @@ const I18N = {
     mooncakes_empty_title: 'Mooncakes Practical Benchmarks',
     mooncakes_empty_body: 'No Mooncakes dataset (data/mooncakes/latest.json) is published in this snapshot yet. Pairwise comparisons (blood-browser generated modules vs Mooncakes libraries) will appear here automatically once measured.',
     mooncakes_summary: (nPairs, nExcluded, sha, date) =>
-      `Commit ${sha} (${date}): ${nPairs} independent pairwise comparison(s) measured (blood-browser-js compat mode vs Mooncakes libraries, Native release). ${nExcluded} candidate(s) excluded with reason. No aggregate score is computed across domains.`,
-    mooncakes_excluded_title: 'Excluded Candidates (Not Measured)',
+      `Commit ${sha} (${date}): ${nPairs} independent pairwise comparison(s) measured (blood-browser-js compat mode vs Mooncakes libraries, Native release). ${nExcluded} candidate(s) excluded or deferred with reason. No aggregate score is computed across domains.`,
+    mooncakes_excluded_title: 'Excluded / Deferred Candidates (Not Measured)',
     mooncakes_col_candidate: 'Candidate Pair',
     mooncakes_col_status: 'Decision',
     mooncakes_col_reason: 'Reason',
@@ -225,8 +225,8 @@ const I18N = {
     mooncakes_empty_title: 'Mooncakes 実用比較',
     mooncakes_empty_body: 'このスナップショットには Mooncakes 実用比較データ（data/mooncakes/latest.json）がまだ公開されていません。blood-browser 生成物 vs Mooncakes の用途別対比較が完了すると自動的に表示されます。',
     mooncakes_summary: (nPairs, nExcluded, sha, date) =>
-      `コミット ${sha}（${date}）: 独立2実装の用途別対比較 ${nPairs} 組を実測（blood-browser-js 互換モード vs Mooncakes、Native release）。除外候補 ${nExcluded} 件（理由明記）。用途横断の総合点は算出しません。`,
-    mooncakes_excluded_title: '不成立・除外候補（数値補完なし）',
+      `コミット ${sha}（${date}）: 独立2実装の用途別対比較 ${nPairs} 組を実測（blood-browser-js 互換モード vs Mooncakes、Native release）。除外・保留候補 ${nExcluded} 件（理由明記）。用途横断の総合点は算出しません。`,
+    mooncakes_excluded_title: '不成立・除外・保留候補（数値補完なし）',
     mooncakes_col_candidate: '候補ペア',
     mooncakes_col_status: '判定',
     mooncakes_col_reason: '除外・保留理由',
@@ -283,7 +283,7 @@ function statusBadge(status) {
   const cls =
     s === 'PASS' || s === 'READY' || s === 'MATCH' || s === 'OK'
       ? 'badge pass'
-      : s === 'BLOCKED' || s === 'EXCLUDED' || s === 'WARN' || s === 'LEGACY'
+      : s === 'BLOCKED' || s === 'EXCLUDED' || s === 'DEFERRED' || s === 'WARN' || s === 'LEGACY'
         ? 'badge warn'
         : 'badge fail';
   return el('span', { class: cls }, s);
