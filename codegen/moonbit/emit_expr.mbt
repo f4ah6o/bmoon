@@ -1792,6 +1792,11 @@ fn emit_expr_with_hint_impl(
     }
     Match(scrut, arms) => {
       let scrut_ty = infer_expr_type(scrut, ctx)
+      let prev_pat_hint = ctx.pat_enum_hint.val
+      let ph = enum_hint_from_type(scrut_ty, ctx)
+      if ph.length() > 0 {
+        ctx.pat_enum_hint.val = ph
+      }
       buf.write_string("match ")
       emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
@@ -1814,6 +1819,7 @@ fn emit_expr_with_hint_impl(
       }
       emit_indent(buf, indent)
       buf.write_char('}')
+      ctx.pat_enum_hint.val = prev_pat_hint
     }
     _ =>
       if as_operand {
@@ -8618,6 +8624,11 @@ fn emit_expr(
       buf.write_char('(')
       emit_expr(buf, inner, indent, ctx)
       buf.write_string(" is ")
+      let prev_pat_hint = ctx.pat_enum_hint.val
+      let ph = enum_hint_from_type(infer_expr_type(inner, ctx), ctx)
+      if ph.length() > 0 {
+        ctx.pat_enum_hint.val = ph
+      }
       match pat {
         PatOr(_) => {
           buf.write_char('(')
@@ -8626,6 +8637,7 @@ fn emit_expr(
         }
         _ => emit_pattern(buf, pat, ctx)
       }
+      ctx.pat_enum_hint.val = prev_pat_hint
       buf.write_char(')')
     }
     TupleExpr(es) => {
@@ -9084,6 +9096,11 @@ fn emit_expr(
     }
     Match(scrut, arms) => {
       let scrut_ty = infer_expr_type(scrut, ctx)
+      let prev_pat_hint = ctx.pat_enum_hint.val
+      let ph = enum_hint_from_type(scrut_ty, ctx)
+      if ph.length() > 0 {
+        ctx.pat_enum_hint.val = ph
+      }
       let mut arm_hint : @ir.TypeRef = @ir.Infer
       for arm in arms {
         let undo : Array[(String, @ir.TypeRef?)] = []
@@ -9121,6 +9138,7 @@ fn emit_expr(
       }
       emit_indent(buf, indent)
       buf.write_char('}')
+      ctx.pat_enum_hint.val = prev_pat_hint
     }
     TryCatch(body, arms) => {
       if arms.length() == 0 {
