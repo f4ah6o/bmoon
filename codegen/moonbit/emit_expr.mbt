@@ -1,5 +1,5 @@
 ///|
-fn emit_indent(buf : StringBuilder, indent : Int) -> Unit {
+fn emit_indent(buf : StringBuilder, indent : Int32) -> Unit {
   for i = 0; i < indent; i = i + 1 {
     buf.write_string("  ")
   }
@@ -120,6 +120,9 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.bytes.load_u16_le" => Some("@runtime.bytes_load_u16_le")
     "std.bytes.load_u32_le" => Some("@runtime.bytes_load_u32_le")
     "std.bytes.load_u64_le" => Some("@runtime.bytes_load_u64_le")
+    "std.bytes.load_u16_be" => Some("@runtime.bytes_load_u16_be")
+    "std.bytes.load_u32_be" => Some("@runtime.bytes_load_u32_be")
+    "std.bytes.load_u64_be" => Some("@runtime.bytes_load_u64_be")
     "std.text.from_utf8_slice" => Some("@runtime.text_from_utf8_slice")
     "std.text.from_utf8" => Some("@runtime.text_from_utf8_slice")
     "std.text.from_utf8_lossy" => Some("@runtime.text_from_utf8_lossy")
@@ -136,6 +139,31 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.bytes.rfind_byte" => Some("@runtime.bytes_rfind_byte_u64")
     "std.bytes.encode_utf8_at" => Some("@runtime.bytes_encode_utf8_at")
     "std.bytes.store_u32_le_slice" => Some("@runtime.bytes_store_u32_le_slice")
+    "std.bytes.store_u16_le_slice" => Some("@runtime.bytes_store_u16_le_slice")
+    "std.bytes.store_u64_le_slice" => Some("@runtime.bytes_store_u64_le_slice")
+    "std.bytes.store_u16_be_slice" => Some("@runtime.bytes_store_u16_be_slice")
+    "std.bytes.store_u32_be_slice" => Some("@runtime.bytes_store_u32_be_slice")
+    "std.bytes.store_u64_be_slice" => Some("@runtime.bytes_store_u64_be_slice")
+    "std.bytes.to_str" => Some("@runtime.text_from_utf8_slice")
+    "std.bytes.validate_utf8" => Some("@runtime.bytes_validate_utf8")
+    "std.bytes.eq" => Some("@runtime.bytes_eq")
+    "std.bytes.cmp" => Some("@runtime.bytes_cmp")
+    "std.bytes.Bytes.from_vec" => Some("@runtime.BytesBuf::from_vec")
+    "std.bytes.Bytes.into_str" => Some("@runtime.bytes_into_str")
+    "std.bytes.ByteSet.from_bitmap" => Some("@runtime.ByteSet::from_bitmap")
+    "std.json.bytes_encoded_len" => Some("@runtime.json_encoded_len")
+    "std.json.find_escape" => Some("@runtime.json_find_escape")
+    "std.json.try_push_str_bytes_spare" => Some("@runtime.json_try_push_str_bytes_spare")
+    "std.json.push_str_bytes" => Some("@runtime.json_push_str_bytes")
+    "std.json.push_str" => Some("@runtime.json_push_str")
+    "std.hash.wymix" => Some("@runtime.hash_wymix")
+    "std.enc.hex_digit_lower" => Some("@runtime.enc_hex_digit_lower")
+    "std.enc.hex_digit_upper" => Some("@runtime.enc_hex_digit_upper")
+    "std.enc.hex_nibble" => Some("@runtime.enc_hex_nibble")
+    "std.text.cmp" => Some("@runtime.text_cmp_ordering")
+    "std.text.fmt_quoted" => Some("@runtime.text_fmt_quoted")
+    "std.text.write_i64" => Some("@runtime.text_write_i64")
+    "std.simd.u8x16.wrapping_sub" => Some("@runtime.simd_u8x16_wrapping_sub")
     "std.crypto.sha256" => Some("@runtime.crypto_sha256")
     "std.enc.base64_decode_vec" => Some("@runtime.enc_base64_decode_vec")
     "std.enc.base64_str" => Some("@runtime.enc_base64_str")
@@ -180,6 +208,8 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.perf.rss_bytes" => Some("@runtime.perf_rss_bytes")
     "std.perf.heap_bytes" => Some("@runtime.perf_heap_bytes")
     "std.slice.sort_u64" => Some("@runtime.slice_sort_u64")
+    "std.slice.sort_unstable_by" => Some("@runtime.slice_sort_unstable_by")
+    "std.slice.copy_bytes" => Some("@runtime.slice_copy_bytes")
     "std.buf.copy_within" => Some("@runtime.buf_copy_within")
     "std.buf.copy_from_slice" => Some("@runtime.buf_copy_from_slice")
     "std.url.resolve" => Some("@runtime.url_resolve")
@@ -221,6 +251,8 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.num.parse_f64_bytes" => Some("@runtime.num_parse_f64_bytes")
     "std.mem.swap" => Some("@runtime.mem_swap")
     "std.mem.replace" => Some("@runtime.mem_replace")
+    "std.u64.saturating_add" => Some("@runtime.saturating_add")
+    "std.u64.saturating_mul" => Some("@runtime.u64_saturating_mul")
     "std.time.days_from_civil" => Some("@runtime.time_date_days_from_civil")
     "std.time.civil_from_days" => Some("@runtime.time_date_civil_from_days")
     "std.time.is_leap" => Some("@runtime.time_is_leap_num")
@@ -238,6 +270,7 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.simd.u8x16.splat" => Some("@runtime.simd_u8x16_splat")
     "std.simd.u8x16.swizzle" => Some("@runtime.simd_u8x16_swizzle")
     "std.simd.u8x16.select" => Some("@runtime.simd_u8x16_select")
+    "std.simd.u8x16.store" => Some("@runtime.simd_u8x16_store")
     "std.simd.boolx16.bitmask" => Some("@runtime.simd_boolx16_bitmask")
     "std.simd.boolx32.bitmask" => Some("@runtime.simd_boolx32_bitmask")
     "std.simd.u8x32.load" => Some("@runtime.simd_u8x32_load_slice")
@@ -246,6 +279,7 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.simd.u8x32.splat" => Some("@runtime.simd_u8x32_splat")
     "std.simd.u8x32.swizzle" => Some("@runtime.simd_u8x32_swizzle")
     "std.simd.u8x32.select" => Some("@runtime.simd_u8x32_select")
+    "std.simd.u8x32.store" => Some("@runtime.simd_u8x32_store")
     "std.simd.u16x16.load_slice" => Some("@runtime.simd_u16x16_load_slice")
     "std.simd.u16x16.from_array" => Some("@runtime.simd_u16x16_from_array")
     "std.simd.u16x16.splat" => Some("@runtime.simd_u16x16_splat")
@@ -329,6 +363,12 @@ fn has_int_suffix(s : String) -> Bool {
 
 ///|
 fn emit_typed_int_lit(s : String, hint : @ir.TypeRef) -> String {
+  if hint == @ir.U8 {
+    if s.has_suffix("u8") || s.has_suffix("i8") {
+      return "(" + str_slice(s, 0, s.length() - 2) + " : Byte)"
+    }
+    return "(" + s + " : Byte)"
+  }
   if has_int_suffix(s) {
     return emit_int_lit(s)
   }
@@ -353,8 +393,10 @@ fn qualify_ext_type(
   match ty {
     @ir.Named(n, args) =>
       if !n.contains(".") &&
-        (ctx.struct_defs.contains(pkg_prefix + n) ||
-        ctx.enum_defs.contains(pkg_prefix + n)) {
+        (
+          ctx.struct_defs.contains(pkg_prefix + n) ||
+          ctx.enum_defs.contains(pkg_prefix + n)
+        ) {
         @ir.Named(pkg_prefix + n, args)
       } else {
         ty
@@ -480,7 +522,95 @@ fn resolve_alias_type(ty : @ir.TypeRef, ctx : EmitCtx) -> @ir.TypeRef {
 }
 
 ///|
-fn parse_tuple_index(fname : String) -> Int? {
+fn array_like_elem(ty : @ir.TypeRef) -> @ir.TypeRef? {
+  match ty {
+    @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) => Some(e)
+    @ir.Named(n, [e]) if n == "Array" || n.has_suffix(".Array") ||
+      n == "MutArrayView" || n.has_suffix(".MutArrayView") =>
+      Some(e)
+    _ => None
+  }
+}
+
+fn rewrite_view_callee(callee : @ir.Expr, ctx : EmitCtx) -> @ir.Expr {
+  match callee {
+    @ir.Var(n) =>
+      match ctx.fn_view_aliases.get(n) {
+        Some(vk) => @ir.Var(vk)
+        None => callee
+      }
+    @ir.Field(recv, meth) => {
+      let dotted_alias : String? = match ir_expr_chain_parts(callee) {
+        Some(parts) => {
+          let dotted = join_dot(parts)
+          let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
+          match ctx.fn_view_aliases.get(dotted) {
+            Some(_) => Some("hit")
+            None =>
+              match ctx.fn_view_aliases.get(q) {
+                Some(_) => Some("hit")
+                None => None
+              }
+          }
+        }
+        None => None
+      }
+      match dotted_alias {
+        Some(_) => return @ir.Field(recv, meth + "__bmoon_view")
+        None => ()
+      }
+      let key : String? = match recv {
+        @ir.Field(@ir.Var(en), vn) if ctx.enum_defs.contains(en) =>
+          match ctx.enum_variants.get(en) {
+            Some(vs) if vs.contains(vn) => Some(en + "::" + meth)
+            _ => None
+          }
+        @ir.EnumCtor(en, vn) => {
+          let mut owner = en
+          if owner.length() == 0 {
+            ctx.enum_variants.each(fn(k, vs) {
+              if owner.length() == 0 && vs.contains(vn) {
+                owner = k
+              }
+            })
+          }
+          if owner.length() > 0 {
+            Some(owner + "::" + meth)
+          } else {
+            None
+          }
+        }
+        @ir.Var(tname) if ctx.struct_defs.contains(tname) ||
+          ctx.enum_defs.contains(tname) =>
+          Some(tname + "::" + meth)
+        _ =>
+          match infer_expr_type(recv, ctx) {
+            @ir.Named(tname, _) => {
+              let local_t = rewrite_pkg_qualified(
+                tname,
+                ctx.pkg_imports,
+                Map([]),
+              )
+              Some(local_t + "::" + meth)
+            }
+            _ => None
+          }
+      }
+      match key {
+        Some(k) =>
+          match ctx.fn_view_aliases.get(k) {
+            Some(_) => @ir.Field(recv, meth + "__bmoon_view")
+            None => callee
+          }
+        None => callee
+      }
+    }
+    _ => callee
+  }
+}
+
+///|
+fn parse_tuple_index(fname : String) -> Int32? {
   if fname.length() == 0 {
     return None
   }
@@ -495,7 +625,7 @@ fn parse_tuple_index(fname : String) -> Int? {
 }
 
 ///|
-fn unwrap_tuple_field_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
+fn unwrap_tuple_field_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int32])? {
   match e {
     Field(base, fname) =>
       match parse_tuple_index(fname) {
@@ -516,7 +646,7 @@ fn unwrap_tuple_field_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
 ///|
 fn resolve_tuple_elem_type(
   ty : @ir.TypeRef,
-  indices : Array[Int],
+  indices : Array[Int32],
   ctx : EmitCtx,
 ) -> @ir.TypeRef? {
   let mut cur = resolve_alias_type(ty, ctx)
@@ -535,10 +665,10 @@ fn emit_tuple_rebuild(
   buf : StringBuilder,
   old_expr : String,
   ty : @ir.TypeRef,
-  indices : Array[Int],
-  depth : Int,
+  indices : Array[Int32],
+  depth : Int32,
   rhs : @ir.Expr,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   let rty = resolve_alias_type(ty, ctx)
@@ -700,8 +830,8 @@ fn is_option_expr(e : @ir.Expr, ctx : EmitCtx) -> Bool {
   }
   match e {
     @ir.EnumCtor(_, "None") | @ir.Var("None") => true
-    @ir.Call(@ir.Var("Some"), _, _)
-    | @ir.Call(@ir.EnumCtor(_, "Some"), _, _) => true
+    @ir.Call(@ir.Var("Some"), _, _) | @ir.Call(@ir.EnumCtor(_, "Some"), _, _) =>
+      true
     @ir.BlockExpr(blk) =>
       if blk.stmts.length() > 0 {
         match blk.stmts[blk.stmts.length() - 1] {
@@ -723,6 +853,17 @@ fn is_option_expr(e : @ir.Expr, ctx : EmitCtx) -> Bool {
       t_opt || is_option_expr(eb, ctx)
     }
     _ => false
+  }
+}
+
+///|
+fn enum_hint_from_type(ty : @ir.TypeRef, ctx : EmitCtx) -> String {
+  match resolve_alias_type(ty, ctx) {
+    @ir.Named(n, _) => {
+      let q = rewrite_pkg_qualified(n, ctx.pkg_imports, Map([]))
+      if ctx.enum_defs.contains(q) { q } else { "" }
+    }
+    _ => ""
   }
 }
 
@@ -754,10 +895,29 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         Some(ty) => ty
         None => @ir.Infer
       }
+    EnumCtor(en, vn) => {
+      let mut owner = en
+      if owner.length() == 0 {
+        ctx.enum_variants.each(fn(k, vs) {
+          if owner.length() == 0 && vs.contains(vn) {
+            owner = k
+          }
+        })
+      }
+      if owner.length() > 0 { @ir.Named(owner, []) } else { @ir.Infer }
+    }
+    Field(Var(en), vn) if ctx.enum_defs.contains(en) =>
+      match ctx.enum_variants.get(en) {
+        Some(vs) if vs.contains(vn) => @ir.Named(en, [])
+        _ => @ir.Infer
+      }
     Cast(_, ty) => ty
     Unary(op, inner) =>
       if op == "!" {
-        @ir.Bool
+        match infer_expr_type(inner, ctx) {
+          @ir.Bool | @ir.Infer => @ir.Bool
+          other => other
+        }
       } else {
         infer_expr_type(inner, ctx)
       }
@@ -780,6 +940,14 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         }
       }
     Field(recv, fname) => {
+      if fname == "len" {
+        match infer_expr_type(recv, ctx) {
+          @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) | @ir.Str |
+          @ir.Named("std.bytes.Bytes", _) |
+          @ir.Named("std.bytes.BytesBuf", _) => return @ir.U64
+          _ => ()
+        }
+      }
       match ir_expr_chain_parts(e) {
         Some(parts) => {
           let dotted = join_dot(parts)
@@ -842,6 +1010,51 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       @ir.Infer
     }
     Call(callee, type_args, args) => {
+      match callee {
+        @ir.Field(recv, meth) =>
+          match meth {
+            "try_pop" =>
+              if args.length() == 0 {
+                match infer_expr_type(recv, ctx) {
+                  @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) =>
+                    return @ir.Option(e)
+                  _ => ()
+                }
+              }
+            "view_of" =>
+              if args.length() == 0 {
+                match infer_expr_type(recv, ctx) {
+                  @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) =>
+                    return @ir.Array(e)
+                  @ir.Named("std.bytes.Bytes", _) => return @ir.Array(@ir.U8)
+                  _ => ()
+                }
+              }
+            _ => ()
+          }
+        _ => ()
+      }
+      match ir_expr_chain_parts(callee) {
+        Some(parts) => match join_dot(parts) {
+          "Vec.new" | "Vec.new_linear" | "Vec.with_capacity" |
+          "Vec.with_capacity_u8" | "Vec.zeroed_u8" | "std.buf.new" =>
+            {
+              if type_args.length() == 1 {
+                return @ir.Array(type_args[0])
+              }
+              if join_dot(parts) == "Vec.zeroed_u8" ||
+                join_dot(parts) == "Vec.with_capacity_u8" {
+                return @ir.Array(@ir.U8)
+              }
+            }
+          "std.buf.filled" =>
+            if type_args.length() == 1 {
+              return @ir.Array(type_args[0])
+            }
+          _ => ()
+        }
+        None => ()
+      }
       match ir_expr_chain_parts(callee) {
         Some(parts) =>
           match join_dot(parts) {
@@ -899,6 +1112,19 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "std.bytes.load_u16_le" => return @ir.U16
             "std.bytes.load_u32_le" => return @ir.U32
             "std.bytes.load_u64_le" => return @ir.U64
+            "std.bytes.load_u16_be" => return @ir.U16
+            "std.bytes.load_u32_be" => return @ir.U32
+            "std.bytes.load_u64_be" => return @ir.U64
+            "std.bytes.cmp" => return @ir.Named("Ordering", [])
+            "std.bytes.eq" => return @ir.Bool
+            "Vec.try_pop" | "std.Vec.try_pop" =>
+              if args.length() == 1 {
+                match infer_expr_type(args[0].value, ctx) {
+                  @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) =>
+                    return @ir.Option(e)
+                  _ => ()
+                }
+              }
             "unorm.id_start"
             | "unorm.id_continue"
             | "unorm.is_letter_or_number"
@@ -916,6 +1142,10 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.bigint.BigInt.parse_radix" =>
               return @ir.Named("std.bigint.BigInt", [])
             "base.own" =>
+              if args.length() == 1 {
+                return infer_expr_type(args[0].value, ctx)
+              }
+            "std.mem.take" =>
               if args.length() == 1 {
                 return infer_expr_type(args[0].value, ctx)
               }
@@ -944,7 +1174,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             | "std.simd.u8x16.from_array"
             | "std.simd.u8x16.splat"
             | "std.simd.u8x16.swizzle"
-            | "std.simd.u8x16.select" =>
+            | "std.simd.u8x16.select"
+            | "std.simd.u8x16.wrapping_sub" =>
               return @ir.Named("simd", [@ir.U8, @ir.Named("16", [])])
             "std.simd.boolx16.bitmask" | "std.simd.boolx32.bitmask" =>
               return @ir.U32
@@ -1012,15 +1243,31 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             _ => ()
           }
           match meth {
-            "len"
-            | "cap"
-            | "to_u64"
-            | "to_u64_wrapping"
-            | "bit_len" => @ir.U64
-            "leading_zeros"
-            | "trailing_zeros"
-            | "count_ones"
-            | "popcount" =>
+            "mut_view" | "slice_mut" =>
+              match array_like_elem(resolve_alias_type(infer_expr_type(recv, ctx), ctx)) {
+                Some(e) => @ir.Slice(e)
+                None => @ir.Infer
+              }
+            "slice" =>
+              match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+                @ir.Array(e) => @ir.Array(e)
+                @ir.Slice(e) => @ir.Slice(e)
+                @ir.FixedArray(e, _) => @ir.FixedArray(e, "")
+                @ir.Str => @ir.Str
+                other =>
+                  match array_like_elem(other) {
+                    Some(e) => @ir.Slice(e)
+                    None => @ir.Infer
+                  }
+              }
+            "to_owned" | "to_vec" => {
+              match array_like_elem(resolve_alias_type(infer_expr_type(recv, ctx), ctx)) {
+                Some(e) => @ir.Array(e)
+                None => @ir.Infer
+              }
+            }
+            "len" | "cap" | "to_u64" | "to_u64_wrapping" | "bit_len" => @ir.U64
+            "leading_zeros" | "trailing_zeros" | "count_ones" | "popcount" =>
               if infer_expr_type(recv, ctx) == @ir.U32 {
                 @ir.U32
               } else {
@@ -1028,7 +1275,8 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
               }
             "split" | "lines" => @ir.Array(@ir.Str)
             "chars" => @ir.Array(@ir.U32)
-            "trim" | "trim_start" | "trim_end" => @ir.Str
+            "trim" | "trim_start" | "trim_end" | "replace" | "replace_all" =>
+              @ir.Str
             "strip_prefix" | "strip_suffix" => @ir.Option(@ir.Str)
             "to_bits" =>
               if infer_expr_type(recv, ctx) == @ir.F32 {
@@ -1110,16 +1358,22 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             Some(rt) => rt
             None => @ir.Infer
           }
-
         _ => @ir.Infer
       }
     }
     Index(recv, idx) =>
       match idx {
-        Range(_, _, _) => infer_expr_type(recv, ctx)
+        Range(_, _, _) => {
+          let rt = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+          match array_like_elem(rt) {
+            Some(e) => @ir.Slice(e)
+            None => rt
+          }
+        }
         _ =>
           match infer_expr_type(recv, ctx) {
-            @ir.Array(elem) | @ir.FixedArray(elem, _) => elem
+            @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) => elem
+            @ir.Named("MutArrayView", [elem]) => elem
             _ => @ir.Infer
           }
       }
@@ -1146,15 +1400,30 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
         @ir.Infer
       }
     }
-    TryResult(inner) =>
+    Closure(params, ret, _) => {
+      let ps : Array[@ir.TypeRef] = []
+      for p in params {
+        ps.push(p.ty)
+      }
+      @ir.Fn(ps, ret, [], [])
+    }
+    TryResult(inner) => {
+      let errs = error_list_expr(inner, ctx)
+      let err_ty = if errs.length() == 1 &&
+        ctx.error_types.contains(errs[0]) {
+        @ir.Named(errs[0], [])
+      } else {
+        @ir.Named("Error", [])
+      }
       if !expr_can_raise(inner, ctx) {
         match infer_expr_type(inner, ctx) {
           @ir.Option(t) => @ir.Named("Result", [t, @ir.Unit])
-          other => @ir.Named("Result", [other, @ir.Named("Error", [])])
+          other => @ir.Named("Result", [other, err_ty])
         }
       } else {
-        @ir.Named("Result", [infer_expr_type(inner, ctx), @ir.Named("Error", [])])
+        @ir.Named("Result", [infer_expr_type(inner, ctx), err_ty])
       }
+    }
     Propagate(inner) =>
       if expr_can_raise(inner, ctx) {
         infer_expr_type(inner, ctx)
@@ -1273,7 +1542,7 @@ fn needs_operand_parens(e : @ir.Expr) -> Bool {
 fn emit_operand_expr(
   buf : StringBuilder,
   e : @ir.Expr,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   match e {
@@ -1294,11 +1563,11 @@ fn emit_operand_expr(
 }
 
 ///|
-fn emit_expr_with_hint(
+fn emit_expr_with_hint_impl(
   buf : StringBuilder,
   e : @ir.Expr,
   hint : @ir.TypeRef,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
   as_operand : Bool,
 ) -> Unit {
@@ -1321,6 +1590,76 @@ fn emit_expr_with_hint(
       buf.write_char('-')
       buf.write_string(emit_typed_int_lit(s, hint))
     }
+    ArrayRepeat(val, len) => {
+      let elem_hint = match hint {
+        @ir.FixedArray(e, _) | @ir.Array(e) => e
+        _ => @ir.Infer
+      }
+      buf.write_string("FixedArray::make((")
+      emit_expr(buf, len, indent, ctx)
+      buf.write_string(").to_int(), ")
+      if elem_hint != @ir.Infer {
+        emit_expr_with_hint(buf, val, elem_hint, indent, ctx, false)
+      } else {
+        emit_expr(buf, val, indent, ctx)
+      }
+      buf.write_char(')')
+    }
+    ArrayLit(es) =>
+      match hint {
+        @ir.Slice(elem) | @ir.Named("MutArrayView", [elem]) => {
+          if es.length() == 0 {
+            buf.write_string("(([] : Array[")
+            buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
+            buf.write_string("]).mut_view())")
+          } else {
+            let annot = match elem {
+              @ir.U8 | @ir.U16 | @ir.I8 | @ir.I16 => true
+              _ => false
+            }
+            if annot {
+              buf.write_char('(')
+            }
+            buf.write_char('[')
+            for i = 0; i < es.length(); i = i + 1 {
+              if i > 0 {
+                buf.write_string(", ")
+              }
+              emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
+            }
+            buf.write_char(']')
+            if annot {
+              buf.write_string(" : Array[")
+              buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
+              buf.write_string("])")
+            }
+            buf.write_string(".mut_view()")
+          }
+        }
+        @ir.Array(elem) => {
+          let annot = match elem {
+            @ir.U8 | @ir.U16 | @ir.I8 | @ir.I16 => true
+            _ => false
+          }
+          if annot {
+            buf.write_char('(')
+          }
+          buf.write_char('[')
+          for i = 0; i < es.length(); i = i + 1 {
+            if i > 0 {
+              buf.write_string(", ")
+            }
+            emit_expr_with_hint(buf, es[i], elem, indent, ctx, false)
+          }
+          buf.write_char(']')
+          if annot {
+            buf.write_string(" : Array[")
+            buf.write_string(emit_type_with_imports(elem, ctx.pkg_imports))
+            buf.write_string("])")
+          }
+        }
+        _ => emit_expr(buf, e, indent, ctx)
+      }
     Binary(op, lhs, rhs) =>
       if op == "<<" || op == ">>" {
         buf.write_char('(')
@@ -1328,14 +1667,9 @@ fn emit_expr_with_hint(
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        match rhs {
-          IntLit(_) => emit_expr(buf, rhs, indent, ctx)
-          _ => {
-            buf.write_string("@runtime.to_i32(")
-            emit_expr(buf, rhs, indent, ctx)
-            buf.write_char(')')
-          }
-        }
+        buf.write_string("@runtime.to_i32(")
+        emit_expr(buf, rhs, indent, ctx)
+        buf.write_char(')')
         buf.write_char(')')
       } else if op == "+" ||
         op == "-" ||
@@ -1373,6 +1707,65 @@ fn emit_expr_with_hint(
         buf.write_char(')')
       }
     }
+    _ => ()
+  }
+  match e {
+    IntLit(_)
+    | CharLit(_)
+    | Unary("-", IntLit(_))
+    | ArrayRepeat(_, _)
+    | ArrayLit(_)
+    | BlockExpr(_)
+    | Binary(_, _, _) => return
+    _ => ()
+  }
+  if (match hint {
+      @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+      _ => false
+    }) &&
+    (match e {
+      @ir.If(_, _, _) => false
+      @ir.Match(_, _) => false
+      @ir.Raise(_)
+      | @ir.Propagate(_)
+      | @ir.ReturnExpr(_)
+      | @ir.BreakExpr(_, _)
+      | @ir.ContinueExpr(_)
+      | @ir.Resume(_) => false
+      _ => true
+    }) {
+    match hint {
+      @ir.Slice(elem) if elem == @ir.U8 => {
+        buf.write_string("@runtime.to_byte_view(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+        return
+      }
+      @ir.Named("MutArrayView", [@ir.U8]) => {
+        buf.write_string("@runtime.to_byte_view(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_char(')')
+        return
+      }
+      _ => ()
+    }
+    let vt = infer_expr_type(e, ctx)
+    match vt {
+      @ir.Array(_) | @ir.FixedArray(_, _) => {
+        emit_expr(buf, e, indent, ctx)
+        buf.write_string(".mut_view()")
+        return
+      }
+      @ir.Str => {
+        buf.write_string("@runtime.to_byte_array(")
+        emit_expr(buf, e, indent, ctx)
+        buf.write_string(").mut_view()")
+        return
+      }
+      _ => ()
+    }
+  }
+  match e {
     If(cond, tb, eb_opt) => {
       if as_operand {
         buf.write_char('(')
@@ -1397,6 +1790,31 @@ fn emit_expr_with_hint(
         buf.write_char(')')
       }
     }
+    Match(scrut, arms) => {
+      let scrut_ty = infer_expr_type(scrut, ctx)
+      buf.write_string("match ")
+      emit_operand_expr(buf, scrut, indent, ctx)
+      buf.write_string(" {\n")
+      for arm in arms {
+        emit_indent(buf, indent + 1)
+        emit_pattern(buf, arm.pat, ctx)
+        let arm_undo : Array[(String, @ir.TypeRef?)] = []
+        bind_pat_var_types_scoped(arm.pat, scrut_ty, ctx, arm_undo)
+        match arm.guard_expr {
+          Some(g) => {
+            buf.write_string(" if ")
+            emit_expr(buf, g, indent + 1, ctx)
+          }
+          None => ()
+        }
+        buf.write_string(" => ")
+        emit_expr_with_hint(buf, arm.body, hint, indent + 1, ctx, false)
+        restore_var_scope(ctx.var_types, arm_undo)
+        buf.write_char('\n')
+      }
+      emit_indent(buf, indent)
+      buf.write_char('}')
+    }
     _ =>
       if as_operand {
         emit_operand_expr(buf, e, indent, ctx)
@@ -1407,7 +1825,25 @@ fn emit_expr_with_hint(
 }
 
 ///|
-fn str_slice(s : String, start : Int, end : Int) -> String {
+fn emit_expr_with_hint(
+  buf : StringBuilder,
+  e : @ir.Expr,
+  hint : @ir.TypeRef,
+  indent : Int32,
+  ctx : EmitCtx,
+  as_operand : Bool,
+) -> Unit {
+  let prev = ctx.expr_enum_hint.val
+  let en = enum_hint_from_type(hint, ctx)
+  if en.length() > 0 {
+    ctx.expr_enum_hint.val = en
+  }
+  emit_expr_with_hint_impl(buf, e, hint, indent, ctx, as_operand)
+  ctx.expr_enum_hint.val = prev
+}
+
+///|
+fn str_slice(s : String, start : Int32, end : Int32) -> String {
   s.clamped_view(start~, end~).to_owned()
 }
 
@@ -1805,13 +2241,15 @@ fn expr_directly_mutates_var(
       match ir_expr_chain_parts(callee) {
         Some(parts) => {
           let dotted = join_dot(parts)
-          if (dotted == "std.text.push_u64" ||
+          if (
+              dotted == "std.text.push_u64" ||
               dotted == "std.text.push_i64" ||
               dotted == "std.text.push_scalar" ||
               dotted == "std.text.push_f64_shortest_compact" ||
               dotted == "std.mem.take" ||
               dotted == "std.mem.replace" ||
-              dotted == "std.mem.swap") &&
+              dotted == "std.mem.swap"
+            ) &&
             args.length() >= 1 {
             match unwrap_ref_var(args[0].value) {
               Some(v) => if v == name { return true }
@@ -1956,6 +2394,150 @@ fn expr_directly_mutates_var(
 }
 
 ///|
+fn lvalue_root_var(e : @ir.Expr) -> String? {
+  match e {
+    Var(v) => Some(v)
+    Field(inner, _) | Index(inner, _) => lvalue_root_var(inner)
+    Unary(op, inner) if op == "*" || op == "&" || op == "&mut" =>
+      lvalue_root_var(inner)
+    _ => None
+  }
+}
+
+///|
+fn block_mutates_field_root(blk : @ir.Block, name : String) -> Bool {
+  for stmt in blk.stmts {
+    if stmt_mutates_field_root(stmt, name) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn stmt_mutates_field_root(stmt : @ir.Stmt, name : String) -> Bool {
+  match stmt {
+    Assign(_, lhs, rhs) =>
+      (match lhs {
+        Field(_, _) => lvalue_root_var(lhs) == Some(name)
+        _ => false
+      }) ||
+      expr_mutates_field_root(lhs, name) ||
+      expr_mutates_field_root(rhs, name)
+    Let(_, _, _, init_opt, else_opt) =>
+      (match init_opt {
+        Some(e) => expr_mutates_field_root(e, name)
+        None => false
+      }) ||
+      (match else_opt {
+        Some(b) => block_mutates_field_root(b, name)
+        None => false
+      })
+    TryFinally(_, body, defers) => {
+      if block_mutates_field_root(body, name) {
+        return true
+      }
+      for d in defers {
+        if expr_mutates_field_root(d, name) {
+          return true
+        }
+      }
+      false
+    }
+    Return(e_opt) | Break(_, e_opt) =>
+      match e_opt {
+        Some(e) => expr_mutates_field_root(e, name)
+        None => false
+      }
+    Continue(_) => false
+    While(_, c, b) | WhileLet(_, _, c, b) | For(_, _, c, b) =>
+      expr_mutates_field_root(c, name) || block_mutates_field_root(b, name)
+    Loop(_, b) => block_mutates_field_root(b, name)
+    ExprStmt(e) => expr_mutates_field_root(e, name)
+  }
+}
+
+///|
+fn expr_mutates_field_root(e : @ir.Expr, name : String) -> Bool {
+  match e {
+    @ir.BlockExpr(b) | @ir.LoopExpr(_, b) => block_mutates_field_root(b, name)
+    @ir.If(c, tb, eb) | @ir.IfLet(_, c, tb, eb) =>
+      expr_mutates_field_root(c, name) ||
+      block_mutates_field_root(tb, name) ||
+      (match eb {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      })
+    @ir.Match(s, arms) => {
+      if expr_mutates_field_root(s, name) {
+        return true
+      }
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => if expr_mutates_field_root(g, name) { return true }
+          None => ()
+        }
+        if expr_mutates_field_root(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.TryCatch(b, arms) => {
+      if block_mutates_field_root(b, name) {
+        return true
+      }
+      for arm in arms {
+        if expr_mutates_field_root(arm.body, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.Closure(_, _, body) => expr_mutates_field_root(body, name)
+    @ir.WithContext(es, b) => {
+      for x in es {
+        if expr_mutates_field_root(x, name) { return true }
+      }
+      block_mutates_field_root(b, name)
+    }
+    @ir.WhileExpr(_, c, b) | @ir.ForExpr(_, _, c, b) =>
+      expr_mutates_field_root(c, name) || block_mutates_field_root(b, name)
+    @ir.Binary(_, a, b) | @ir.Index(a, b) | @ir.ArrayRepeat(a, b) =>
+      expr_mutates_field_root(a, name) || expr_mutates_field_root(b, name)
+    @ir.Call(callee, _, args) => {
+      if expr_mutates_field_root(callee, name) {
+        return true
+      }
+      for a in args {
+        if expr_mutates_field_root(a.value, name) {
+          return true
+        }
+      }
+      false
+    }
+    @ir.TupleExpr(es) | @ir.ArrayLit(es) =>
+      es.iter().any(fn(x) { expr_mutates_field_root(x, name) })
+    @ir.Unary(_, x) | @ir.Cast(x, _) | @ir.IsPattern(x, _) | @ir.TryResult(x)
+    | @ir.Raise(x) | @ir.Propagate(x) | @ir.Assert(x) | @ir.Perform(x) =>
+      expr_mutates_field_root(x, name)
+    @ir.Field(x, _) => expr_mutates_field_root(x, name)
+    @ir.ReturnExpr(Some(x)) | @ir.BreakExpr(_, Some(x)) | @ir.Resume(Some(x)) =>
+      expr_mutates_field_root(x, name)
+    @ir.Range(s, e, _) =>
+      (match s {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      }) ||
+      (match e {
+        Some(x) => expr_mutates_field_root(x, name)
+        None => false
+      })
+    _ => false
+  }
+}
+
+///|
 fn stmt_directly_mutates_var(
   stmt : @ir.Stmt,
   name : String,
@@ -2093,6 +2675,25 @@ fn infer_loop_var_type_expr(
       }
     }
     Call(callee, _, args) => {
+      let mut saw_self = false
+      let mut other_ty = @ir.Infer
+      for a in args {
+        match a.value {
+          @ir.Var(an) if an == vname => saw_self = true
+          _ => {
+            let t = infer_expr_type(a.value, ctx)
+            if t != @ir.Infer && other_ty == @ir.Infer {
+              other_ty = t
+            }
+          }
+        }
+      }
+      if saw_self && other_ty != @ir.Infer {
+        match other_ty {
+          U64 | I64 | U32 => return other_ty
+          _ => ()
+        }
+      }
       match callee {
         @ir.Var(fn_name) =>
           match ctx.fn_param_types.get(fn_name) {
@@ -2157,7 +2758,7 @@ fn infer_loop_var_type_expr(
 ///|
 fn infer_loop_var_type_block_from(
   blk : @ir.Block,
-  start_idx : Int,
+  start_idx : Int32,
   vname : String,
   ctx : EmitCtx,
 ) -> @ir.TypeRef {
@@ -2181,8 +2782,10 @@ fn infer_loop_var_type_block_from(
           infer_loop_var_type_expr(rhs, vname, ctx)
         }
       }
-      Let(_, _, _, Some(e), _) | Return(Some(e)) | Break(_, Some(e)) | ExprStmt(e) =>
-        infer_loop_var_type_expr(e, vname, ctx)
+      Let(_, _, _, Some(e), _)
+      | Return(Some(e))
+      | Break(_, Some(e))
+      | ExprStmt(e) => infer_loop_var_type_expr(e, vname, ctx)
       While(_, c, b) => {
         let tc = infer_loop_var_type_expr(c, vname, ctx)
         if tc != @ir.Infer {
@@ -2250,7 +2853,7 @@ fn emit_block_stmts_with_hint(
   buf : StringBuilder,
   blk : @ir.Block,
   hint : @ir.TypeRef,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   emit_block_stmts_impl(buf, blk, indent, ctx, false, last_hint=hint)
@@ -2273,11 +2876,23 @@ fn bind_pat_var_types_scoped(
       if vname == "Err" && args.length() == 1 {
         match args[0] {
           PatIdent(err_name, _) => {
+            let known_err = match rscrut {
+              @ir.Named("Result", [_, err_t]) =>
+                match err_t {
+                  @ir.Named(n, _) if n != "Error" && ctx.error_types.contains(n) =>
+                    Some(err_t)
+                  _ => None
+                }
+              _ => None
+            }
             scoped_var_set(
               ctx.var_types,
               undo,
               err_name,
-              @ir.Named("__bmoon_catch_err__", []),
+              match known_err {
+                Some(t) => t
+                None => @ir.Named("__bmoon_catch_err__", [])
+              },
             )
             return
           }
@@ -2329,15 +2944,21 @@ fn bind_pat_var_types_scoped(
             match ctx.error_field_types.get(vname + "." + fpair.0) {
               Some(ft) => scoped_var_set(ctx.var_types, undo, bname, ft)
               None =>
-                match ctx.struct_defs.get(vname) {
-                  Some(sd) =>
-                    for fd in sd.fields {
-                      if fd.name == fpair.0 {
-                        scoped_var_set(ctx.var_types, undo, bname, fd.ty)
-                        break
-                      }
+                match ctx.enum_variant_record_field_types.get(
+                  enum_key + "::" + vname + "." + fpair.0,
+                ) {
+                  Some(ft) => scoped_var_set(ctx.var_types, undo, bname, ft)
+                  None =>
+                    match ctx.struct_defs.get(vname) {
+                      Some(sd) =>
+                        for fd in sd.fields {
+                          if fd.name == fpair.0 {
+                            scoped_var_set(ctx.var_types, undo, bname, fd.ty)
+                            break
+                          }
+                        }
+                      None => ()
                     }
-                  None => ()
                 }
             }
           other => bind_pat_var_types_scoped(other, @ir.Infer, ctx, undo)
@@ -2379,7 +3000,7 @@ fn bind_pat_var_types_scoped(
 fn emit_unit_expr(
   buf : StringBuilder,
   e : @ir.Expr,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   match e {
@@ -2432,8 +3053,14 @@ fn emit_unit_expr(
       emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
       emit_indent(buf, indent + 1)
-      emit_pattern(buf, pat, ctx)
+      let prev_pat_hint = ctx.pat_enum_hint.val
       let scrut_ty = infer_expr_type(scrut, ctx)
+      let ph = enum_hint_from_type(scrut_ty, ctx)
+      if ph.length() > 0 {
+        ctx.pat_enum_hint.val = ph
+      }
+      emit_pattern(buf, pat, ctx)
+      ctx.pat_enum_hint.val = prev_pat_hint
       let arm_undo : Array[(String, @ir.TypeRef?)] = []
       bind_pat_var_types_scoped(pat, scrut_ty, ctx, arm_undo)
       buf.write_string(" => {\n")
@@ -2456,6 +3083,11 @@ fn emit_unit_expr(
       buf.write_string("match ")
       emit_operand_expr(buf, scrut, indent, ctx)
       buf.write_string(" {\n")
+      let prev_pat_hint = ctx.pat_enum_hint.val
+      let ph = enum_hint_from_type(scrut_ty, ctx)
+      if ph.length() > 0 {
+        ctx.pat_enum_hint.val = ph
+      }
       for arm in arms {
         emit_indent(buf, indent + 1)
         emit_pattern(buf, arm.pat, ctx)
@@ -2473,6 +3105,7 @@ fn emit_unit_expr(
         restore_var_scope(ctx.var_types, arm_undo)
         buf.write_char('\n')
       }
+      ctx.pat_enum_hint.val = prev_pat_hint
       emit_indent(buf, indent)
       buf.write_char('}')
     }
@@ -2484,7 +3117,7 @@ fn emit_unit_expr(
 fn emit_unit_block_stmts(
   buf : StringBuilder,
   blk : @ir.Block,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   emit_block_stmts_impl(buf, blk, indent, ctx, true)
@@ -2494,7 +3127,7 @@ fn emit_unit_block_stmts(
 fn emit_block_stmts(
   buf : StringBuilder,
   blk : @ir.Block,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   emit_block_stmts_impl(buf, blk, indent, ctx, false)
@@ -2503,24 +3136,26 @@ fn emit_block_stmts(
 ///|
 fn collect_expr_mutations(
   e : @ir.Expr,
-  stmt_idx : Int,
+  stmt_idx : Int32,
   ctx : EmitCtx,
-  last_uncond : Map[String, Int],
-  last_str_push : Map[String, Int],
-  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+  last_uncond : Map[String, Int32],
+  last_str_push : Map[String, Int32],
+  tuple_muts : Map[String, Array[(Int32, Array[Int32])]],
 ) -> Unit {
   match e {
     Call(callee, _, args) => {
       match ir_expr_chain_parts(callee) {
         Some(parts) => {
           let dotted = join_dot(parts)
-          if (dotted == "std.text.push_u64" ||
+          if (
+              dotted == "std.text.push_u64" ||
               dotted == "std.text.push_i64" ||
               dotted == "std.text.push_scalar" ||
               dotted == "std.text.push_f64_shortest_compact" ||
               dotted == "std.mem.take" ||
               dotted == "std.mem.replace" ||
-              dotted == "std.mem.swap") &&
+              dotted == "std.mem.swap"
+            ) &&
             args.length() >= 1 {
             match unwrap_ref_var(args[0].value) {
               Some(v) => last_uncond[v] = stmt_idx
@@ -2537,7 +3172,7 @@ fn collect_expr_mutations(
         None => ()
       }
       match callee {
-        Field(Var(v), "push") | Field(Var(v), "push_scalar") =>
+        Field(Var(v), meth) if meth.has_prefix("push") =>
           last_str_push[v] = stmt_idx
         _ => ()
       }
@@ -2727,16 +3362,37 @@ fn collect_expr_mutations(
 ///|
 fn collect_stmt_mutations(
   stmt : @ir.Stmt,
-  stmt_idx : Int,
+  stmt_idx : Int32,
   ctx : EmitCtx,
-  last_uncond : Map[String, Int],
-  last_str_push : Map[String, Int],
-  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+  last_uncond : Map[String, Int32],
+  last_str_push : Map[String, Int32],
+  tuple_muts : Map[String, Array[(Int32, Array[Int32])]],
 ) -> Unit {
   match stmt {
     Assign(op, lhs, rhs) => {
       match lhs {
         Var(v) => last_uncond[v] = stmt_idx
+        Field(Var(v), _) =>
+          match unwrap_tuple_field_chain(lhs) {
+            Some((@ir.Var(v2), indices)) =>
+              if op == "=" {
+                match tuple_muts.get(v2) {
+                  Some(arr) => arr.push((stmt_idx, indices))
+                  None => tuple_muts[v2] = [(stmt_idx, indices)]
+                }
+              }
+            Some(_) => ()
+            None =>
+              match infer_expr_type(@ir.Var(v), ctx) {
+                @ir.Named(t, _) =>
+                  if ctx.error_types.contains(
+                    rewrite_pkg_qualified(t, ctx.pkg_imports, Map([])),
+                  ) {
+                    last_uncond[v] = stmt_idx
+                  }
+                _ => ()
+              }
+          }
         _ if op == "=" =>
           match unwrap_tuple_field_chain(lhs) {
             Some((@ir.Var(v), indices)) =>
@@ -2812,11 +3468,11 @@ fn collect_stmt_mutations(
 ///|
 fn collect_block_mutations(
   blk : @ir.Block,
-  stmt_idx : Int,
+  stmt_idx : Int32,
   ctx : EmitCtx,
-  last_uncond : Map[String, Int],
-  last_str_push : Map[String, Int],
-  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+  last_uncond : Map[String, Int32],
+  last_str_push : Map[String, Int32],
+  tuple_muts : Map[String, Array[(Int32, Array[Int32])]],
 ) -> Unit {
   for stmt in blk.stmts {
     collect_stmt_mutations(
@@ -2964,11 +3620,11 @@ fn collect_str_byte_in_loop_block(
 ///|
 fn is_mutated_after(
   vname : String,
-  idx : Int,
+  idx : Int32,
   ctx : EmitCtx,
-  last_uncond : Map[String, Int],
-  last_str_push : Map[String, Int],
-  tuple_muts : Map[String, Array[(Int, Array[Int])]],
+  last_uncond : Map[String, Int32],
+  last_str_push : Map[String, Int32],
+  tuple_muts : Map[String, Array[(Int32, Array[Int32])]],
 ) -> Bool {
   match last_uncond.get(vname) {
     Some(last_j) if last_j > idx => return true
@@ -2997,10 +3653,10 @@ fn is_mutated_after(
 fn emit_block_stmts_impl(
   buf : StringBuilder,
   blk : @ir.Block,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
   is_unit : Bool,
-  last_hint? : @ir.TypeRef = @ir.Infer,
+  last_hint~ : @ir.TypeRef = @ir.Infer,
 ) -> Unit {
   if blk.stmts.length() == 0 {
     emit_indent(buf, indent)
@@ -3008,10 +3664,22 @@ fn emit_block_stmts_impl(
     return
   }
   let n = blk.stmts.length()
-  let last_uncond_mut : Map[String, Int] = Map([])
-  let last_str_push_mut : Map[String, Int] = Map([])
-  let tuple_assign_muts : Map[String, Array[(Int, Array[Int])]] = Map([])
+  let last_uncond_mut : Map[String, Int32] = Map([])
+  let last_str_push_mut : Map[String, Int32] = Map([])
+  let tuple_assign_muts : Map[String, Array[(Int32, Array[Int32])]] = Map([])
   let let_uses_byte : Array[Bool] = Array::make(n, false)
+  let pre_undo : Array[(String, @ir.TypeRef?)] = []
+  for stmt in blk.stmts {
+    match stmt {
+      Let(PatIdent(name, _), _, ty, Some(init), _) => {
+        let t = if ty != @ir.Infer { ty } else { infer_expr_type(init, ctx) }
+        if t != @ir.Infer && !ctx.var_types.contains(name) {
+          scoped_var_set(ctx.var_types, pre_undo, name, t)
+        }
+      }
+      _ => ()
+    }
+  }
   if n > 1 {
     for j = 0; j < n; j = j + 1 {
       collect_stmt_mutations(
@@ -3033,7 +3701,9 @@ fn emit_block_stmts_impl(
           live_byte_use.remove(bname)
           match init_opt {
             Some(e) =>
-              collect_str_byte_in_loop_expr(e, false, empty_shadow, live_byte_use)
+              collect_str_byte_in_loop_expr(
+                e, false, empty_shadow, live_byte_use,
+              )
             None => ()
           }
           match else_opt {
@@ -3112,6 +3782,34 @@ fn emit_block_stmts_impl(
   }
   let var_undo : Array[(String, @ir.TypeRef?)] = []
   let sb_undo : Array[(String, String?)] = []
+  for stmt in blk.stmts {
+    match stmt {
+      Let(PatIdent(name, _), _, ty, Some(init), _) => {
+        let t = if ty != @ir.Infer { ty } else { infer_expr_type(init, ctx) }
+        if t != @ir.Infer && !ctx.var_types.contains(name) {
+          scoped_var_set(ctx.var_types, var_undo, name, t)
+        }
+      }
+      _ => ()
+    }
+  }
+  for _pass = 0; _pass < 3; _pass = _pass + 1 {
+    for idx = 0; idx < n; idx = idx + 1 {
+      match blk.stmts[idx] {
+        Let(PatIdent(name, _), _, ty, Some(IntLit(s)), None) => if ty ==
+          @ir.Infer &&
+          !has_int_suffix(s) {
+          if !ctx.var_types.contains(name) {
+            let t = infer_loop_var_type_block_from(blk, idx + 1, name, ctx)
+            if t != @ir.Infer {
+              scoped_var_set(ctx.var_types, var_undo, name, t)
+            }
+          }
+        }
+        _ => ()
+      }
+    }
+  }
   for idx = 0; idx < n; idx = idx + 1 {
     let stmt = blk.stmts[idx]
     match stmt {
@@ -3152,12 +3850,7 @@ fn emit_block_stmts_impl(
                 }
               }
               let need_mut = is_mutated_after(
-                bname,
-                idx,
-                ctx,
-                last_uncond_mut,
-                last_str_push_mut,
-                tuple_assign_muts,
+                bname, idx, ctx, last_uncond_mut, last_str_push_mut, tuple_assign_muts,
               )
               emit_indent(buf, indent)
               buf.write_string("let ")
@@ -3175,21 +3868,16 @@ fn emit_block_stmts_impl(
           None => emit_stmt(buf, stmt, indent, ctx)
         }
       }
-      Let(PatTuple(ps), _is_mut, _ty, Some(init), None) => {
-        let init_ty = infer_expr_type(init, ctx)
+      Let(PatTuple(ps), is_mut, ty, Some(init), None) => {
+        let init_ty = if ty != @ir.Infer { ty } else { infer_expr_type(init, ctx) }
         bind_pat_var_types_scoped(PatTuple(ps), init_ty, ctx, var_undo)
-        let mut any_mut = false
+        let mut any_mut = is_mut
         let mut_flags : Array[Bool] = []
         for p in ps {
           let m = match p {
             PatIdent(vname, _) => {
               let fm = is_mutated_after(
-                vname,
-                idx,
-                ctx,
-                last_uncond_mut,
-                last_str_push_mut,
-                tuple_assign_muts,
+                vname, idx, ctx, last_uncond_mut, last_str_push_mut, tuple_assign_muts,
               )
               if fm {
                 any_mut = true
@@ -3218,7 +3906,20 @@ fn emit_block_stmts_impl(
             }
           }
           buf.write_string(") = ")
-          emit_expr(buf, init, indent, ctx)
+          match (ty, init) {
+            (@ir.Tuple(tys), @ir.TupleExpr(es)) if tys.length() == es.length() =>
+              {
+                buf.write_char('(')
+                for k = 0; k < es.length(); k = k + 1 {
+                  if k > 0 {
+                    buf.write_string(", ")
+                  }
+                  emit_expr_with_hint(buf, es[k], tys[k], indent, ctx, false)
+                }
+                buf.write_char(')')
+              }
+            _ => emit_expr(buf, init, indent, ctx)
+          }
           buf.write_char('\n')
           for k = 0; k < ps.length(); k = k + 1 {
             match ps[k] {
@@ -3239,7 +3940,30 @@ fn emit_block_stmts_impl(
             }
           }
         } else {
-          emit_stmt(buf, stmt, indent, ctx)
+          emit_indent(buf, indent)
+          buf.write_string("let (")
+          for k = 0; k < ps.length(); k = k + 1 {
+            if k > 0 {
+              buf.write_string(", ")
+            }
+            emit_pattern(buf, ps[k], ctx)
+          }
+          buf.write_string(") = ")
+          match (ty, init) {
+            (@ir.Tuple(tys), @ir.TupleExpr(es)) if tys.length() == es.length() =>
+              {
+                buf.write_char('(')
+                for k = 0; k < es.length(); k = k + 1 {
+                  if k > 0 {
+                    buf.write_string(", ")
+                  }
+                  emit_expr_with_hint(buf, es[k], tys[k], indent, ctx, false)
+                }
+                buf.write_char(')')
+              }
+            _ => emit_expr(buf, init, indent, ctx)
+          }
+          buf.write_char('\n')
         }
       }
       Let(PatIdent(name, _), _is_mut, ty, init_opt, else_opt) => {
@@ -3277,16 +4001,17 @@ fn emit_block_stmts_impl(
             _ => ()
           }
         }
+        if ty == @ir.Infer && hint_ty == @ir.Infer {
+          match inferred_ty {
+            @ir.Slice(_) => hint_ty = inferred_ty
+            _ => ()
+          }
+        }
         if inferred_ty != @ir.Infer {
           scoped_var_set(ctx.var_types, var_undo, name, inferred_ty)
         }
         let need_mut = is_mutated_after(
-          name,
-          idx,
-          ctx,
-          last_uncond_mut,
-          last_str_push_mut,
-          tuple_assign_muts,
+          name, idx, ctx, last_uncond_mut, last_str_push_mut, tuple_assign_muts,
         )
         scoped_sb_remove(ctx.str_byte_locals, sb_undo, name)
         emit_stmt(
@@ -3403,17 +4128,18 @@ fn emit_block_stmts_impl(
   }
   restore_sb_scope(ctx.str_byte_locals, sb_undo)
   restore_var_scope(ctx.var_types, var_undo)
+  restore_var_scope(ctx.var_types, pre_undo)
 }
 
 ///|
 fn emit_early_return(
   buf : StringBuilder,
   e_opt : @ir.Expr?,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   if ctx.active_defers.length() > 0 {
-    let defer_ctx : EmitCtx = { ..ctx, active_defers: [] }
+    let defer_ctx : EmitCtx = { ..ctx, active_defers: [], }
     match e_opt {
       Some(e) => {
         buf.write_string("{ let _ret_val = ")
@@ -3421,6 +4147,12 @@ fn emit_early_return(
           buf.write_char('(')
           emit_expr(buf, e, indent, ctx)
           buf.write_string(")._bmoon_copy()")
+        } else if (match ctx.cur_fn_ret_type {
+            @ir.Slice(_) => true
+            @ir.Named(n, _) => ctx.enum_defs.contains(n)
+            _ => false
+          }) {
+          emit_expr_with_hint(buf, e, ctx.cur_fn_ret_type, indent, ctx, false)
         } else {
           emit_expr(buf, e, indent, ctx)
         }
@@ -3454,6 +4186,12 @@ fn emit_early_return(
         buf.write_char('(')
         emit_expr(buf, e, indent, ctx)
         buf.write_string(")._bmoon_copy()")
+      } else if (match ctx.cur_fn_ret_type {
+          @ir.Slice(_) => true
+          @ir.Named(n, _) => ctx.enum_defs.contains(n)
+          _ => false
+        }) {
+        emit_expr_with_hint(buf, e, ctx.cur_fn_ret_type, indent, ctx, false)
       } else {
         emit_expr(buf, e, indent, ctx)
       }
@@ -3466,7 +4204,7 @@ fn emit_early_return(
 fn emit_stmt(
   buf : StringBuilder,
   stmt : @ir.Stmt,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   match stmt {
@@ -3587,14 +4325,41 @@ fn emit_stmt(
             Some(parts) => join_dot(parts).has_prefix("js.regexp.data.")
             None => false
           }
-          if ty == @ir.Array(@ir.U8) &&
-            (is_ext_bytes ||
+          if (match ty {
+              @ir.Slice(_) => true
+              _ => false
+            }) {
+            match ty {
+              @ir.Slice(elem) if elem == @ir.U8 => {
+                buf.write_string("@runtime.to_byte_view(")
+                emit_expr_with_hint(buf, init, ty, indent, ctx, false)
+                buf.write_char(')')
+              }
+              _ => {
+                match (init, init_ty) {
+                  (@ir.BytesLit(_), _) | (_, @ir.Str) => {
+                    buf.write_string("@runtime.to_byte_array(")
+                    emit_expr(buf, init, indent, ctx)
+                    buf.write_string(").mut_view()")
+                  }
+                  _ => {
+                    buf.write_char('(')
+                    emit_expr_with_hint(buf, init, ty, indent, ctx, false)
+                    buf.write_string(").mut_view()")
+                  }
+                }
+              }
+            }
+          } else if ty == @ir.Array(@ir.U8) &&
+            (
+              is_ext_bytes ||
               init_ty == @ir.Str ||
               init_ty == @ir.Named("std.bytes.Bytes", []) ||
               (match init_ty {
                 @ir.FixedArray(@ir.U8, _) => true
                 _ => false
-              })) {
+              })
+            ) {
             buf.write_string("@runtime.to_byte_array(")
             emit_expr(buf, init, indent, ctx)
             buf.write_char(')')
@@ -3618,7 +4383,7 @@ fn emit_stmt(
         body_defers.push(defers[push_i])
         push_i = push_i - 1
       }
-      let body_ctx : EmitCtx = { ..ctx, active_defers: body_defers }
+      let body_ctx : EmitCtx = { ..ctx, active_defers: body_defers, }
       if !ctx.cur_fn_has_errors && !ctx.in_try_catch {
         if on_error {
           emit_block_stmts(buf, body, indent, ctx)
@@ -3697,6 +4462,70 @@ fn emit_stmt(
           }
           None => ()
         }
+        match lhs {
+          @ir.Field(recv, fname) =>
+            match infer_expr_type(recv, ctx) {
+              @ir.Named(tname, _) => {
+                let local_t = rewrite_pkg_qualified(
+                  tname,
+                  ctx.pkg_imports,
+                  Map([]),
+                )
+                if ctx.error_types.contains(local_t) {
+                  match ctx.struct_defs.get(local_t) {
+                    Some(sd) =>
+                      if sd.fields.length() > 0 {
+                        let en = escape_type_name(local_t)
+                        buf.write_string("{\n")
+                        emit_indent(buf, indent + 1)
+                        buf.write_string("let _err_old = ")
+                        emit_expr(buf, recv, indent + 1, ctx)
+                        buf.write_string("\n")
+                        emit_indent(buf, indent + 1)
+                        buf.write_string("match _err_old {\n")
+                        emit_indent(buf, indent + 2)
+                        buf.write_string(en + "::" + en + "(")
+                        for i = 0; i < sd.fields.length(); i = i + 1 {
+                          if i > 0 {
+                            buf.write_string(", ")
+                          }
+                          buf.write_string(escape_ident(sd.fields[i].name))
+                          buf.write_string("~")
+                        }
+                        buf.write_string(", ..) => {\n")
+                        emit_indent(buf, indent + 3)
+                        emit_expr(buf, recv, indent + 3, ctx)
+                        buf.write_string(" = " + en + "::" + en + "(")
+                        for i = 0; i < sd.fields.length(); i = i + 1 {
+                          if i > 0 {
+                            buf.write_string(", ")
+                          }
+                          let field_name = sd.fields[i].name
+                          buf.write_string(escape_ident(field_name))
+                          buf.write_string("=")
+                          if field_name == fname {
+                            emit_expr(buf, rhs, indent + 3, ctx)
+                          } else {
+                            buf.write_string(escape_ident(field_name))
+                          }
+                        }
+                        buf.write_string(")\n")
+                        emit_indent(buf, indent + 2)
+                        buf.write_string("}\n")
+                        emit_indent(buf, indent + 1)
+                        buf.write_string("}\n")
+                        emit_indent(buf, indent)
+                        buf.write_string("}\n")
+                        return
+                      }
+                    None => ()
+                  }
+                }
+              }
+              _ => ()
+            }
+          _ => ()
+        }
       }
       emit_indent(buf, indent)
       let desugar_binop : String? = match op {
@@ -3725,7 +4554,9 @@ fn emit_stmt(
                 emit_expr(buf, idx_expr, indent + 1, ctx)
                 buf.write_string(").to_int()\n")
                 emit_indent(buf, indent + 1)
-                buf.write_string("_bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] ")
+                buf.write_string(
+                  "_bmoon_lhs_arr[_bmoon_lhs_idx] = (_bmoon_lhs_arr[_bmoon_lhs_idx] ",
+                )
                 buf.write_string(bop)
                 buf.write_char(' ')
                 if bop == "<<" || bop == ">>" {
@@ -3840,7 +4671,10 @@ fn emit_stmt(
       buf.write_string("while ")
       emit_operand_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      let w_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let w_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_unit_block_stmts(buf, body, indent + 1, w_ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
@@ -3858,7 +4692,10 @@ fn emit_stmt(
       let expr_ty = infer_expr_type(expr, ctx)
       let wl_undo : Array[(String, @ir.TypeRef?)] = []
       bind_pat_var_types_scoped(pat, expr_ty, ctx, wl_undo)
-      let wl_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let wl_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_unit_block_stmts(buf, body, indent + 3, wl_ctx)
       restore_var_scope(ctx.var_types, wl_undo)
       emit_indent(buf, indent + 2)
@@ -3871,6 +4708,51 @@ fn emit_stmt(
       buf.write_string("}\n")
     }
     For(_, pat, iter, body) => {
+      match pat {
+        PatIdent(vname, true) => {
+          let iter_ty = resolve_alias_type(infer_expr_type(iter, ctx), ctx)
+          let elem_ty = match iter_ty {
+            @ir.Array(e) | @ir.Slice(e) | @ir.FixedArray(e, _) => e
+            _ => @ir.Infer
+          }
+          if elem_ty != @ir.Infer || iter_ty == @ir.Infer {
+            emit_indent(buf, indent)
+            buf.write_string("{\n")
+            emit_indent(buf, indent + 1)
+            buf.write_string("let _bmoon_iter = ")
+            emit_expr(buf, iter, indent + 1, ctx)
+            buf.write_string("\n")
+            emit_indent(buf, indent + 1)
+            buf.write_string("for _bmoon_i in 0..<@runtime.len(_bmoon_iter).to_int() {\n")
+            emit_indent(buf, indent + 2)
+            buf.write_string("let ")
+            if block_directly_mutates_var(body, vname, ctx) {
+              buf.write_string("mut ")
+            }
+            buf.write_string(escape_ident(vname))
+            buf.write_string(" = _bmoon_iter[_bmoon_i]\n")
+            let undo : Array[(String, @ir.TypeRef?)] = []
+            if elem_ty != @ir.Infer {
+              scoped_var_set(ctx.var_types, undo, vname, elem_ty)
+            }
+            emit_block_stmts(buf, body, indent + 2, ctx)
+            restore_var_scope(ctx.var_types, undo)
+            if block_directly_mutates_var(body, vname, ctx) ||
+              block_mutates_field_root(body, vname) {
+              emit_indent(buf, indent + 2)
+              buf.write_string("_bmoon_iter[_bmoon_i] = ")
+              buf.write_string(escape_ident(vname))
+              buf.write_string("\n")
+            }
+            emit_indent(buf, indent + 1)
+            buf.write_string("}\n")
+            emit_indent(buf, indent)
+            buf.write_string("}\n")
+            return
+          }
+        }
+        _ => ()
+      }
       emit_indent(buf, indent)
       buf.write_string("for ")
       let mut range_hint : @ir.TypeRef = @ir.Infer
@@ -3893,7 +4775,7 @@ fn emit_stmt(
         }
         _ =>
           match resolve_alias_type(infer_expr_type(iter, ctx), ctx) {
-            @ir.Array(elem) | @ir.FixedArray(elem, _) =>
+            @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) =>
               iter_elem_ty = Some(elem)
             _ => ()
           }
@@ -3920,7 +4802,8 @@ fn emit_stmt(
         Range(s_opt, e_opt, inc) =>
           if range_hint != @ir.Infer {
             match s_opt {
-              Some(x) => emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+              Some(x) =>
+                emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
               None => buf.write_string(emit_typed_int_lit("0", range_hint))
             }
             if inc {
@@ -3929,7 +4812,8 @@ fn emit_stmt(
               buf.write_string("..<")
             }
             match e_opt {
-              Some(x) => emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+              Some(x) =>
+                emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
               None => ()
             }
           } else {
@@ -3948,7 +4832,10 @@ fn emit_stmt(
           scoped_var_set(ctx.var_types, loop_undo, vname, range_hint)
         _ => ()
       }
-      let loop_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let loop_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_unit_block_stmts(buf, body, indent + 1, loop_ctx)
       restore_var_scope(ctx.var_types, loop_undo)
       emit_indent(buf, indent)
@@ -3957,7 +4844,10 @@ fn emit_stmt(
     Loop(_, body) => {
       emit_indent(buf, indent)
       buf.write_string("while true {\n")
-      let lp_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let lp_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_block_stmts(buf, body, indent + 1, lp_ctx)
       emit_indent(buf, indent)
       buf.write_string("}\n")
@@ -3971,11 +4861,7 @@ fn emit_stmt(
 }
 
 ///|
-fn emit_pattern(
-  buf : StringBuilder,
-  pat : @ir.Pattern,
-  ctx : EmitCtx,
-) -> Unit {
+fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern, ctx : EmitCtx) -> Unit {
   match pat {
     PatWildcard => buf.write_char('_')
     PatRest => buf.write_string("..")
@@ -3991,8 +4877,9 @@ fn emit_pattern(
       }
     PatLiteral(e) => emit_expr(buf, e, 0, ctx)
     PatVariant(enum_name, variant_name, args, fields, has_rest) => {
-      let is_unit_runtime_err = (enum_name == "std" ||
-        enum_name.has_prefix("std.")) &&
+      let is_unit_runtime_err = (
+          enum_name == "std" || enum_name.has_prefix("std.")
+        ) &&
         variant_name == "DivByZero"
       if enum_name == "std" || enum_name.has_prefix("std.") {
         buf.write_string("@runtime.")
@@ -4053,10 +4940,62 @@ fn emit_pattern(
           }
         }
       }
+      let mut owner = enum_name
+      if owner.length() == 0 && args.length() > 0 {
+        match resolve_variant_owner(variant_name, args.length(), ctx) {
+          Some(o) => owner = o
+          None => ()
+        }
+      }
+      if owner.length() == 0 && ctx.pat_enum_hint.val.length() > 0 {
+        match ctx.enum_variants.get(ctx.pat_enum_hint.val) {
+          Some(vs) =>
+            if vs.contains(variant_name) {
+              owner = ctx.pat_enum_hint.val
+            }
+          None => ()
+        }
+      }
+      if owner.length() == 0 && args.length() > 0 {
+        let found = Ref("")
+        let count = Ref(0)
+        ctx.enum_variants.each(fn(en, vs) {
+          if vs.contains(variant_name) {
+            match ctx.enum_variant_record_fields.get(en + "::" + variant_name) {
+              Some(rfs) =>
+                if rfs.length() == args.length() {
+                  let mut ok = true
+                  for i = 0; i < args.length(); i = i + 1 {
+                    match args[i] {
+                      @ir.PatIdent(n, _) => if n != rfs[i] { ok = false }
+                      _ => ok = false
+                    }
+                  }
+                  if ok {
+                    found.val = en
+                    count.val = count.val + 1
+                  }
+                }
+              None => ()
+            }
+          }
+        })
+        if count.val == 1 {
+          owner = found.val
+        }
+      }
+      if enum_name.length() == 0 && owner.length() > 0 {
+        buf.write_string(escape_type_name(owner))
+        buf.write_string("::")
+      }
       buf.write_string(
-        if enum_name.length() == 0 && ctx.error_types.contains(variant_name) {
+        if enum_name.length() == 0 &&
+          owner.length() == 0 &&
+          ctx.error_types.contains(variant_name) {
           let en = escape_type_name(variant_name)
           en + "::" + en
+        } else if owner.length() > 0 || enum_name.length() > 0 {
+          variant_name
         } else if ctx.error_types.contains(variant_name) {
           escape_type_name(variant_name)
         } else {
@@ -4067,27 +5006,58 @@ fn emit_pattern(
         return
       }
       if args.length() > 0 {
-        let single_fld = if args.length() == 1 && enum_name.length() > 0 {
-          ctx.enum_variant_single_field.get(enum_name + "::" + variant_name)
+        let rfs = if owner.length() > 0 {
+          ctx.enum_variant_record_fields.get(owner + "::" + variant_name)
+        } else {
+          None
+        }
+        let single_fld = if args.length() == 1 && owner.length() > 0 {
+          ctx.enum_variant_single_field.get(owner + "::" + variant_name)
         } else {
           None
         }
         buf.write_char('(')
-        match single_fld {
-          Some(fname) => {
-            buf.write_string(escape_ident(fname))
-            buf.write_char('=')
-            emit_pattern(buf, args[0], ctx)
-          }
-          None =>
+        match rfs {
+          Some(fs) if fs.length() == args.length() =>
             for i = 0; i < args.length(); i = i + 1 {
               if i > 0 {
                 buf.write_string(", ")
               }
+              buf.write_string(escape_ident(fs[i]))
+              buf.write_string("=")
               emit_pattern(buf, args[i], ctx)
+            }
+          _ =>
+            match single_fld {
+              Some(fname) => {
+                buf.write_string(escape_ident(fname))
+                buf.write_char('=')
+                emit_pattern(buf, args[0], ctx)
+              }
+              None =>
+                for i = 0; i < args.length(); i = i + 1 {
+                  if i > 0 {
+                    buf.write_string(", ")
+                  }
+                  emit_pattern(buf, args[i], ctx)
+                }
             }
         }
         buf.write_char(')')
+      } else if args.length() == 0 &&
+        fields.length() == 0 &&
+        (
+          (owner == "Option" && variant_name == "Some") ||
+          (
+            owner == "Result" &&
+            (variant_name == "Ok" || variant_name == "Err")
+          ) ||
+          (
+            owner.length() > 0 &&
+            ctx.enum_variant_types.contains(owner + "::" + variant_name)
+          )
+        ) {
+        buf.write_string("(_)")
       } else if fields.length() > 0 || has_rest {
         buf.write_char('(')
         for i = 0; i < fields.length(); i = i + 1 {
@@ -4153,7 +5123,7 @@ fn emit_pattern(
 }
 
 ///|
-fn blood_type_size_align(ty : @ir.TypeRef, ctx : EmitCtx) -> (Int, Int) {
+fn blood_type_size_align(ty : @ir.TypeRef, ctx : EmitCtx) -> (Int32, Int32) {
   match ty {
     Unit | Never => (0, 1)
     Bool | U8 | I8 => (1, 1)
@@ -4210,14 +5180,53 @@ fn blood_type_size_align(ty : @ir.TypeRef, ctx : EmitCtx) -> (Int, Int) {
 }
 
 ///|
+fn emit_buf_copy_source(
+  buf : StringBuilder,
+  e : @ir.Expr,
+  indent : Int32,
+  ctx : EmitCtx,
+) -> Unit {
+  let ty = resolve_alias_type(infer_expr_type(e, ctx), ctx)
+  match (e, ty) {
+    (@ir.BytesLit(_), _) => {
+      buf.write_string("@runtime.to_byte_array(")
+      emit_expr(buf, e, indent, ctx)
+      buf.write_char(')')
+    }
+    (_, @ir.Slice(_)) => {
+      buf.write_char('(')
+      emit_expr(buf, e, indent, ctx)
+      buf.write_string(").to_owned()")
+    }
+    (_, @ir.FixedArray(_, _)) => {
+      buf.write_string("Array::from_fixed_array(")
+      emit_expr(buf, e, indent, ctx)
+      buf.write_char(')')
+    }
+    (_, @ir.Str) | (_, @ir.Named("std.bytes.Bytes", _)) |
+    (_, @ir.Named("std.bytes.BytesBuf", _)) => {
+      buf.write_string("@runtime.to_byte_array(")
+      emit_expr(buf, e, indent, ctx)
+      buf.write_char(')')
+    }
+    _ => emit_expr(buf, e, indent, ctx)
+  }
+}
+
+///|
 fn emit_call_arg(
   buf : StringBuilder,
   a : @ir.CallArg,
   needs_byte_array : Bool,
   expected_ty : @ir.TypeRef,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
+  let prev_hint = ctx.expr_enum_hint.val
+  let hint_en = enum_hint_from_type(expected_ty, ctx)
+  if hint_en.length() > 0 {
+    ctx.expr_enum_hint.val = hint_en
+  }
   match a.label {
     Some(lbl) => {
       buf.write_string(escape_ident(lbl))
@@ -4229,32 +5238,443 @@ fn emit_call_arg(
     match a.value {
       @ir.ArrayLit(es) if es.length() == 0 => {
         buf.write_string("([] : Array[Byte])")
+        ctx.expr_enum_hint.val = prev_hint
         return
       }
       _ => ()
     }
     buf.write_string("@runtime.to_byte_array(")
-    emit_expr(buf, a.value, indent, ctx)
+    match a.value {
+      @ir.If(_, _, _) | @ir.Match(_, _) =>
+        emit_expr_with_hint(
+          buf,
+          a.value,
+          @ir.Slice(@ir.U8),
+          indent,
+          ctx,
+          false,
+        )
+      _ => emit_expr(buf, a.value, indent, ctx)
+    }
     buf.write_char(')')
   } else {
     let val_ty = infer_expr_type(a.value, ctx)
     match expected_ty {
-      @ir.Array(_) =>
+      @ir.Slice(elem) | @ir.Named("MutArrayView", [elem]) =>
+        if elem == @ir.U8 {
+          buf.write_string("@runtime.to_byte_view(")
+          emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
+          buf.write_char(')')
+        } else {
+          match (a.value, val_ty) {
+            (@ir.BytesLit(_), _) | (_, @ir.Str) => {
+              buf.write_string("@runtime.to_byte_array(")
+              emit_expr(buf, a.value, indent, ctx)
+              buf.write_string(").mut_view()")
+            }
+            (@ir.ArrayLit(_), _) | (@ir.If(_, _, _), _) | (@ir.Match(_, _), _) =>
+              emit_expr_with_hint(
+                buf,
+                a.value,
+                expected_ty,
+                indent,
+                ctx,
+                false,
+              )
+            _ =>
+              match resolve_alias_type(val_ty, ctx) {
+                @ir.Slice(_) | @ir.Named("MutArrayView", _) =>
+                  emit_expr(buf, a.value, indent, ctx)
+                _ => {
+                  buf.write_char('(')
+                  emit_expr(buf, a.value, indent, ctx)
+                  buf.write_string(").mut_view()")
+                }
+              }
+          }
+        }
+      @ir.Array(elem) =>
         match (a.value, val_ty) {
           (@ir.BytesLit(_), _) | (_, @ir.Str) => {
             buf.write_string("@runtime.to_byte_array(")
             emit_expr(buf, a.value, indent, ctx)
             buf.write_char(')')
           }
+          (@ir.If(_, _, _), _) | (@ir.Match(_, _), _) => {
+            buf.write_char('(')
+            emit_expr_with_hint(
+              buf,
+              a.value,
+              @ir.Slice(elem),
+              indent,
+              ctx,
+              false,
+            )
+            buf.write_string(").to_owned()")
+          }
           (_, @ir.FixedArray(_, _)) => {
             buf.write_string("Array::from_fixed_array(")
             emit_expr(buf, a.value, indent, ctx)
             buf.write_char(')')
           }
-          _ => emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
+          (_, @ir.Slice(_)) | (_, @ir.Named("MutArrayView", _)) => {
+            buf.write_char('(')
+            emit_expr(buf, a.value, indent, ctx)
+            buf.write_string(").to_owned()")
+          }
+          _ =>
+            emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
         }
       _ => emit_expr_with_hint(buf, a.value, expected_ty, indent, ctx, false)
     }
+  }
+  ctx.expr_enum_hint.val = prev_hint
+}
+
+///|
+fn infer_error_from_call(callee : @ir.Expr, ctx : EmitCtx) -> String? {
+  let key : String? = match callee {
+    @ir.Var(n) => Some(n)
+    @ir.Field(@ir.Var(t), m) => Some(t + "::" + m)
+    @ir.Field(recv, m) =>
+      match infer_expr_type(recv, ctx) {
+        @ir.Named(t, _) =>
+          Some(rewrite_pkg_qualified(t, ctx.pkg_imports, Map([])) + "::" + m)
+        _ => None
+      }
+    _ => None
+  }
+  match key {
+    Some(k) =>
+      match ctx.fn_error_types.get(k) {
+        Some(errs) =>
+          if errs.length() == 1 && ctx.error_types.contains(errs[0]) {
+            Some(errs[0])
+          } else {
+            None
+          }
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+fn infer_error_from_expr(e : @ir.Expr, ctx : EmitCtx) -> String? {
+  match e {
+    @ir.Call(callee, _, args) => {
+      match infer_error_from_call(callee, ctx) {
+        Some(en) => Some(en)
+        None => {
+          let mut found : String? = infer_error_from_expr(callee, ctx)
+          if found is None {
+            for a in args {
+              match infer_error_from_expr(a.value, ctx) {
+                Some(en) => {
+                  found = Some(en)
+                  break
+                }
+                None => ()
+              }
+            }
+          }
+          found
+        }
+      }
+    }
+    @ir.Propagate(inner) | @ir.Unary(_, inner) | @ir.Cast(inner, _) =>
+      infer_error_from_expr(inner, ctx)
+    @ir.Binary(_, a, b) =>
+      match infer_error_from_expr(a, ctx) {
+        Some(en) => Some(en)
+        None => infer_error_from_expr(b, ctx)
+      }
+    @ir.Index(a, b) =>
+      match infer_error_from_expr(a, ctx) {
+        Some(en) => Some(en)
+        None => infer_error_from_expr(b, ctx)
+      }
+    @ir.BlockExpr(b) => infer_error_from_block(b, ctx)
+    @ir.If(c, tb, eb) => {
+      match infer_error_from_expr(c, ctx) {
+        Some(en) => Some(en)
+        None =>
+          match infer_error_from_block(tb, ctx) {
+            Some(en) => Some(en)
+            None =>
+              match eb {
+                Some(x) => infer_error_from_expr(x, ctx)
+                None => None
+              }
+          }
+      }
+    }
+    @ir.Match(s, arms) => {
+      match infer_error_from_expr(s, ctx) {
+        Some(en) => Some(en)
+        None => {
+          let mut found : String? = None
+          for arm in arms {
+            match infer_error_from_expr(arm.body, ctx) {
+              Some(en) => {
+                found = Some(en)
+                break
+              }
+              None => ()
+            }
+          }
+          found
+        }
+      }
+    }
+    @ir.TryCatch(b, arms) => {
+      match infer_error_from_block(b, ctx) {
+        Some(en) => Some(en)
+        None => {
+          let mut found : String? = None
+          for arm in arms {
+            match infer_error_from_expr(arm.body, ctx) {
+              Some(en) => {
+                found = Some(en)
+                break
+              }
+              None => ()
+            }
+          }
+          found
+        }
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+fn infer_error_from_block(blk : @ir.Block, ctx : EmitCtx) -> String? {
+  for stmt in blk.stmts {
+    let e_opt : @ir.Expr? = match stmt {
+      @ir.ExprStmt(e) => Some(e)
+      @ir.Assign(_, _, rhs) => Some(rhs)
+      @ir.Let(_, _, _, init, _) => init
+      @ir.Return(e) => e
+      @ir.TryFinally(_, b, _) =>
+        match infer_error_from_block(b, ctx) {
+          Some(en) => return Some(en)
+          None => None
+        }
+      _ => None
+    }
+    match e_opt {
+      Some(e) =>
+        match infer_error_from_expr(e, ctx) {
+          Some(en) => return Some(en)
+          None => ()
+        }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+fn add_call_errors(
+  callee : @ir.Expr,
+  ctx : EmitCtx,
+  out : Map[String, Bool],
+) -> Unit {
+  let key : String? = match callee {
+    @ir.Var(n) => Some(n)
+    @ir.Field(@ir.Var(t), m) => Some(t + "::" + m)
+    @ir.Field(recv, m) =>
+      match infer_expr_type(recv, ctx) {
+        @ir.Named(t, _) =>
+          Some(rewrite_pkg_qualified(t, ctx.pkg_imports, Map([])) + "::" + m)
+        _ => None
+      }
+    _ => None
+  }
+  match key {
+    Some(k) =>
+      match ctx.fn_error_types.get(k) {
+        Some(errs) =>
+          for er in errs {
+            if ctx.error_types.contains(er) {
+              out[er] = true
+            }
+          }
+        None => ()
+      }
+    None => ()
+  }
+}
+
+///|
+fn collect_errors_expr(e : @ir.Expr, ctx : EmitCtx, out : Map[String, Bool]) -> Unit {
+  match e {
+    @ir.Call(callee, _, args) => {
+      add_call_errors(callee, ctx, out)
+      collect_errors_expr(callee, ctx, out)
+      for a in args {
+        collect_errors_expr(a.value, ctx, out)
+      }
+    }
+    @ir.Propagate(inner) | @ir.Unary(_, inner) | @ir.Cast(inner, _) =>
+      collect_errors_expr(inner, ctx, out)
+    @ir.Field(inner, _) | @ir.Assert(inner) | @ir.TryResult(inner) =>
+      collect_errors_expr(inner, ctx, out)
+    @ir.Raise(inner) | @ir.Perform(inner) => {
+      out["__unknown_error__"] = true
+      collect_errors_expr(inner, ctx, out)
+    }
+    @ir.ArrayLit(es) | @ir.TupleExpr(es) =>
+      for x in es {
+        collect_errors_expr(x, ctx, out)
+      }
+    @ir.ArrayRepeat(a, b) => {
+      collect_errors_expr(a, ctx, out)
+      collect_errors_expr(b, ctx, out)
+    }
+    @ir.Binary(_, a, b) | @ir.Index(a, b) => {
+      collect_errors_expr(a, ctx, out)
+      collect_errors_expr(b, ctx, out)
+    }
+    @ir.BlockExpr(b) => collect_errors_block(b, ctx, out)
+    @ir.If(c, tb, eb) => {
+      collect_errors_expr(c, ctx, out)
+      collect_errors_block(tb, ctx, out)
+      match eb {
+        Some(x) => collect_errors_expr(x, ctx, out)
+        None => ()
+      }
+    }
+    @ir.Match(s, arms) => {
+      collect_errors_expr(s, ctx, out)
+      for arm in arms {
+        collect_errors_expr(arm.body, ctx, out)
+      }
+    }
+    @ir.TryCatch(b, arms) => {
+      collect_errors_block(b, ctx, out)
+      for arm in arms {
+        collect_errors_expr(arm.body, ctx, out)
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+fn collect_errors_block(blk : @ir.Block, ctx : EmitCtx, out : Map[String, Bool]) -> Unit {
+  for stmt in blk.stmts {
+    match stmt {
+      @ir.ExprStmt(e) | @ir.Assign(_, _, e) => collect_errors_expr(e, ctx, out)
+      @ir.Let(_, _, _, init, _) =>
+        match init {
+          Some(e) => collect_errors_expr(e, ctx, out)
+          None => ()
+        }
+      @ir.Return(e) | @ir.Break(_, e) =>
+        match e {
+          Some(x) => collect_errors_expr(x, ctx, out)
+          None => ()
+        }
+      @ir.TryFinally(_, b, _) => collect_errors_block(b, ctx, out)
+      _ => ()
+    }
+  }
+}
+
+///|
+fn error_list_block(blk : @ir.Block, ctx : EmitCtx) -> Array[String] {
+  let set : Map[String, Bool] = Map([])
+  collect_errors_block(blk, ctx, set)
+  let out : Array[String] = []
+  set.each(fn(k, _) { out.push(k) })
+  out
+}
+
+///|
+fn error_list_expr(e : @ir.Expr, ctx : EmitCtx) -> Array[String] {
+  let set : Map[String, Bool] = Map([])
+  collect_errors_expr(e, ctx, set)
+  let out : Array[String] = []
+  set.each(fn(k, _) { out.push(k) })
+  out
+}
+
+///|
+fn emit_custom_result_catch(
+  buf : StringBuilder,
+  indent : Int32,
+  ctx : EmitCtx,
+  preferred : String?,
+) -> Bool {
+  let custom : Array[String] = []
+  match preferred {
+    Some(err) =>
+      if ctx.error_types.contains(err) &&
+        (ctx.enum_variants.contains(err) || ctx.struct_defs.contains(err)) {
+        custom.push(err)
+      }
+    None => ()
+  }
+  if custom.length() != 1 {
+    return false
+  }
+  let en = custom[0]
+  let esc = escape_type_name(en)
+  match ctx.enum_variants.get(en) {
+    Some(variants) =>
+      for v in variants {
+        emit_indent(buf, indent)
+        buf.write_string(esc + "::" + v)
+        if ctx.enum_variant_has_payload.contains(en + "::" + v) {
+          buf.write_string("(..)")
+        }
+        buf.write_string(" as _e => Result::Err(_e)\n")
+      }
+    None => {
+      emit_indent(buf, indent)
+      buf.write_string(esc + "::" + esc)
+      if ctx.error_has_payload.contains(en) {
+        buf.write_string("(..)")
+      }
+      buf.write_string(" as _e => Result::Err(_e)\n")
+    }
+  }
+  emit_indent(buf, indent)
+  if ctx.in_try_catch {
+    buf.write_string("_bmoon_err => raise _bmoon_err\n")
+  } else {
+    buf.write_string("_ => abort(\"uncaught error\")\n")
+  }
+  true
+}
+
+///|
+fn resolve_variant_owner(
+  vn : String,
+  argc : Int32,
+  ctx : EmitCtx,
+) -> String? {
+  let found : Ref[String] = Ref("")
+  let count : Ref[Int32] = Ref(0)
+  ctx.enum_variants.each(fn(en, vs) {
+    if vs.contains(vn) {
+      match ctx.enum_variant_record_fields.get(en + "::" + vn) {
+        Some(rfs) =>
+          if rfs.length() == argc {
+            found.val = en
+            count.val = count.val + 1
+          }
+        None => ()
+      }
+    }
+  })
+  if count.val == 1 {
+    Some(found.val)
+  } else {
+    None
   }
 }
 
@@ -4262,7 +5682,7 @@ fn emit_call_arg(
 fn emit_expr(
   buf : StringBuilder,
   expr : @ir.Expr,
-  indent : Int,
+  indent : Int32,
   ctx : EmitCtx,
 ) -> Unit {
   match expr {
@@ -4308,9 +5728,17 @@ fn emit_expr(
     BoolLit(b) => buf.write_string(if b { "true" } else { "false" })
     UnitLit => buf.write_string("()")
     Var(name) => {
-      match ctx.renamed_consts.get(name) {
+      let emitted_name = if ctx.var_types.contains(name) {
+        name
+      } else {
+        match ctx.fn_view_aliases.get(name) {
+          Some(vk) => vk
+          None => name
+        }
+      }
+      match ctx.renamed_consts.get(emitted_name) {
         Some(renamed) => buf.write_string(renamed)
-        None => buf.write_string(escape_ident(name))
+        None => buf.write_string(escape_ident(emitted_name))
       }
       if ctx.ref_params.contains(name) {
         buf.write_string(".val")
@@ -4338,13 +5766,31 @@ fn emit_expr(
         },
       )
     }
-    Unary(op, inner) => {
+    Unary(op, inner) =>
       if op == "mut" || op == "&" || op == "&mut" || op == "*" {
         emit_expr(buf, inner, indent, ctx)
       } else if op == "~" {
         buf.write_string("@runtime.bit_not(")
         emit_expr(buf, inner, indent, ctx)
         buf.write_char(')')
+      } else if op == "!" &&
+        (match infer_expr_type(inner, ctx) {
+          @ir.U8 | @ir.U16 | @ir.U32 | @ir.U64 | @ir.I8 | @ir.I16 | @ir.I32 |
+          @ir.I64 | @ir.Named("simd", _) => true
+          _ => false
+        }) {
+        match infer_expr_type(inner, ctx) {
+          @ir.Named("simd", [@ir.Bool, _]) => {
+            buf.write_string("@runtime.simd_mask_not(")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_char(')')
+          }
+          _ => {
+            buf.write_string("@runtime.bit_not(")
+            emit_expr(buf, inner, indent, ctx)
+            buf.write_char(')')
+          }
+        }
       } else {
         buf.write_string(op)
         match inner {
@@ -4362,7 +5808,6 @@ fn emit_expr(
           }
         }
       }
-    }
     Binary(op, lhs, rhs) => {
       if op == "=" ||
         op == "+=" ||
@@ -4381,6 +5826,44 @@ fn emit_expr(
       }
       let lt_pre = infer_expr_type(lhs, ctx)
       let rt_pre = infer_expr_type(rhs, ctx)
+      if op == "==" || op == "!=" {
+        let lta = resolve_alias_type(lt_pre, ctx)
+        let rta = resolve_alias_type(rt_pre, ctx)
+        let lslice = match lta {
+          @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+          _ => false
+        }
+        let rslice = match rta {
+          @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+          _ => false
+        }
+        let larr = match lta {
+          @ir.Array(_) | @ir.Named("Array", _) => true
+          _ => false
+        }
+        let rarr = match rta {
+          @ir.Array(_) | @ir.Named("Array", _) => true
+          _ => false
+        }
+        if larr && rslice {
+          buf.write_char('(')
+          emit_operand_expr(buf, lhs, indent, ctx)
+          buf.write_string(").mut_view() ")
+          buf.write_string(op)
+          buf.write_char(' ')
+          emit_operand_expr(buf, rhs, indent, ctx)
+          return
+        }
+        if lslice && rarr {
+          emit_operand_expr(buf, lhs, indent, ctx)
+          buf.write_string(" ")
+          buf.write_string(op)
+          buf.write_string(" (")
+          emit_operand_expr(buf, rhs, indent, ctx)
+          buf.write_string(").mut_view()")
+          return
+        }
+      }
       let simd_splat : String? = match lt_pre {
         @ir.Named("simd", [@ir.U8, @ir.Named("16", _)]) =>
           Some("@runtime.simd_u8x16_splat")
@@ -4474,19 +5957,31 @@ fn emit_expr(
         None => ()
       }
       buf.write_char('(')
+      let lt_b = infer_expr_type(lhs, ctx)
+      let rt_b = infer_expr_type(rhs, ctx)
+      if (op == "&" || op == "|" || op == "^") &&
+        (lt_b == @ir.U8 || rt_b == @ir.U8 || lt_b == @ir.U16 ||
+        rt_b == @ir.U16) {
+        let use_u16 = lt_b == @ir.U16 || rt_b == @ir.U16
+        buf.write_string(if use_u16 { "@runtime.to_u16(" } else { "@runtime.to_u8(" })
+        buf.write_string("@runtime.to_i32(")
+        emit_expr(buf, lhs, indent, ctx)
+        buf.write_string(") ")
+        buf.write_string(op)
+        buf.write_string(" @runtime.to_i32(")
+        emit_expr(buf, rhs, indent, ctx)
+        buf.write_string("))")
+        buf.write_char(')')
+        return
+      }
       if op == "<<" || op == ">>" {
         emit_operand_expr(buf, lhs, indent, ctx)
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        match rhs {
-          IntLit(_) => emit_expr(buf, rhs, indent, ctx)
-          _ => {
-            buf.write_string("@runtime.to_i32(")
-            emit_expr(buf, rhs, indent, ctx)
-            buf.write_char(')')
-          }
-        }
+        buf.write_string("@runtime.to_i32(")
+        emit_expr(buf, rhs, indent, ctx)
+        buf.write_char(')')
       } else if op == "&&" || op == "||" {
         emit_operand_expr(buf, lhs, indent, ctx)
         buf.write_char(' ')
@@ -4509,6 +6004,30 @@ fn emit_expr(
       } else {
         let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
         let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
+        let is_u8view = fn(t : @ir.TypeRef) -> Bool {
+          match t {
+            @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+            _ => false
+          }
+        }
+        let lhs_str = lt == @ir.Str || (match lhs { @ir.BytesLit(_) => true; _ => false })
+        let rhs_str = rt == @ir.Str || (match rhs { @ir.BytesLit(_) => true; _ => false })
+        if (op == "==" || op == "!=") &&
+          ((is_u8view(lt) && rhs_str) || (lhs_str && is_u8view(rt))) {
+          if op == "!=" {
+            buf.write_string("!(")
+          }
+          buf.write_string("@runtime.bytes_eq(")
+          emit_expr(buf, lhs, indent, ctx)
+          buf.write_string(", ")
+          emit_expr(buf, rhs, indent, ctx)
+          buf.write_char(')')
+          if op == "!=" {
+            buf.write_char(')')
+          }
+          buf.write_char(')')
+          return
+        }
         if (op == "<" || op == "<=" || op == ">" || op == ">=") &&
           (lt == @ir.Str || rt == @ir.Str) {
           let cmp_fn = match op {
@@ -4530,7 +6049,9 @@ fn emit_expr(
           op == "<=" ||
           op == ">" ||
           op == ">="
-        if is_cmp && (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) && rt == @ir.U64 {
+        if is_cmp &&
+          (lt == @ir.U8 || lt == @ir.U16 || lt == @ir.U32) &&
+          rt == @ir.U64 {
           buf.write_string("@runtime.to_u64(")
           emit_expr(buf, lhs, indent, ctx)
           buf.write_char(')')
@@ -4544,11 +6065,13 @@ fn emit_expr(
           buf.write_char(')')
         } else if (op == "==" || op == "!=") &&
           rt == @ir.Array(@ir.U8) &&
-          (lt == @ir.Str ||
+          (
+            lt == @ir.Str ||
             (match lhs {
               @ir.BytesLit(_) => true
               _ => false
-            })) {
+            })
+          ) {
           buf.write_string("@runtime.to_byte_array(")
           emit_expr(buf, lhs, indent, ctx)
           buf.write_char(')')
@@ -4560,7 +6083,9 @@ fn emit_expr(
         buf.write_char(' ')
         buf.write_string(op)
         buf.write_char(' ')
-        if is_cmp && lt == @ir.U64 && (rt == @ir.U8 || rt == @ir.U16 || rt == @ir.U32) {
+        if is_cmp &&
+          lt == @ir.U64 &&
+          (rt == @ir.U8 || rt == @ir.U16 || rt == @ir.U32) {
           buf.write_string("@runtime.to_u64(")
           emit_expr(buf, rhs, indent, ctx)
           buf.write_char(')')
@@ -4574,11 +6099,13 @@ fn emit_expr(
           buf.write_char(')')
         } else if (op == "==" || op == "!=") &&
           lt == @ir.Array(@ir.U8) &&
-          (rt == @ir.Str ||
+          (
+            rt == @ir.Str ||
             (match rhs {
               @ir.BytesLit(_) => true
               _ => false
-            })) {
+            })
+          ) {
           buf.write_string("@runtime.to_byte_array(")
           emit_expr(buf, rhs, indent, ctx)
           buf.write_char(')')
@@ -4591,8 +6118,11 @@ fn emit_expr(
       buf.write_char(')')
     }
     Call(callee, type_args, args) => {
+      let callee = rewrite_view_callee(callee, ctx)
       match callee {
-        EnumCtor(en, vn) if args.length() == 1 && args[0].label is None =>
+        EnumCtor(en, vn) if en.length() > 0 &&
+          args.length() == 1 &&
+          args[0].label is None =>
           match ctx.enum_variant_single_field.get(en + "::" + vn) {
             Some(fname) => {
               buf.write_string(escape_type_name(en))
@@ -4607,13 +6137,121 @@ fn emit_expr(
             }
             None => ()
           }
+        EnumCtor(en, vn) =>
+          if args.length() > 0 {
+            let owner = if en.length() > 0 && ctx.enum_defs.contains(en) {
+              Some(en)
+            } else {
+              match resolve_variant_owner(vn, args.length(), ctx) {
+                Some(o) => Some(o)
+                None =>
+                  if ctx.expr_enum_hint.val.length() > 0 &&
+                    ctx.enum_variants.get(ctx.expr_enum_hint.val) is Some(vs) &&
+                    vs.contains(vn) {
+                    Some(ctx.expr_enum_hint.val)
+                  } else {
+                    None
+                  }
+              }
+            }
+            match owner {
+              Some(o) =>
+                match ctx.enum_variant_record_fields.get(o + "::" + vn) {
+                  Some(rfs) =>
+                    if rfs.length() == args.length() {
+                      buf.write_string(escape_type_name(o))
+                      buf.write_string("::")
+                      buf.write_string(vn)
+                      buf.write_char('(')
+                      for i = 0; i < args.length(); i = i + 1 {
+                        if i > 0 {
+                          buf.write_string(", ")
+                        }
+                        buf.write_string(escape_ident(rfs[i]))
+                        buf.write_string("=")
+                        emit_expr(buf, args[i].value, indent, ctx)
+                      }
+                      buf.write_char(')')
+                      return
+                    }
+                  None => ()
+                }
+              None => ()
+            }
+          }
+        Var(vn) =>
+          if args.length() > 0 && !ctx.fn_param_types.contains(vn) {
+            let owner = match resolve_variant_owner(vn, args.length(), ctx) {
+              Some(o) => Some(o)
+              None =>
+                if ctx.expr_enum_hint.val.length() > 0 &&
+                  ctx.enum_variants.get(ctx.expr_enum_hint.val) is Some(vs) &&
+                  vs.contains(vn) {
+                  Some(ctx.expr_enum_hint.val)
+                } else {
+                  None
+                }
+            }
+            match owner {
+              Some(o) =>
+                match ctx.enum_variant_record_fields.get(o + "::" + vn) {
+                  Some(rfs) =>
+                    if rfs.length() == args.length() {
+                      buf.write_string(escape_type_name(o))
+                      buf.write_string("::")
+                      buf.write_string(vn)
+                      buf.write_char('(')
+                      for i = 0; i < args.length(); i = i + 1 {
+                        if i > 0 {
+                          buf.write_string(", ")
+                        }
+                        buf.write_string(escape_ident(rfs[i]))
+                        buf.write_string("=")
+                        emit_expr(buf, args[i].value, indent, ctx)
+                      }
+                      buf.write_char(')')
+                      return
+                    }
+                  None => ()
+                }
+              None => ()
+            }
+          }
+        Field(Var(en), vn) if ctx.enum_defs.contains(en) =>
+          match ctx.enum_variant_record_fields.get(en + "::" + vn) {
+            Some(rfs) =>
+              if rfs.length() == args.length() {
+                buf.write_string(escape_type_name(en))
+                buf.write_string("::")
+                buf.write_string(vn)
+                buf.write_char('(')
+                for i = 0; i < args.length(); i = i + 1 {
+                  if i > 0 {
+                    buf.write_string(", ")
+                  }
+                  buf.write_string(escape_ident(rfs[i]))
+                  buf.write_string("=")
+                  emit_expr(buf, args[i].value, indent, ctx)
+                }
+                buf.write_char(')')
+                return
+              }
+            None => ()
+          }
         Field(Field(Var("std"), "slice"), "new") if args.length() == 2 => {
           ctx.uses_runtime.val = true
           buf.write_string("@runtime.slice_new(")
           emit_expr(buf, args[0].value, indent, ctx)
           buf.write_string(", ")
           if type_args.length() == 1 {
-            emit_expr_with_hint(buf, args[1].value, type_args[0], indent, ctx, false)
+            emit_expr_with_hint(
+              buf,
+              args[1].value,
+              type_args[0],
+              indent,
+              ctx,
+              false,
+            )
           } else {
             emit_expr(buf, args[1].value, indent, ctx)
           }
@@ -4636,14 +6274,12 @@ fn emit_expr(
             return
           }
           if dotted == "std.slice.to_vec" && args.length() == 1 {
-            match
-              resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {
+            match resolve_alias_type(infer_expr_type(args[0].value, ctx), ctx) {
               @ir.Array(_) => {
                 emit_operand_expr(buf, args[0].value, indent, ctx)
                 buf.write_string(".copy()")
               }
-              @ir.FixedArray(elem, _) if resolve_alias_type(elem, ctx) !=
-                @ir.U8 => {
+              @ir.FixedArray(elem, _) if resolve_alias_type(elem, ctx) != @ir.U8 => {
                 buf.write_string("Array::from_fixed_array(")
                 emit_expr(buf, args[0].value, indent, ctx)
                 buf.write_char(')')
@@ -4699,6 +6335,15 @@ fn emit_expr(
             buf.write_string(" = ")
             buf.write_string(empty_val)
             buf.write_string("; _old }")
+            return
+          }
+          if dotted == "std.buf.slice_u8_mut" && args.length() == 3 {
+            emit_operand_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(".mut_view(start=@runtime.to_i32(")
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string("), end=@runtime.to_i32(")
+            emit_expr(buf, args[2].value, indent, ctx)
+            buf.write_string("))")
             return
           }
           if dotted == "std.mem.replace" && args.length() == 2 {
@@ -4771,7 +6416,8 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
-          if dotted == "Vec.filled" && args.length() == 2 {
+          if (dotted == "Vec.filled" || dotted == "std.buf.filled") &&
+            args.length() == 2 {
             let elem_hint = if type_args.length() == 1 {
               type_args[0]
             } else {
@@ -4786,18 +6432,33 @@ fn emit_expr(
               buf.write_string("Array::makei((")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_string(").to_int(), fn(_) { (")
-              emit_expr_with_hint(buf, args[1].value, elem_hint, indent, ctx, false)
+              emit_expr_with_hint(
+                buf,
+                args[1].value,
+                elem_hint,
+                indent,
+                ctx,
+                false,
+              )
               buf.write_string(")._bmoon_copy() })")
             } else {
               buf.write_string("Array::make((")
               emit_expr(buf, args[0].value, indent, ctx)
               buf.write_string(").to_int(), ")
-              emit_expr_with_hint(buf, args[1].value, elem_hint, indent, ctx, false)
+              emit_expr_with_hint(
+                buf,
+                args[1].value,
+                elem_hint,
+                indent,
+                ctx,
+                false,
+              )
               buf.write_char(')')
             }
             return
           }
-          if (dotted == "Vec.new" || dotted == "Vec.new_linear") && args.length() == 0 {
+          if (dotted == "Vec.new" || dotted == "Vec.new_linear") &&
+            args.length() == 0 {
             buf.write_string("[]")
             return
           }
@@ -4807,8 +6468,30 @@ fn emit_expr(
             buf.write_string(").to_int())")
             return
           }
+          if dotted == "std.buf.new" && args.length() == 0 {
+            buf.write_string("[]")
+            return
+          }
+          if dotted == "Vec.zeroed_u8" && args.length() == 1 {
+            buf.write_string("Array::make((")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(").to_int(), b'\\x00')")
+            return
+          }
+          if dotted == "Vec.with_capacity_u8" && args.length() == 1 {
+            buf.write_string("Array::new(capacity=(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(").to_int())")
+            return
+          }
           if dotted == "Map.new" && args.length() == 0 {
             buf.write_string("Map::new()")
+            return
+          }
+          if dotted == "Box.new" && args.length() == 1 {
+            buf.write_string("Ref(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
             return
           }
           if dotted == "Map.with_capacity" && args.length() == 1 {
@@ -4825,6 +6508,51 @@ fn emit_expr(
             buf.write_string("Set::new(capacity=(")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(").to_int())")
+            return
+          }
+          if dotted == "std.slice.copy_bytes" && args.length() == 2 {
+            match args[0].value {
+              @ir.Index(recv, @ir.Range(s_opt, e_opt, _)) => {
+                buf.write_string("@runtime.slice_copy_bytes_range(")
+                emit_expr(buf, recv, indent, ctx)
+                buf.write_string(", ")
+                match s_opt {
+                  Some(s) => emit_expr(buf, s, indent, ctx)
+                  None => buf.write_string("0UL")
+                }
+                buf.write_string(", ")
+                match e_opt {
+                  Some(e) => emit_expr(buf, e, indent, ctx)
+                  None => {
+                    buf.write_string("@runtime.len(")
+                    emit_expr(buf, recv, indent, ctx)
+                    buf.write_char(')')
+                  }
+                }
+                buf.write_string(", ")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+              _ => {
+                buf.write_string("@runtime.slice_copy_bytes(")
+                emit_expr(buf, args[0].value, indent, ctx)
+                buf.write_string(", ")
+                emit_expr(buf, args[1].value, indent, ctx)
+                buf.write_char(')')
+                return
+              }
+            }
+          }
+          if dotted == "std.slice.sort_unstable_by" && args.length() == 2 {
+            emit_operand_expr(buf, args[0].value, indent, ctx)
+            buf.write_string(
+              ".sort_by(fn(_a, _b) { let _o = (",
+            )
+            emit_expr(buf, args[1].value, indent, ctx)
+            buf.write_string(
+              ")(_a, _b); match _o { @runtime.Ordering::Less => -1; @runtime.Ordering::Greater => 1; _ => 0 } })",
+            )
             return
           }
           match rewrite_std_callee(dotted) {
@@ -4851,16 +6579,11 @@ fn emit_expr(
                   buf.write_string(", ")
                 }
                 if dotted == "std.buf.copy_from_slice" && i == 2 {
-                  match infer_expr_type(args[i].value, ctx) {
-                    @ir.FixedArray(_, _) => {
-                      buf.write_string("Array::from_fixed_array(")
-                      emit_expr(buf, args[i].value, indent, ctx)
-                      buf.write_char(')')
-                    }
-                    _ => emit_expr(buf, args[i].value, indent, ctx)
-                  }
-                } else if (dotted == "std.enc.base64_decode_vec" ||
-                    dotted == "std.enc.base64_str") &&
+                  emit_buf_copy_source(buf, args[i].value, indent, ctx)
+                } else if (
+                    dotted == "std.enc.base64_decode_vec" ||
+                    dotted == "std.enc.base64_str"
+                  ) &&
                   i == 1 {
                   match args[i].value {
                     @ir.Var("Standard") | @ir.EnumCtor("", "Standard") =>
@@ -4898,6 +6621,264 @@ fn emit_expr(
       // Check method-call rewrites
       match callee {
         Field(recv, meth) => {
+          let recv_ty0 = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+          if meth == "copy" && args.length() == 0 {
+            let recv_is_mut_view = match recv {
+              @ir.Call(callee, _, _) =>
+                match ir_expr_chain_parts(callee) {
+                  Some(parts) => join_dot(parts).has_suffix("mut_view")
+                  None => false
+                }
+              _ => false
+            }
+            if recv_is_mut_view {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(".to_owned()")
+              return
+            }
+            match recv_ty0 {
+              @ir.Slice(_) | @ir.Named("MutArrayView", _) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".to_owned()")
+                return
+              }
+              @ir.Infer => {
+                let is_view = match recv {
+                  @ir.Call(callee, _, _) =>
+                    match ir_expr_chain_parts(callee) {
+                      Some(parts) => join_dot(parts).has_suffix("mut_view")
+                      None => false
+                    }
+                  _ => false
+                }
+                emit_operand_expr(buf, recv, indent, ctx)
+                if is_view {
+                  buf.write_string(".to_owned()")
+                } else {
+                  buf.write_string(".copy()")
+                }
+                return
+              }
+              _ => ()
+            }
+          }
+          if meth == "view_of" && args.length() == 0 {
+            match recv_ty0 {
+              @ir.Slice(_) | @ir.Named("MutArrayView", _) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                return
+              }
+              _ => ()
+            }
+          }
+          if meth == "push" && args.length() == 1 {
+            match recv_ty0 {
+              @ir.Array(elem) =>
+                if enum_hint_from_type(elem, ctx).length() > 0 {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(".push(")
+                  emit_expr_with_hint(buf, args[0].value, elem, indent, ctx, false)
+                  buf.write_char(')')
+                  return
+                }
+              _ => ()
+            }
+          }
+          if meth == "contains_str" && args.length() == 1 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".contains(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if recv_ty0 == @ir.Str && args.length() == 1 {
+            if meth == "push_f64_shortest" {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(" = ")
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(" + @runtime.f64_to_shortest_compact(")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u64" || meth == "push_i64" {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(" = ")
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(" + (")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(").to_string()")
+              return
+            }
+          }
+          if recv_ty0 == @ir.Array(@ir.U8) {
+            if meth == "push_byte" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_byte(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u16_le" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u16_le(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u16_be" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u16_be(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u32_le" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u32_le(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u24_be" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u24_be(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u32_be" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u32_be(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u64_le" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u64_le(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_u64_be" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_u64_be(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "push_str" && args.length() == 1 {
+              buf.write_string("@runtime.bytes_push_str(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "slice_u8" && args.length() == 2 {
+              buf.write_string("@runtime.slice(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", @runtime.to_i32(")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string("), @runtime.to_i32(")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_string("))")
+              return
+            }
+            if meth == "slice_u8_mut" && args.length() == 2 {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(".mut_view(start=@runtime.to_i32(")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string("), end=@runtime.to_i32(")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_string("))")
+              return
+            }
+            if meth == "view_of_mut" && args.length() == 0 {
+              emit_expr(buf, recv, indent, ctx)
+              return
+            }
+            if meth == "write_spare_u8" && args.length() == 2 {
+              buf.write_string("@runtime.write_spare_u8(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "write_zeroed_u8" && args.length() == 2 {
+              buf.write_string("@runtime.write_zeroed_u8(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[1].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "into_str" && args.length() == 0 {
+              buf.write_string("@runtime.text_from_utf8_slice(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "into_str_lossy" && args.length() == 0 {
+              buf.write_string("@runtime.text_from_utf8_lossy(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+            if meth == "consume" && args.length() == 1 {
+              buf.write_string("@runtime.array_consume(")
+              emit_expr(buf, recv, indent, ctx)
+              buf.write_string(", ")
+              emit_expr(buf, args[0].value, indent, ctx)
+              buf.write_char(')')
+              return
+            }
+          }
+          if meth == "try_pop" && args.length() == 0 {
+            buf.write_string("@runtime.vec_try_pop(")
+            emit_expr(buf, recv, indent, ctx)
+            buf.write_char(')')
+            return
+          }
+          if meth == "view" && args.length() == 0 {
+            let is_ref = match infer_expr_type(recv, ctx) {
+              @ir.Ref(_) => true
+              @ir.Infer => {
+                let mut has_user_view = false
+                ctx.fn_param_types.each(fn(k, _) {
+                  if k.has_suffix("::view") {
+                    has_user_view = true
+                  }
+                })
+                !has_user_view
+              }
+              _ => false
+            }
+            if is_ref {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(".val")
+              return
+            }
+          }
+          if meth == "ok" && args.length() == 0 {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".to_option()")
+            return
+          }
           if (meth == "len" || meth == "cap") && args.length() == 0 {
             let has_user_method = match infer_expr_type(recv, ctx) {
               @ir.Named(tname, _) => {
@@ -5106,6 +7087,11 @@ fn emit_expr(
               @ir.Array(elem) if is_plain_struct_type(elem, ctx) => {
                 emit_operand_expr(buf, recv, indent, ctx)
                 buf.write_string(".map(fn(_x) { _x._bmoon_copy() })")
+                return
+              }
+              @ir.Slice(_) => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                buf.write_string(".to_owned()")
                 return
               }
               _ => ()
@@ -5408,7 +7394,9 @@ fn emit_expr(
             buf.write_char(')')
             return
           }
-          if meth == "wrapping_add" || meth == "wrapping_sub" || meth == "wrapping_mul" {
+          if meth == "wrapping_add" ||
+            meth == "wrapping_sub" ||
+            meth == "wrapping_mul" {
             match recv {
               @ir.Field(@ir.Var("std"), tname) if args.length() == 2 => {
                 let hint_t = match tname {
@@ -5426,9 +7414,23 @@ fn emit_expr(
                   if tname == "i8" || tname == "i16" {
                     ctx.uses_runtime.val = true
                     buf.write_string("@runtime." + tname + "_" + meth + "(")
-                    emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[0].value,
+                      hint_t,
+                      indent,
+                      ctx,
+                      false,
+                    )
                     buf.write_string(", ")
-                    emit_expr_with_hint(buf, args[1].value, hint_t, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[1].value,
+                      hint_t,
+                      indent,
+                      ctx,
+                      false,
+                    )
                     buf.write_char(')')
                   } else {
                     let op_s = match meth {
@@ -5437,9 +7439,23 @@ fn emit_expr(
                       _ => " * "
                     }
                     buf.write_char('(')
-                    emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[0].value,
+                      hint_t,
+                      indent,
+                      ctx,
+                      false,
+                    )
                     buf.write_string(op_s)
-                    emit_expr_with_hint(buf, args[1].value, hint_t, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[1].value,
+                      hint_t,
+                      indent,
+                      ctx,
+                      false,
+                    )
                     buf.write_char(')')
                   }
                   return
@@ -5453,7 +7469,14 @@ fn emit_expr(
                   buf.write_string("@runtime." + pfx + meth + "(")
                   emit_expr(buf, recv, indent, ctx)
                   buf.write_string(", ")
-                  emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
+                  emit_expr_with_hint(
+                    buf,
+                    args[0].value,
+                    rty,
+                    indent,
+                    ctx,
+                    false,
+                  )
                   buf.write_char(')')
                   return
                 }
@@ -5466,7 +7489,14 @@ fn emit_expr(
                 emit_expr(buf, recv, indent, ctx)
                 buf.write_string(op_s)
                 if rty != @ir.Infer {
-                  emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
+                  emit_expr_with_hint(
+                    buf,
+                    args[0].value,
+                    rty,
+                    indent,
+                    ctx,
+                    false,
+                  )
                 } else {
                   emit_expr(buf, args[0].value, indent, ctx)
                 }
@@ -5498,7 +7528,14 @@ fn emit_expr(
                     "wrapping_neg"
                   }
                   buf.write_string("@runtime." + fn_name + "(")
-                  emit_expr_with_hint(buf, args[0].value, hint_t, indent, ctx, false)
+                  emit_expr_with_hint(
+                    buf,
+                    args[0].value,
+                    hint_t,
+                    indent,
+                    ctx,
+                    false,
+                  )
                   buf.write_char(')')
                   return
                 }
@@ -5519,12 +7556,12 @@ fn emit_expr(
               _ => ()
             }
           }
-          if (meth == "checked_add" ||
-              meth == "checked_sub" ||
-              meth == "checked_mul" ||
-              meth == "checked_div" ||
-              meth == "checked_rem" ||
-              meth == "checked_neg") {
+          if meth == "checked_add" ||
+            meth == "checked_sub" ||
+            meth == "checked_mul" ||
+            meth == "checked_div" ||
+            meth == "checked_rem" ||
+            meth == "checked_neg" {
             match recv {
               @ir.Field(@ir.Var("std"), tname) => {
                 let hint_t = match tname {
@@ -5550,7 +7587,14 @@ fn emit_expr(
                     if ai > 0 {
                       buf.write_string(", ")
                     }
-                    emit_expr_with_hint(buf, args[ai].value, hint_t, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[ai].value,
+                      hint_t,
+                      indent,
+                      ctx,
+                      false,
+                    )
                   }
                   buf.write_char(')')
                   return
@@ -5576,7 +7620,14 @@ fn emit_expr(
                   emit_expr(buf, recv, indent, ctx)
                   buf.write_string(", ")
                   if rty != @ir.Infer {
-                    emit_expr_with_hint(buf, args[0].value, rty, indent, ctx, false)
+                    emit_expr_with_hint(
+                      buf,
+                      args[0].value,
+                      rty,
+                      indent,
+                      ctx,
+                      false,
+                    )
                   } else {
                     emit_expr(buf, args[0].value, indent, ctx)
                   }
@@ -5711,6 +7762,10 @@ fn emit_expr(
                 buf.write_char(')')
                 return
               }
+              @ir.Infer => {
+                emit_operand_expr(buf, recv, indent, ctx)
+                return
+              }
               _ => ()
             }
           }
@@ -5745,10 +7800,17 @@ fn emit_expr(
                 buf.write_string(".copy()")
                 return
               }
-              @ir.Infer => {
-                buf.write_string("@runtime.blood_clone(")
+              @ir.U64 | @ir.I64 | @ir.U32 | @ir.I32 | @ir.U16 | @ir.U8 |
+              @ir.Bool | @ir.F32 | @ir.F64 | @ir.Char => {
                 emit_expr(buf, recv, indent, ctx)
-                buf.write_char(')')
+                return
+              }
+              @ir.Infer => {
+                emit_expr(buf, recv, indent, ctx)
+                return
+              }
+              @ir.Named(n, _) if ctx.enum_defs.contains(n) => {
+                emit_expr(buf, recv, indent, ctx)
                 return
               }
               _ => ()
@@ -5792,7 +7854,7 @@ fn emit_expr(
             buf.write_string(", ")
             emit_expr(buf, args[0].value, indent, ctx)
             buf.write_string(", ")
-            emit_expr(buf, args[1].value, indent, ctx)
+            emit_buf_copy_source(buf, args[1].value, indent, ctx)
             buf.write_string(", ")
             emit_expr(buf, args[2].value, indent, ctx)
             buf.write_string(", ")
@@ -5989,14 +8051,63 @@ fn emit_expr(
                   infer_expr_type(args[0].value, ctx),
                   ctx,
                 )
+                let rslice = match rty {
+                  @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+                  _ => false
+                }
+                let aslice = match aty {
+                  @ir.Slice(_) | @ir.Named("MutArrayView", _) => true
+                  _ => false
+                }
+                let rarr = match rty {
+                  @ir.Array(_) | @ir.Named("Array", _) => true
+                  _ => false
+                }
+                let aarr = match aty {
+                  @ir.Array(_) | @ir.Named("Array", _) => true
+                  _ => false
+                }
+                let r_u8view = match rty {
+                  @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+                  _ => false
+                }
+                let a_u8view = match aty {
+                  @ir.Slice(@ir.U8) | @ir.Named("MutArrayView", [@ir.U8]) => true
+                  _ => false
+                }
+                let r_str = rty == @ir.Str
+                let a_str = aty == @ir.Str ||
+                  (match args[0].value {
+                    @ir.BytesLit(_) => true
+                    _ => false
+                  })
+                if (r_u8view && a_str) || (r_str && a_u8view) {
+                  buf.write_string("@runtime.bytes_eq(")
+                  emit_expr(buf, recv, indent, ctx)
+                  buf.write_string(", ")
+                  emit_expr(buf, args[0].value, indent, ctx)
+                  buf.write_char(')')
+                  return
+                }
                 buf.write_char('(')
-                emit_operand_expr(buf, recv, indent, ctx)
-                buf.write_string(" == ")
-                if rty == @ir.Array(@ir.U8) && aty == @ir.Str {
-                  buf.write_string("@runtime.to_byte_array(")
+                if rarr && aslice {
+                  buf.write_char('(')
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(").mut_view() == ")
+                  emit_operand_expr(buf, args[0].value, indent, ctx)
+                } else if rslice && aarr {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == (")
+                  emit_operand_expr(buf, args[0].value, indent, ctx)
+                  buf.write_string(").mut_view()")
+                } else if rty == @ir.Array(@ir.U8) && aty == @ir.Str {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == @runtime.to_byte_array(")
                   emit_expr(buf, args[0].value, indent, ctx)
                   buf.write_char(')')
                 } else {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(" == ")
                   emit_operand_expr(buf, args[0].value, indent, ctx)
                 }
                 buf.write_char(')')
@@ -6008,14 +8119,15 @@ fn emit_expr(
         _ => ()
       }
       // Check local & cross-package function byte-slice and pass-by-ref parameters
-      let (callee_key, arg_offset) : (String?, Int) = match ir_expr_chain_parts(
-        callee,
-      ) {
+      let (callee_key, arg_offset) : (String?, Int32) = match
+        ir_expr_chain_parts(callee) {
         Some(parts) => {
           let dotted = join_dot(parts)
           let q = rewrite_pkg_qualified(dotted, ctx.pkg_imports, Map([]))
-          if q != dotted && ctx.fn_param_types.contains(q) {
+          if ctx.fn_param_types.contains(q) {
             (Some(q), 0)
+          } else if ctx.fn_param_types.contains(dotted) {
+            (Some(dotted), 0)
           } else {
             match callee {
               Var(fn_name) => (Some(fn_name), 0)
@@ -6024,6 +8136,12 @@ fn emit_expr(
                   Var(tname) if ctx.struct_defs.contains(tname) ||
                     ctx.enum_defs.contains(tname) =>
                     (Some(tname + "::" + meth), 0)
+                  Field(Var(en), vn) if ctx.enum_defs.contains(en) =>
+                    match ctx.enum_variants.get(en) {
+                      Some(vs) if vs.contains(vn) =>
+                        (Some(en + "::" + meth), 1)
+                      _ => (None, 0)
+                    }
                   _ =>
                     match infer_expr_type(recv, ctx) {
                       @ir.Named(tname, _) => {
@@ -6044,16 +8162,25 @@ fn emit_expr(
         None =>
           match callee {
             Field(recv, meth) =>
-              match infer_expr_type(recv, ctx) {
-                @ir.Named(tname, _) => {
-                  let local_t = rewrite_pkg_qualified(
-                    tname,
-                    ctx.pkg_imports,
-                    Map([]),
-                  )
-                  (Some(local_t + "::" + meth), 1)
-                }
-                _ => (None, 0)
+              match recv {
+                @ir.Field(@ir.Var(en), vn) if ctx.enum_defs.contains(en) =>
+                  match ctx.enum_variants.get(en) {
+                    Some(vs) if vs.contains(vn) =>
+                      (Some(en + "::" + meth), 1)
+                    _ => (None, 0)
+                  }
+                _ =>
+                  match infer_expr_type(recv, ctx) {
+                    @ir.Named(tname, _) => {
+                      let local_t = rewrite_pkg_qualified(
+                        tname,
+                        ctx.pkg_imports,
+                        Map([]),
+                      )
+                      (Some(local_t + "::" + meth), 1)
+                    }
+                    _ => (None, 0)
+                  }
               }
             _ => (None, 0)
           }
@@ -6070,12 +8197,24 @@ fn emit_expr(
         Some(k) => ctx.fn_param_types.get(k)
         None => None
       }
+      let param_tys : Array[@ir.TypeRef]? = match param_tys {
+        Some(_) => param_tys
+        None =>
+          match callee {
+            Var(vn) =>
+              match lookup_var_type(ctx, vn) {
+                Some(@ir.Fn(ps, _, _, _)) => Some(ps)
+                _ => None
+              }
+            _ => None
+          }
+      }
       let param_defs : Array[@ir.Expr?]? = match callee_key {
         Some(k) => ctx.fn_param_defaults.get(k)
         None => None
       }
       // Collect copy-back ref wrappers for local mut vars / lvalues passed by ref
-      let ref_binds : Array[(Int, @ir.Expr)] = []
+      let ref_binds : Array[(Int32, @ir.Expr)] = []
       match ref_flags {
         Some(flags) =>
           for i = 0; i < args.length(); i = i + 1 {
@@ -6152,14 +8291,21 @@ fn emit_expr(
         match param_defs {
           Some(defs) => {
             let mut emitted_n = args.length()
-            for pidx = args.length() + arg_offset; pidx < defs.length(); pidx = pidx + 1 {
+            for pidx = args.length() + arg_offset
+                pidx < defs.length()
+                pidx = pidx + 1 {
               match defs[pidx] {
                 Some(dv) => {
                   if emitted_n > 0 {
                     buf.write_string(", ")
                   }
                   let expected_ty = match param_tys {
-                    Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
+                    Some(pt) =>
+                      if pidx < pt.length() {
+                        pt[pidx]
+                      } else {
+                        @ir.Infer
+                      }
                     None => @ir.Infer
                   }
                   emit_expr_with_hint(buf, dv, expected_ty, indent, ctx, false)
@@ -6219,14 +8365,21 @@ fn emit_expr(
       match param_defs {
         Some(defs) => {
           let mut emitted_n = args.length()
-          for pidx = args.length() + arg_offset; pidx < defs.length(); pidx = pidx + 1 {
+          for pidx = args.length() + arg_offset
+              pidx < defs.length()
+              pidx = pidx + 1 {
             match defs[pidx] {
               Some(dv) => {
                 if emitted_n > 0 {
                   buf.write_string(", ")
                 }
                 let expected_ty = match param_tys {
-                  Some(pt) => if pidx < pt.length() { pt[pidx] } else { @ir.Infer }
+                  Some(pt) =>
+                    if pidx < pt.length() {
+                      pt[pidx]
+                    } else {
+                      @ir.Infer
+                    }
                   None => @ir.Infer
                 }
                 emit_expr_with_hint(buf, dv, expected_ty, indent, ctx, false)
@@ -6280,14 +8433,31 @@ fn emit_expr(
           if tname == "Option" ||
             tname == "Result" ||
             ctx.type_params.contains(tname) ||
-            (starts_with_upper(tname) &&
-            (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname))) {
-            buf.write_string(tname)
+            (
+              starts_with_upper(tname) &&
+              (ctx.struct_defs.contains(tname) || ctx.enum_defs.contains(tname))
+            ) {
+            buf.write_string(escape_type_name(tname))
             buf.write_string("::")
             buf.write_string(escape_ident(name))
             return
           }
         _ => ()
+      }
+      if name == "len" {
+        let rt = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+        let is_builtin_len = match rt {
+          @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) | @ir.Str => true
+          @ir.Named("std.bytes.Bytes", _) | @ir.Named("std.bytes.BytesBuf", _) =>
+            true
+          _ => false
+        }
+        if is_builtin_len || rt == @ir.Infer {
+          buf.write_string("@runtime.len(")
+          emit_expr(buf, recv, indent, ctx)
+          buf.write_char(')')
+          return
+        }
       }
       if name == "items" {
         match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
@@ -6361,7 +8531,34 @@ fn emit_expr(
     Index(recv, idx) =>
       match idx {
         Range(s_opt, e_opt, inc) => {
-          match e_opt {
+          let rt = resolve_alias_type(infer_expr_type(recv, ctx), ctx)
+          let use_view = match rt {
+            @ir.Str | @ir.Named("std.bytes.Bytes", _) |
+            @ir.Named("std.bytes.BytesBuf", _) => false
+            _ => true
+          }
+          if use_view {
+            emit_operand_expr(buf, recv, indent, ctx)
+            buf.write_string(".mut_view(start=@runtime.to_i32(")
+            match s_opt {
+              Some(s) => emit_expr(buf, s, indent, ctx)
+              None => buf.write_char('0')
+            }
+            buf.write_string(")")
+            match e_opt {
+              Some(e) => {
+                buf.write_string(", end=@runtime.to_i32(")
+                emit_expr(buf, e, indent, ctx)
+                if inc {
+                  buf.write_string(" + 1")
+                }
+                buf.write_string(")")
+              }
+              None => ()
+            }
+            buf.write_char(')')
+          } else {
+            match e_opt {
             Some(e) => {
               buf.write_string("@runtime.slice(")
               emit_expr(buf, recv, indent, ctx)
@@ -6387,6 +8584,7 @@ fn emit_expr(
                 None => buf.write_char('0')
               }
               buf.write_string(").to_int())")
+            }
             }
           }
         }
@@ -6462,7 +8660,7 @@ fn emit_expr(
       }
       buf.write_char(']')
     }
-    ArrayRepeat(val, len) => {
+    ArrayRepeat(val, len) =>
       if is_plain_struct_type(infer_expr_type(val, ctx), ctx) {
         buf.write_string("FixedArray::makei((")
         emit_expr(buf, len, indent, ctx)
@@ -6470,13 +8668,17 @@ fn emit_expr(
         emit_expr(buf, val, indent, ctx)
         buf.write_string(")._bmoon_copy() })")
       } else {
+        let elem_ty = infer_expr_type(val, ctx)
         buf.write_string("FixedArray::make((")
         emit_expr(buf, len, indent, ctx)
         buf.write_string(").to_int(), ")
-        emit_expr(buf, val, indent, ctx)
+        if elem_ty != @ir.Infer {
+          emit_expr_with_hint(buf, val, elem_ty, indent, ctx, false)
+        } else {
+          emit_expr(buf, val, indent, ctx)
+        }
         buf.write_char(')')
       }
-    }
     ListComp(body, pat, iter, guard_opt) => {
       buf.write_string("{ let _out = []; for ")
       emit_pattern(buf, pat, ctx)
@@ -6568,6 +8770,71 @@ fn emit_expr(
         }
         _ => ()
       }
+      if name.has_prefix(".") && spread is None {
+        let mut variant = name
+        while variant.has_prefix(".") {
+          variant = str_slice(variant, 1, variant.length())
+        }
+        let found_en : Ref[String] = Ref("")
+        let match_count : Ref[Int32] = Ref(0)
+        ctx.enum_variants.each(fn(en, vs) {
+          if vs.contains(variant) {
+            match ctx.enum_variant_record_fields.get(en + "::" + variant) {
+              Some(rfs) =>
+                if rfs.length() == fields.length() {
+                  let mut all_ok = true
+                  for f in fields {
+                    if !rfs.contains(f.0) {
+                      all_ok = false
+                    }
+                  }
+                  if all_ok {
+                    found_en.val = en
+                    match_count.val = match_count.val + 1
+                  }
+                }
+              None => ()
+            }
+          }
+        })
+        if match_count.val == 0 && ctx.expr_enum_hint.val.length() > 0 {
+          match ctx.enum_variants.get(ctx.expr_enum_hint.val) {
+            Some(vs) =>
+              if vs.contains(variant) {
+                found_en.val = ctx.expr_enum_hint.val
+                match_count.val = 1
+              }
+            None => ()
+          }
+        }
+        if match_count.val == 1 {
+          buf.write_string(escape_type_name(found_en.val))
+          buf.write_string("::")
+          buf.write_string(variant)
+          if fields.length() > 0 {
+            buf.write_char('(')
+            for i = 0; i < fields.length(); i = i + 1 {
+              if i > 0 {
+                buf.write_string(", ")
+              }
+              let fname = fields[i].0
+              buf.write_string(escape_ident(fname))
+              buf.write_char('=')
+              match fields[i].1 {
+                Some(v) => emit_expr(buf, v, indent, ctx)
+                None => {
+                  buf.write_string(escape_ident(fname))
+                  if ctx.ref_params.contains(fname) {
+                    buf.write_string(".val")
+                  }
+                }
+              }
+            }
+            buf.write_char(')')
+          }
+          return
+        }
+      }
       let struct_qname = if name == "std.time.Date" {
         "@runtime.TimeDate"
       } else if name == "std.text.Decoded" {
@@ -6634,12 +8901,38 @@ fn emit_expr(
               None => @ir.Infer
             }
             let vty = infer_expr_type(v, ctx)
-            if field_ty == @ir.Array(@ir.U8) &&
-              (vty == @ir.Str ||
+            if (match field_ty {
+                @ir.Slice(_) => true
+                _ => false
+              }) {
+              match field_ty {
+                @ir.Slice(elem) if elem == @ir.U8 => {
+                  buf.write_string("@runtime.to_byte_view(")
+                  emit_expr(buf, v, indent, ctx)
+                  buf.write_char(')')
+                }
+                _ => {
+                  match (v, vty) {
+                    (@ir.BytesLit(_), _) | (_, @ir.Str) => {
+                      buf.write_string("@runtime.to_byte_array(")
+                      emit_expr(buf, v, indent, ctx)
+                      buf.write_string(").mut_view()")
+                    }
+                    _ => {
+                      emit_expr_with_hint(buf, v, field_ty, indent, ctx, false)
+                      buf.write_string(".mut_view()")
+                    }
+                  }
+                }
+              }
+            } else if field_ty == @ir.Array(@ir.U8) &&
+              (
+                vty == @ir.Str ||
                 (match v {
                   @ir.BytesLit(_) => true
                   _ => false
-                })) {
+                })
+              ) {
               buf.write_string("@runtime.to_byte_array(")
               emit_expr(buf, v, indent, ctx)
               buf.write_char(')')
@@ -6840,13 +9133,19 @@ fn emit_expr(
         emit_indent(buf, indent)
         buf.write_string("} catch {\n")
         match ctx.cur_fn_ret_type {
-          @ir.Named("Result", [_, @ir.Named(err_name, _)]) if ctx.error_types.contains(err_name) => {
+          @ir.Named("Result", [_, @ir.Named(err_name, _)]) if ctx.error_types.contains(
+              err_name,
+            ) => {
             let ename = escape_type_name(err_name)
             emit_indent(buf, indent + 1)
             if ctx.error_has_payload.contains(err_name) {
-              buf.write_string(ename + "::" + ename + "(..) as _e => Result::Err(_e)\n")
+              buf.write_string(
+                ename + "::" + ename + "(..) as _e => Result::Err(_e)\n",
+              )
             } else {
-              buf.write_string(ename + "::" + ename + " as _e => Result::Err(_e)\n")
+              buf.write_string(
+                ename + "::" + ename + " as _e => Result::Err(_e)\n",
+              )
             }
             emit_indent(buf, indent + 1)
             buf.write_string("_ => abort(\"uncaught error\")\n")
@@ -6950,17 +9249,18 @@ fn emit_expr(
             buf.write_string(")\n")
           }
           _ => {
-            let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true }
+            let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true, }
             emit_block_stmts(buf, body, indent + 1, tc_body_ctx)
           }
         }
       } else {
-        let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true }
+        let tc_body_ctx : EmitCtx = { ..ctx, in_try_catch: true, }
         emit_block_stmts(buf, body, indent + 1, tc_body_ctx)
       }
       emit_indent(buf, indent)
       buf.write_string("} catch {\n")
       let mut has_catch_all = false
+      let caught_errors = error_list_block(body, ctx)
       for arm in arms {
         emit_indent(buf, indent + 1)
         let is_reraise = match arm.body {
@@ -6985,6 +9285,57 @@ fn emit_expr(
           }
         } else {
           let arm_undo : Array[(String, @ir.TypeRef?)] = []
+          let custom_en : String? = match arm.pat {
+            Some(PatIdent(ename, _)) if !starts_with_upper(ename) => {
+              let custom : Array[String] = []
+              if caught_errors.length() == 1 {
+                let err = caught_errors[0]
+                if ctx.error_types.contains(err) &&
+                  (ctx.enum_variants.contains(err) ||
+                  ctx.struct_defs.contains(err)) {
+                  custom.push(err)
+                }
+              }
+              if custom.length() == 1 { Some(custom[0]) } else { None }
+            }
+            _ => None
+          }
+          match custom_en {
+            Some(en) => {
+              let ename = match arm.pat {
+                Some(PatIdent(n, _)) => n
+                _ => "_"
+              }
+              let variants = match ctx.enum_variants.get(en) {
+                Some(vs) => vs
+                None => [en]
+              }
+              let esc_en = escape_type_name(en)
+              for i = 0; i < variants.length(); i = i + 1 {
+                if i > 0 {
+                  emit_indent(buf, indent + 1)
+                }
+                let vn = variants[i]
+                buf.write_string(esc_en)
+                buf.write_string("::")
+                buf.write_string(
+                  if ctx.enum_variants.contains(en) { vn } else { esc_en },
+                )
+                if ctx.enum_variant_has_payload.contains(en + "::" + vn) ||
+                  (vn == en && ctx.error_has_payload.contains(en)) {
+                  buf.write_string("(..)")
+                }
+                buf.write_string(" as ")
+                buf.write_string(escape_ident(ename))
+                buf.write_string(" => ")
+                emit_expr(buf, arm.body, indent + 1, ctx)
+                buf.write_char('\n')
+              }
+              has_catch_all = false
+              continue
+            }
+            None => ()
+          }
           match arm.pat {
             Some(PatWildcard) => {
               has_catch_all = true
@@ -6993,11 +9344,17 @@ fn emit_expr(
             Some(PatIdent(ename, _)) => {
               if !starts_with_upper(ename) {
                 has_catch_all = true
+                let catch_ty = if caught_errors.length() == 1 &&
+                  ctx.error_types.contains(caught_errors[0]) {
+                  @ir.Named(caught_errors[0], [])
+                } else {
+                  @ir.Named("__bmoon_catch_err__", [])
+                }
                 scoped_var_set(
                   ctx.var_types,
                   arm_undo,
                   ename,
-                  @ir.Named("__bmoon_catch_err__", []),
+                  catch_ty,
                 )
               }
               emit_pattern(buf, arm.pat.unwrap(), ctx)
@@ -7036,11 +9393,21 @@ fn emit_expr(
         }) {
         buf.write_string("(match ")
         emit_expr(buf, inner, indent, ctx)
-        buf.write_string(" { Some(_v) => Result::Ok(_v); None => Result::Err(()) })")
+        buf.write_string(
+          " { Some(_v) => Result::Ok(_v); None => Result::Err(()) })",
+        )
       } else {
         buf.write_string("(try { Ok(")
         emit_expr(buf, inner, indent, ctx)
-        buf.write_string(") } catch { _e => Err(_e) })")
+        buf.write_string(") } catch {\n")
+        let errs = error_list_expr(inner, ctx)
+        let err_en = if errs.length() == 1 { Some(errs[0]) } else { None }
+        if !emit_custom_result_catch(buf, indent + 1, ctx, err_en) {
+          emit_indent(buf, indent + 1)
+          buf.write_string("_e => Result::Err(_e)\n")
+        }
+        emit_indent(buf, indent)
+        buf.write_string("})")
       }
     Raise(inner) => {
       buf.write_string("raise ")
@@ -7070,18 +9437,15 @@ fn emit_expr(
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
             buf.write_string(" { Some(_v) => _v; None => ")
-            emit_early_return(
-              buf,
-              Some(@ir.EnumCtor("", "None")),
-              indent,
-              ctx,
-            )
+            emit_early_return(buf, Some(@ir.EnumCtor("", "None")), indent, ctx)
             buf.write_string(" })")
           }
           @ir.Option(_) => {
             buf.write_string("(match ")
             emit_expr(buf, inner, indent, ctx)
-            buf.write_string(" { Some(_v) => _v; None => raise @runtime.not_found_err() })")
+            buf.write_string(
+              " { Some(_v) => _v; None => raise @runtime.not_found_err() })",
+            )
           }
           _ => emit_expr(buf, inner, indent, ctx)
         }
@@ -7092,32 +9456,33 @@ fn emit_expr(
           let lt = resolve_alias_type(infer_expr_type(lhs, ctx), ctx)
           let rt = resolve_alias_type(infer_expr_type(rhs, ctx), ctx)
           let same_or_infer = lt == rt || lt == @ir.Infer || rt == @ir.Infer
-          let showable = same_or_infer && (match lt {
-            @ir.Str
-            | @ir.Bool
-            | @ir.I32
-            | @ir.I64
-            | @ir.U32
-            | @ir.U64
-            | @ir.U16
-            | @ir.U8
-            | @ir.F64
-            | @ir.F32 => true
-            _ =>
-              match rt {
-                @ir.Str
-                | @ir.Bool
-                | @ir.I32
-                | @ir.I64
-                | @ir.U32
-                | @ir.U64
-                | @ir.U16
-                | @ir.U8
-                | @ir.F64
-                | @ir.F32 => true
-                _ => false
-              }
-          })
+          let showable = same_or_infer &&
+            (match lt {
+              @ir.Str
+              | @ir.Bool
+              | @ir.I32
+              | @ir.I64
+              | @ir.U32
+              | @ir.U64
+              | @ir.U16
+              | @ir.U8
+              | @ir.F64
+              | @ir.F32 => true
+              _ =>
+                match rt {
+                  @ir.Str
+                  | @ir.Bool
+                  | @ir.I32
+                  | @ir.I64
+                  | @ir.U32
+                  | @ir.U64
+                  | @ir.U16
+                  | @ir.U8
+                  | @ir.F64
+                  | @ir.F32 => true
+                  _ => false
+                }
+            })
           if showable {
             let cond_buf = StringBuilder()
             emit_expr(cond_buf, inner, indent, ctx)
@@ -7182,7 +9547,9 @@ fn emit_expr(
         buf.write_string(escape_ident(params[i].name))
         if params[i].ty != @ir.Infer {
           buf.write_string(" : ")
-          buf.write_string(emit_type_with_imports(params[i].ty, ctx.pkg_imports))
+          buf.write_string(
+            emit_type_with_imports(params[i].ty, ctx.pkg_imports),
+          )
         }
       }
       buf.write_char(')')
@@ -7201,6 +9568,9 @@ fn emit_expr(
         in_try_catch: false,
         loop_defer_depth: 0,
         active_defers: [],
+      }
+      if expr_can_raise(body, closure_ctx) {
+        buf.write_string(" raise")
       }
       match body {
         BlockExpr(blk) => {
@@ -7299,7 +9669,10 @@ fn emit_expr(
       buf.write_string("while ")
       emit_expr(buf, cond, indent, ctx)
       buf.write_string(" {\n")
-      let we_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let we_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_block_stmts(buf, body, indent + 1, we_ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
@@ -7310,14 +9683,20 @@ fn emit_expr(
       buf.write_string(" in ")
       emit_expr(buf, iter, indent, ctx)
       buf.write_string(" {\n")
-      let fe_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let fe_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_block_stmts(buf, body, indent + 1, fe_ctx)
       emit_indent(buf, indent)
       buf.write_char('}')
     }
     LoopExpr(_, body) => {
       buf.write_string("while true {\n")
-      let le_ctx : EmitCtx = { ..ctx, loop_defer_depth: ctx.active_defers.length() }
+      let le_ctx : EmitCtx = {
+        ..ctx,
+        loop_defer_depth: ctx.active_defers.length(),
+      }
       emit_block_stmts(buf, body, indent + 1, le_ctx)
       emit_indent(buf, indent)
       buf.write_string("} nobreak { abort(\"unreachable\") }")
@@ -7346,13 +9725,9 @@ fn expr_may_have_side_effect(e : @ir.Expr) -> Bool {
 }
 
 ///|
-fn emit_loop_defers(buf : StringBuilder, indent : Int, ctx : EmitCtx) -> Unit {
+fn emit_loop_defers(buf : StringBuilder, indent : Int32, ctx : EmitCtx) -> Unit {
   if ctx.active_defers.length() > ctx.loop_defer_depth {
-    let defer_ctx : EmitCtx = {
-      ..ctx,
-      active_defers: [],
-      loop_defer_depth: 0,
-    }
+    let defer_ctx : EmitCtx = { ..ctx, active_defers: [], loop_defer_depth: 0, }
     let mut di = ctx.active_defers.length() - 1
     while di >= ctx.loop_defer_depth {
       emit_indent(buf, indent)

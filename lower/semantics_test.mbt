@@ -53,7 +53,7 @@ test "move erases ownership while nested types and effects keep their roles" {
   assert_eq(f.params.map(p => p.ty), [
     Array(Option(U8)),
     FixedArray(U8, "16"),
-    Fn([Array(U8)], I64, ["Clock"], ["Bad"]),
+    Fn([Slice(U8)], I64, ["Clock"], ["Bad"]),
   ])
   assert_eq(f.ret_type, Array(Option(U8)))
   assert_eq(f.body, Some({ stmts: [ExprStmt(Var("data"))], }))
@@ -233,7 +233,7 @@ test "reference spelling, singleton tuples and callback effects survive parsing 
     U8,
     Tuple([U16]),
     U16,
-    Fn([Str, Array(U8)], Option(U32), ["Clock"], ["Bad"]),
+    Fn([Str, Slice(U8)], Option(U32), ["Clock"], ["Bad"]),
   ])
 }
 

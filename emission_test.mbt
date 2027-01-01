@@ -390,7 +390,9 @@ test "string ordering, byte equality and shift counts use their own conversions"
     "v == @runtime.to_byte_array(s)", "@runtime.to_byte_array(s) != v", "v == @runtime.to_byte_array(b\"Ab\")",
     "@runtime.to_byte_array(b\"Ab\") != v",
   ])
-  assert_true(code.contains("(x << @runtime.to_i32(n)) | (x >> 24)"))
+  assert_true(
+    code.contains("(x << @runtime.to_i32(n)) | (x >> @runtime.to_i32(24))"),
+  )
 }
 
 ///|
@@ -425,4 +427,112 @@ test "std.slice.to_vec preserves non-byte fixed array element types" {
   assert_true(code.contains("@runtime.to_byte_array(b)"))
   assert_true(code.contains("@runtime.to_byte_array(c_BYTES)"))
   assert_true(code.contains("v.copy()"))
+}
+
+///|
+test "match returning slice literals coerces every arm through a view" {
+  let source =
+    #|namespace slices
+    #|pub fn pick(c: bool) -> [i32] {
+    #|  match c { true => [1, 2], false => [3, 4] }
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("[1, 2].mut_view()"))
+  assert_true(code.contains("[3, 4].mut_view()"))
+}
+
+///|
+test "catch binding stays catch-all when direct fail mixes with known call errors" {
+  let source =
+    #|namespace errors
+    #|error ErrA { a: i32 }
+    #|error ErrB { b: i32 }
+    #|fn may_a() fails { ErrA } { fail ErrA { a: 1 } }
+    #|pub fn f(flag: bool) -> i32 {
+    #|  try { if flag { may_a()? } else { fail ErrB { b: 2 } }; 1 }
+    #|  catch { e => { let _ = e; 0 } }
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("e => {"))
+  assert_false(code.contains("ErrA::ErrA as e"))
+}
+
+///|
+test "for mut writeback covers field mutations and copy_from_slice owns views" {
+  let source =
+    #|namespace slices
+    #|struct P { x: i32 }
+    #|pub fn bump(ps: Vec<P>) -> i32 {
+    #|  for mut p in ps { p.x = p.x + 1 }
+    #|  ps[0].x
+    #|}
+    #|pub fn copy_u64(dst: Vec<u64>, src: [u64]) -> Unit {
+    #|  std.buf.copy_from_slice<u64>(mut dst, 0u64, src, 0u64, 2u64)
+    #|}
+    #|pub fn view_mut(b: Vec<u8>) -> [u8] { std.buf.slice_u8_mut(mut b, 0u64, 2u64) }
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("_bmoon_iter[_bmoon_i] = p"))
+  assert_true(code.contains("(src).to_owned()"))
+  assert_true(code.contains("b.mut_view(start="))
+}
+
+///|
+test "byte-view equality and slice arguments preserve aliasing across functions, enums and closures" {
+  let source =
+    #|namespace audit
+    #|struct P { x: i32 }
+    #|enum E { A }
+    #|pub fn eq_u8_str(a: [u8], b: str) -> bool { a == b }
+    #|pub fn eq_u8_bytes(a: [u8], b: str) -> bool { a != b }
+    #|pub fn bump(xs: [i32]) -> i32 {
+    #|  for mut x in xs { x = x + 1 }
+    #|  xs[0]
+    #|}
+    #|pub fn caller_slice() -> i32 {
+    #|  let a = [1, 2, 3].to_vec()
+    #|  let s: [i32] = a[0..2]
+    #|  let _ = bump(s)
+    #|  a[0]
+    #|}
+    #|pub fn E::first(self: E, xs: [i32]) -> i32 { xs[0] }
+    #|pub fn enum_call() -> i32 { E::A.first([1, 2]) }
+    #|pub fn closure_call() -> i32 {
+    #|  let f = |xs: [i32]| -> i32 { xs[0] }
+    #|  f([1, 2])
+    #|}
+    #|pub fn nested(ps: Vec<P>) -> i32 {
+    #|  for mut p in ps { if p.x > 0 { p.x = p.x + 1 } }
+    #|  ps[0].x
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("(@runtime.bytes_eq(a, b))"))
+  assert_true(code.contains("(!(@runtime.bytes_eq(a, b)))"))
+  assert_true(code.contains("bump__bmoon_view(s)"))
+  assert_false(code.contains("to_owned()"))
+  assert_true(code.contains("E::A.first([1, 2].mut_view())"))
+  assert_true(code.contains("f([1, 2].mut_view())"))
+  assert_true(code.contains("_bmoon_iter[_bmoon_i] = p"))
+}
+
+///|
+test "enum-typed receivers and slice-function values resolve to view signatures" {
+  let source =
+    #|namespace audit2
+    #|enum E { A }
+    #|impl E { fn first(self, xs: [i32]) -> i32 { xs[0] } }
+    #|pub fn enum_var() -> i32 {
+    #|  let e = E::A
+    #|  e.first([1, 2])
+    #|}
+    #|pub fn bump(xs: [i32]) -> i32 { xs[0] }
+    #|pub fn apply(f: fn([i32]) -> i32, xs: [i32]) -> i32 { f(xs) }
+    #|pub fn use_fp() -> i32 { apply(bump, [1, 2]) }
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("e.first([1, 2].mut_view())"))
+  assert_true(code.contains("apply__bmoon_view(bump__bmoon_view, [1, 2].mut_view())"))
 }

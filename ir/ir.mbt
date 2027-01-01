@@ -159,6 +159,7 @@ pub(all) enum TypeRef {
   Str
   Never
   Array(TypeRef)
+  Slice(TypeRef)
   FixedArray(TypeRef, String)
   Tuple(Array[TypeRef])
   Option(TypeRef)

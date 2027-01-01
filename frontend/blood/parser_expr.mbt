@@ -101,10 +101,13 @@ fn Parser::parse_stmt(self : Parser) -> Stmt {
       } else {
         None
       }
+      let saved_else_pos = self.pos
+      self.skip_newlines()
       let else_block : Block? = if self.peek().kind == Ident("else") {
         let _ = self.advance()
         Some(self.parse_block())
       } else {
+        self.pos = saved_else_pos
         None
       }
       if self.peek().kind == Semi {
