@@ -7,6 +7,7 @@ import {
   BLOOD_OFFICIAL_PKG_PIN,
   collectPackageInputs,
   countBloodTests,
+  evaluateGate,
   isProductionBlood,
   isUpstreamTestBlood,
   parseMoonCheckOutput,
@@ -49,4 +50,26 @@ test('parseMoonCheckOutput separates errors, warnings and codes', () => {
   assert.equal(parsed.errors, 3);
   assert.equal(parsed.warnings, 1);
   assert.deepEqual(parsed.codes, { '4021': 2, '4014': 1 });
+});
+
+test('gate modes enforce pinned source and staged requirements', () => {
+  const plan = {
+    source_pinned: true,
+    packages: {
+      cbor: {
+        production: {
+          bmoon_check: { status: 'PASS' },
+          transpile: { status: 'PASS' },
+          moon_check: { native: { status: 'FAIL' } },
+        },
+      },
+    },
+  };
+  assert.equal(evaluateGate(plan, 'report', ['cbor'], ['native']).ok, true);
+  assert.equal(evaluateGate(plan, 'check', ['cbor'], ['native']).ok, true);
+  assert.equal(evaluateGate(plan, 'require', ['cbor'], ['native']).ok, false);
+  assert.deepEqual(evaluateGate(plan, 'require', ['cbor'], ['native']).failures, ['cbor:moon-check:native']);
+  plan.source_pinned = false;
+  assert.equal(evaluateGate(plan, 'check', ['cbor'], ['native']).ok, false);
+  assert.deepEqual(evaluateGate(plan, 'check', ['cbor'], ['native']).failures, ['source-unpinned']);
 });

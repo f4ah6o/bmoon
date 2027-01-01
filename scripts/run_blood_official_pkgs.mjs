@@ -116,7 +116,11 @@ function verifySourcePin(bloodSrc, allowUnpinned) {
   const r = run('git', ['-C', bloodSrc, 'rev-parse', 'HEAD'], { timeoutMs: 30000 });
   if (r.status === 0) {
     const sha = r.stdout.trim();
-    return { pin: BLOOD_OFFICIAL_PKG_PIN, ref: BLOOD_OFFICIAL_PKG_REF, source_sha: sha, pinned: sha === BLOOD_OFFICIAL_PKG_PIN };
+    const pinned = sha === BLOOD_OFFICIAL_PKG_PIN;
+    if (!pinned && !allowUnpinned) {
+      throw new Error('Blood source SHA mismatch: expected ' + BLOOD_OFFICIAL_PKG_PIN + ', got ' + sha + '; pass --allow-unpinned-source only for local inspection');
+    }
+    return { pin: BLOOD_OFFICIAL_PKG_PIN, ref: BLOOD_OFFICIAL_PKG_REF, source_sha: sha, pinned };
   }
   if (!allowUnpinned) {
     throw new Error('Blood source is not a git checkout; pass --allow-unpinned-source only for local baseline inspection');
@@ -137,7 +141,7 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
       upstream_tests: '*_tests.blood collected in a separate lane; excluded from production totals',
     },
     packages: {},
-    totals: { production_files: 0, production_functions: 0, production_errors: 0, production_warnings: 0, by_target: {}, test_files: 0, tests: 0 },
+    totals: { production_files: 0, production_functions: 0, production_errors_sum_across_targets: 0, production_warnings_sum_across_targets: 0, by_target: {}, test_files: 0, tests: 0 },
   };
   for (const pkg of packages) {
     const srcPkg = path.join(bloodSrc, 'pkg', pkg);
@@ -224,15 +228,40 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
       const t = targetResults[target];
       if (!plan.totals.by_target[target]) plan.totals.by_target[target] = { errors: 0, warnings: 0 };
       if (t) {
-        plan.totals.production_errors += t.errors;
-        plan.totals.production_warnings += t.warnings;
+        plan.totals.production_errors_sum_across_targets += t.errors;
+        plan.totals.production_warnings_sum_across_targets += t.warnings;
         plan.totals.by_target[target].errors += t.errors;
         plan.totals.by_target[target].warnings += t.warnings;
       }
     }
   }
-  if (!keepWork) plan.work_root_removed = true;
+  plan.work_root_removed = false;
   return plan;
+}
+
+export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_TARGETS) {
+  const failures = [];
+  if (mode === 'report') return { ok: true, mode, failures };
+  if (!['check', 'require'].includes(mode)) {
+    failures.push('unknown-mode:' + mode);
+    return { ok: false, mode, failures };
+  }
+  if (!plan.source_pinned) failures.push('source-unpinned');
+  for (const pkg of packages) {
+    const p = plan.packages[pkg];
+    if (!p) {
+      failures.push(pkg + ':missing');
+      continue;
+    }
+    if (p.production.bmoon_check.status !== 'PASS') failures.push(pkg + ':bmoon-check');
+    if (p.production.transpile.status !== 'PASS') failures.push(pkg + ':transpile');
+    if (mode === 'require') {
+      for (const t of targets) {
+        if (p.production.moon_check[t]?.status !== 'PASS') failures.push(pkg + ':moon-check:' + t);
+      }
+    }
+  }
+  return { ok: failures.length === 0, mode, failures };
 }
 
 function parseArgs(argv) {
@@ -250,7 +279,7 @@ function parseArgs(argv) {
     else if (a === '--allow-unpinned-source') opts.allowUnpinned = true;
     else if (a === '--mode') opts.mode = val();
     else if (a === '--blood-bin') opts.bloodBin = val();
-    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|require] [--blood-bin <blood>]'); process.exit(0); }
+    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>]'); process.exit(0); }
     else throw new Error('unknown argument: ' + a);
   }
   if (!opts.bloodSrc) throw new Error('--blood-src or BLOOD_SRC is required');
@@ -265,6 +294,7 @@ function main() {
   const workRoot = path.resolve(opts.workRoot || temp);
   try {
     const plan = buildPlan({ bloodSrc: opts.bloodSrc, outDir, workRoot, packages: opts.packages, targets: opts.targets, keepWork: opts.keepWork, allowUnpinned: opts.allowUnpinned });
+    plan.work_root_removed = !opts.keepWork && workRoot === temp;
     plan.moon_version = (run('moon', ['version', '--all'], { timeoutMs: 30000 }).stdout || '').trim();
     plan.blood_bin = opts.bloodBin || null;
     plan.blood_bin_sha256 = opts.bloodBin && fs.existsSync(opts.bloodBin) ? sha256File(opts.bloodBin) : null;
@@ -283,27 +313,17 @@ function main() {
       const parts = Object.entries(p.production.moon_check).map(([t, r]) => t + '=' + r.status + '(' + r.errors + ' errors)').join(' ');
       console.log('OFFICIAL_PKG ' + pkg + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(COLLECTED_NOT_RUN)');
     }
-    console.log('OFFICIAL_TOTALS production_files=' + plan.totals.production_files + ' production_functions=' + plan.totals.production_functions + ' production_errors=' + plan.totals.production_errors + ' production_warnings=' + plan.totals.production_warnings + ' upstream_test_files=' + plan.totals.test_files + ' upstream_tests=' + plan.totals.tests);
+    console.log('OFFICIAL_TOTALS production_files=' + plan.totals.production_files + ' production_functions=' + plan.totals.production_functions + ' production_errors_sum_across_targets=' + plan.totals.production_errors_sum_across_targets + ' production_warnings_sum_across_targets=' + plan.totals.production_warnings_sum_across_targets + ' upstream_test_files=' + plan.totals.test_files + ' upstream_tests=' + plan.totals.tests);
     for (const target of opts.targets) {
       const t = plan.totals.by_target[target] || { errors: 0, warnings: 0 };
       console.log('OFFICIAL_TARGET ' + target + ' errors=' + t.errors + ' warnings=' + t.warnings);
     }
-    if (opts.mode === 'require') {
-      const failed = [];
-      for (const pkg of opts.packages) {
-        const p = plan.packages[pkg];
-        if (p.production.bmoon_check.status !== 'PASS') failed.push(pkg + ':bmoon-check');
-        if (p.production.transpile.status !== 'PASS') failed.push(pkg + ':transpile');
-        for (const t of opts.targets) {
-          if (p.production.moon_check[t]?.status !== 'PASS') failed.push(pkg + ':moon-check:' + t);
-        }
-      }
-      if (failed.length > 0) {
-        console.error('OFFICIAL_REQUIRE_FAIL ' + failed.join(','));
-        process.exitCode = 1;
-      } else {
-        console.log('OFFICIAL_REQUIRE_PASS packages=' + opts.packages.length + ' targets=' + opts.targets.length);
-      }
+    const gate = evaluateGate(plan, opts.mode, opts.packages, opts.targets);
+    if (!gate.ok) {
+      console.error('OFFICIAL_GATE_FAIL mode=' + opts.mode + ' failures=' + gate.failures.join(','));
+      process.exitCode = 1;
+    } else if (opts.mode !== 'report') {
+      console.log('OFFICIAL_GATE_PASS mode=' + opts.mode + ' packages=' + opts.packages.length + ' targets=' + opts.targets.length);
     }
   } finally {
     if (!opts.keepWork) fs.rmSync(temp, { recursive: true, force: true });

@@ -86,7 +86,8 @@ node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --bl
 
 # Official Blood v0.0.30 package reproduction (production lane + separate upstream-test lane)
 node --test scripts/run_blood_official_pkgs_test.mjs
-node scripts/run_blood_official_pkgs.mjs --blood-src /tmp/blood-official --mode report
+node scripts/run_blood_official_pkgs.mjs --blood-src /tmp/blood-official \
+  --out-dir /tmp/blood-official-out --out-json /tmp/blood-official.json --mode report
 ```
 
 See [docs/blood-official-pkgs.md](docs/blood-official-pkgs.md) for the pinned

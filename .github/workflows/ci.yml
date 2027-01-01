@@ -878,7 +878,7 @@ jobs:
             --out-dir /tmp/blood-official-out \
             --out-json /tmp/blood-official.json \
             --blood-bin /tmp/blood-official-bin/blood \
-            --mode report | tee /tmp/blood-official-summary.log
+            --mode check | tee /tmp/blood-official-summary.log
 
       - name: Upload official package reproduction report
         if: always()
@@ -939,6 +939,5 @@ jobs:
             /tmp/blood-browser-drift-test262/summary.json
             /tmp/blood-browser-drift-test262/timeout_reverify.json
           retention-days: 14
-
 
 

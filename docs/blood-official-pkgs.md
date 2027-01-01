@@ -33,6 +33,7 @@ node scripts/run_blood_official_pkgs.mjs \
   --blood-src /tmp/blood-official \
   --out-dir /tmp/blood-official-out \
   --out-json /tmp/blood-official.json \
+  --blood-bin /tmp/blood-official-bin/blood \
   --mode report
 
 # Later integration gate: fail unless all selected targets type-check
@@ -40,12 +41,20 @@ node scripts/run_blood_official_pkgs.mjs \
   --blood-src /tmp/blood-official \
   --out-dir /tmp/blood-official-out \
   --out-json /tmp/blood-official.json \
+  --blood-bin /tmp/blood-official-bin/blood \
   --mode require
 ```
 
 The JSON report contains the pinned SHA, per-file SHA-256, bmoon check and
 transpile summaries, per-target MoonBit error counts and codes, log paths, and
 the separate upstream-test inventory.
+
+The script runs all four targets by default and prints one `OFFICIAL_TARGET`
+line per target. `totals.by_target` holds per-target counts;
+`totals.production_errors_sum_across_targets` is their sum. The table below is
+the **native** count (1,849), not the four-target sum (7,396). `--mode check`
+requires a pinned source plus passing bmoon check/transpile; `--mode require`
+additionally requires every selected MoonBit target to type-check.
 
 ## Baseline at bmoon `42e7322` (#61 follow-up)
 
@@ -60,9 +69,10 @@ HEAD:
 | `pkg/lz4` | 4 | 64 | 155 | 155 |
 | **Total** | **28** | **779** | **1,849** | **1,849** |
 
-The CBOR count differs from the #61 record because codegen changed after #61
-was recorded; the total is unchanged. JS, wasm, and wasm-gc currently report
-the same error counts as native.
+At base `42e7322` the same script already reproduces 397 / 1,297 / 155, so
+#61's recorded 391 / 1,303 values are not reproducible at that base. They
+remain historical until PR⑥ updates the benchmark metadata. JS, wasm, and
+wasm-gc currently report the same error counts as native.
 
 Upstream-test inventory (separate lane, not part of the production totals):
 
