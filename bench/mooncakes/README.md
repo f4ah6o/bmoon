@@ -44,6 +44,7 @@ verification, and speed-ratio publication are `NOT_RUN`/`BLOCKED`; no numbers ar
 results JSON records each candidate in `deferred_candidates` with the pinned SHA, preflight
 evidence, correctness contract (CBOR RFC 8949 deterministic byte equality, TOML normalized output
 equality, LZ4 mutual encode/decode equality), and null `speed_ratio_pct` / `time_ratio_x`. The
-official-package negative control injects a wrong answer per domain and asserts the comparator
-suppresses the ratio; the dashboard renders these entries in the excluded/deferred candidates
-table.
+official-package negative control feeds a wrong domain output record (CBOR `HEX`, TOML
+`NORM_HASH`, LZ4 `ROUNDTRIP_HASH`) through `verifyPairOutputs` / `evaluateMooncakesPair` and
+asserts the ratio is suppressed; full correctness verification remains `NOT_RUN` until binaries
+can be built. The dashboard renders these entries in the excluded/deferred candidates table.

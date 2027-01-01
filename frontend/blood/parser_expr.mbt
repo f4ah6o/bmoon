@@ -25,6 +25,9 @@ fn Parser::parse_block(self : Parser) -> Block {
     return { stmts: [], span: open_tok.span }
   }
   let _ = self.advance()
+  // Patterns inside a block are never ambiguous with the enclosing if/while then-block.
+  let saved_cond_ctx = self.cond_ctx
+  self.cond_ctx = 0
   let stmts : Array[Stmt] = []
   while true {
     self.skip_newlines_and_semis()
@@ -43,6 +46,7 @@ fn Parser::parse_block(self : Parser) -> Block {
       let _ = self.advance()
     }
   }
+  self.cond_ctx = saved_cond_ctx
   { stmts, span: open_tok.span }
 }
 
@@ -87,7 +91,7 @@ fn Parser::parse_stmt(self : Parser) -> Stmt {
       } else {
         false
       }
-      let pat = self.parse_pattern()
+      let pat = self.parse_pattern_unambiguous()
       let ty : TypeExpr? = if self.peek().kind == Colon {
         let _ = self.advance()
         Some(self.parse_type())
@@ -236,7 +240,7 @@ fn Parser::parse_for_stmt(
   start_span : Span,
 ) -> Stmt {
   let _ = self.advance() // consume `for`
-  let pat = self.parse_pattern()
+  let pat = self.parse_pattern_unambiguous()
   // Blood allows an explicit loop-variable type (`for i: u64 in 0..n`).
   // The type is only an annotation for the reference compiler; bmoon infers it.
   if self.peek().kind == Colon {
@@ -256,6 +260,16 @@ fn Parser::parse_for_stmt(
 ///|
 fn Parser::parse_pattern(self : Parser) -> Pattern {
   self.parse_pattern_with_opts(true)
+}
+
+///|
+/// Parse a pattern in a context where `{ ... }` cannot be a then-block.
+fn Parser::parse_pattern_unambiguous(self : Parser) -> Pattern {
+  let saved = self.cond_ctx
+  self.cond_ctx = 0
+  let pat = self.parse_pattern()
+  self.cond_ctx = saved
+  pat
 }
 
 ///|
@@ -597,11 +611,16 @@ fn Parser::brace_is_struct_pattern(self : Parser) -> Bool {
   if is_field_binding {
     return true
   }
-  self.brace_followed_by_block(start)
+  let end = self.brace_end_index(start)
+  if self.brace_followed_by_block(start) {
+    return true
+  }
+  self.brace_followed_by_continuation(end) &&
+    self.brace_is_shorthand_field_list(start, end)
 }
 
 ///|
-fn Parser::brace_followed_by_block(self : Parser, start : Int) -> Bool {
+fn Parser::brace_end_index(self : Parser, start : Int) -> Int {
   let mut idx = start + 1
   let mut depth = 1
   while idx < self.tokens.length() && depth > 0 {
@@ -615,11 +634,86 @@ fn Parser::brace_followed_by_block(self : Parser, start : Int) -> Bool {
       idx = idx + 1
     }
   }
-  let mut after = idx + 1
+  idx
+}
+
+///|
+fn Parser::brace_followed_by_block(self : Parser, start : Int) -> Bool {
+  let end = self.brace_end_index(start)
+  let mut after = end + 1
   while after < self.tokens.length() && self.tokens[after].kind == Newline {
     after = after + 1
   }
   after < self.tokens.length() && self.tokens[after].kind == LBrace
+}
+
+///|
+fn Parser::brace_followed_by_continuation(self : Parser, end : Int) -> Bool {
+  let mut after = end + 1
+  while after < self.tokens.length() && self.tokens[after].kind == Newline {
+    after = after + 1
+  }
+  if after >= self.tokens.length() {
+    return false
+  }
+  match self.tokens[after].kind {
+    AmpAmp
+    | PipePipe
+    | QuestionQuestion
+    | RParen
+    | Comma
+    | FatArrow
+    | EqEq
+    | BangEq
+    | Lt
+    | Le
+    | Gt
+    | Ge
+    | Plus
+    | Minus
+    | Star
+    | Slash
+    | Percent
+    | Amp
+    | Pipe
+    | Caret
+    | Shl
+    | Shr
+    | Ident("if") => true
+    _ => false
+  }
+}
+
+///|
+fn Parser::brace_is_shorthand_field_list(self : Parser, start : Int, end : Int) -> Bool {
+  let mut idx = start + 1
+  let mut saw = false
+  let mut expect_field = true
+  while idx < end {
+    match self.tokens[idx].kind {
+      Newline => ()
+      Comma =>
+        if expect_field {
+          return false
+        } else {
+          expect_field = true
+        }
+      Ident("mut") =>
+        if !expect_field {
+          return false
+        }
+      Ident(_) =>
+        if expect_field {
+          saw = true
+          expect_field = false
+        } else {
+          return false
+        }
+      _ => return false
+    }
+    idx = idx + 1
+  }
+  saw
 }
 
 ///|
@@ -1647,7 +1741,11 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
     }
     Ident("for") => {
       let _ = self.advance()
-      let pat = self.parse_pattern()
+      let pat = self.parse_pattern_unambiguous()
+      if self.peek().kind == Colon {
+        let _ = self.advance()
+        let _ = self.parse_type()
+      }
       if self.peek().kind == Ident("in") {
         let _ = self.advance()
       }
@@ -1901,6 +1999,8 @@ fn Parser::parse_match_expr(self : Parser, start_span : Span) -> Expr {
   }
   let _ = self.advance()
   let arms : Array[MatchArm] = []
+  let saved_cond_ctx = self.cond_ctx
+  self.cond_ctx = 0
   while true {
     self.skip_newlines_and_semis()
     if self.peek().kind == RBrace {
@@ -1932,12 +2032,15 @@ fn Parser::parse_match_expr(self : Parser, start_span : Span) -> Expr {
       let _ = self.advance()
     }
   }
+  self.cond_ctx = saved_cond_ctx
   Match(scrutinee, arms, start_span)
 }
 
 ///|
 fn Parser::parse_catch_clauses(self : Parser) -> Array[CatchClause] {
   let catches : Array[CatchClause] = []
+  let saved_cond_ctx = self.cond_ctx
+  self.cond_ctx = 0
   while true {
     let saved = self.pos
     self.skip_newlines()
@@ -1959,6 +2062,7 @@ fn Parser::parse_catch_clauses(self : Parser) -> Array[CatchClause] {
       catches.push({ pat: Some(pat), body: c_body, span: c_span })
     }
   }
+  self.cond_ctx = saved_cond_ctx
   catches
 }
 
@@ -1977,6 +2081,8 @@ fn Parser::parse_catch_brace_or_arms(
   c_span : Span,
   catches : Array[CatchClause],
 ) -> Expr? {
+  let saved_cond_ctx = self.cond_ctx
+  self.cond_ctx = 0
   // Look ahead inside `{ ... }` to see if there is a top-level `=>`
   let mut idx = self.pos + 1
   let mut depth = 0
@@ -2004,7 +2110,9 @@ fn Parser::parse_catch_brace_or_arms(
     idx = idx + 1
   }
   if !has_fat_arrow {
-    return Some(BlockExpr(self.parse_block()))
+    let block = Some(BlockExpr(self.parse_block()))
+    self.cond_ctx = saved_cond_ctx
+    return block
   }
   let open_tok = self.advance() // consume `{`
   while true {
@@ -2038,6 +2146,7 @@ fn Parser::parse_catch_brace_or_arms(
     }
   }
   let _ = c_span
+  self.cond_ctx = saved_cond_ctx
   None
 }
 

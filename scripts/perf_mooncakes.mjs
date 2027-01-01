@@ -96,7 +96,25 @@ export const DEFERRED_CANDIDATES = [
         command: 'moon check --target native (unmodified generated module + runtime)',
         status: 'error',
         errors: 391,
-        codes: { '3002': 82, '4014': 35, '4015': 47, '4018': 24, '4021': 130, '4074': 38, '4139': 6 },
+        codes: {
+          '0015': 6,
+          '3002': 82,
+          '3011': 1,
+          '4010': 1,
+          '4014': 35,
+          '4015': 47,
+          '4018': 24,
+          '4021': 130,
+          '4023': 1,
+          '4032': 1,
+          '4051': 7,
+          '4074': 38,
+          '4080': 1,
+          '4087': 3,
+          '4109': 3,
+          '4122': 5,
+          '4139': 6,
+        },
       },
       correctness_contract:
         'CBOR: RFC 8949 deterministic encoding byte-for-byte equality against an independent Node.js oracle; injected wrong bytes must suppress speed ratio.',
@@ -149,7 +167,28 @@ export const DEFERRED_CANDIDATES = [
         command: 'moon check --target native (unmodified generated module + runtime)',
         status: 'error',
         errors: 1303,
-        codes: { '3002': 171, '4014': 88, '4015': 58, '4018': 152, '4021': 230, '4028': 281, '4080': 171, '4086': 107 },
+        codes: {
+          '0015': 1,
+          '3002': 171,
+          '3800': 1,
+          '4014': 88,
+          '4015': 58,
+          '4018': 152,
+          '4021': 230,
+          '4028': 281,
+          '4029': 2,
+          '4031': 1,
+          '4051': 7,
+          '4074': 20,
+          '4080': 171,
+          '4086': 107,
+          '4095': 1,
+          '4102': 2,
+          '4108': 2,
+          '4122': 1,
+          '4124': 2,
+          '4139': 5,
+        },
       },
       correctness_contract:
         'TOML: normalized output equality against an independent Node.js oracle; injected wrong normalized output must suppress speed ratio.',
@@ -202,7 +241,18 @@ export const DEFERRED_CANDIDATES = [
         command: 'moon check --target native (unmodified generated module + runtime)',
         status: 'error',
         errors: 155,
-        codes: { '3002': 8, '4014': 23, '4015': 10, '4018': 8, '4021': 44, '4028': 5, '4029': 52 },
+        codes: {
+          '3002': 8,
+          '4014': 23,
+          '4015': 10,
+          '4018': 8,
+          '4021': 44,
+          '4028': 5,
+          '4029': 52,
+          '4087': 2,
+          '4122': 2,
+          '4124': 1,
+        },
       },
       correctness_contract:
         'LZ4: mutual encode/decode equality (Blood-encoded bytes decoded by Mooncakes and vice versa) plus block/frame round-trip; injected decode mismatch must suppress speed ratio.',
@@ -226,20 +276,34 @@ export const DEFERRED_CANDIDATES = [
  */
 export function runOfficialPkgNegativeControl() {
   const domains = [
-    ['cbor', 'cbor_byte_mismatch'],
-    ['toml', 'toml_normalized_mismatch'],
-    ['lz4', 'lz4_roundtrip_mismatch'],
+    ['cbor', 'HEX', 'cbor_byte_mismatch'],
+    ['toml', 'NORM_HASH', 'toml_normalized_mismatch'],
+    ['lz4', 'ROUNDTRIP_HASH', 'lz4_roundtrip_mismatch'],
   ];
   const details = [];
-  for (const [domain, kind] of domains) {
-    const verification = { verified: false, errors: [`${kind}: injected wrong ${domain} output`] };
-    const ev = evaluateMooncakesPair({
+  for (const [domain, field, kind] of domains) {
+    const caseName = `${domain}_case`;
+    const expected = {
+      cases: { [caseName]: { [field]: 1 } },
+      summary: { ops: 1, cases: 1, checksum: '1' },
+    };
+    const good = structuredClone(expected);
+    const bad = {
+      cases: { [caseName]: { [field]: 2 } },
+      summary: { ops: 1, cases: 1, checksum: '2' },
+    };
+    const goodVer = verifyPairOutputs(good, good, expected);
+    const badVer = verifyPairOutputs(good, bad, expected);
+    const evBad = evaluateMooncakesPair({
       bmoonStats: { median: 5 },
       mooncakesStats: { median: 9 },
-      verification,
+      verification: badVer,
       opsPerBatch: 100,
     });
-    if (ev.verified || ev.speed_ratio_pct !== null || ev.time_ratio_x !== null || ev.status !== 'MISMATCH') {
+    if (!goodVer.verified) {
+      throw new Error(`Official-package negative control failed for ${domain}: valid output rejected`);
+    }
+    if (badVer.verified || evBad.speed_ratio_pct !== null || evBad.time_ratio_x !== null || evBad.status !== 'MISMATCH') {
       throw new Error(`Official-package negative control failed for ${domain}: wrong answer was not suppressed`);
     }
     details.push(`${domain}_${kind}=CAUGHT_AND_UNRANKED`);

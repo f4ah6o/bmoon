@@ -127,6 +127,8 @@ test('official Blood packages are recorded as DEFERRED with source/check/compile
     assert.equal(c.preflight.bmoon_check.errors, 0);
     assert.equal(c.preflight.generated_compile.status, 'error');
     assert.ok(c.preflight.generated_compile.errors > 0);
+    const codeSum = Object.values(c.preflight.generated_compile.codes).reduce((a, b) => a + b, 0);
+    assert.equal(codeSum, c.preflight.generated_compile.errors);
     assert.equal(c.preflight.abba_status, 'NOT_RUN');
     assert.match(c.reason, /no speed ratio is emitted/);
     assert.ok(c.preflight.correctness_contract.length > 20);
