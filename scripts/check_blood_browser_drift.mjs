@@ -2,6 +2,9 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const JS_ENGINE_COMPAT_AUTHORITY = "f4ah6o/heme/.github/workflows/test262.yml";
 
 const DEFAULT_REPO = "https://github.com/context-dot-dev/blood-browser.git";
 const DEFAULT_PINNED = "b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb";
@@ -37,8 +40,6 @@ function parseArgs(argv) {
     target: DEFAULT_TARGET,
     workDir: "/tmp/blood-browser-drift",
     outJson: "/tmp/blood_browser_drift_report.json",
-    test262Dir: null,
-    test262OutDir: "/tmp/blood-browser-drift-test262",
     allowExternalBlocker: false,
     maxNonExternalJsErrors: 0,
   };
@@ -49,8 +50,6 @@ function parseArgs(argv) {
     else if (a === "--target") opts.target = argv[++i];
     else if (a === "--work-dir") opts.workDir = argv[++i];
     else if (a === "--out-json") opts.outJson = argv[++i];
-    else if (a === "--test262-dir") opts.test262Dir = argv[++i];
-    else if (a === "--test262-out-dir") opts.test262OutDir = argv[++i];
     else if (a === "--allow-external-blocker") opts.allowExternalBlocker = true;
     else if (a === "--max-non-external-js-errors") {
       const n = Number(argv[++i]);
@@ -165,26 +164,35 @@ function detectExternalNonJsBlockers(pkg, text) {
   return blockers;
 }
 
-function findExecutable(dir, names) {
-  if (!fs.existsSync(dir)) return null;
-  const stack = [dir];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
-      const full = path.join(cur, ent.name);
-      if (ent.isDirectory()) {
-        stack.push(full);
-      } else if (ent.isFile() && names.includes(ent.name)) {
-        try {
-          fs.accessSync(full, fs.constants.X_OK);
-          return full;
-        } catch {
-          // ignore non-executable
-        }
-      }
-    }
+export function evaluateDriftVerdict({
+  auditOk,
+  warnOk,
+  isExternallyBlocked,
+  jsEngineCompatVerified = false,
+}) {
+  const transpileCompatEligible = Boolean(auditOk && warnOk);
+  const jsEngineCompatEligible = Boolean(jsEngineCompatVerified);
+  const pinPromotionEligible = Boolean(
+    transpileCompatEligible && jsEngineCompatEligible,
+  );
+  let status = "FAIL";
+  if (pinPromotionEligible) {
+    status = "PASS";
+  } else if (transpileCompatEligible) {
+    status = "TRANSPILER_PASS_ENGINE_UNVERIFIED";
+  } else if (isExternallyBlocked) {
+    status = "BLOCKED";
   }
-  return null;
+  return {
+    transpile_compat_eligible: transpileCompatEligible,
+    js_engine_compat_eligible: jsEngineCompatEligible,
+    js_engine_compat_status: jsEngineCompatEligible
+      ? "VERIFIED"
+      : "UNVERIFIED_MOVED_TO_HEME",
+    js_engine_compat_authority: JS_ENGINE_COMPAT_AUTHORITY,
+    pin_promotion_eligible: pinPromotionEligible,
+    status,
+  };
 }
 
 function parseTestTotals(text) {
@@ -205,7 +213,7 @@ function main() {
   const opts = parseArgs(process.argv.slice(2));
   const repoRoot = process.cwd();
   const report = {
-    schema_version: 1,
+    schema_version: 2,
     blood_repo: opts.bloodRepo,
     pinned_commit: opts.pinned,
     target_commit: opts.target,
@@ -213,7 +221,10 @@ function main() {
     stage1_4a: null,
     external_blockers: [],
     warning_ratchet: null,
-    test262_ratchet: null,
+    transpile_compat_eligible: false,
+    js_engine_compat_eligible: false,
+    js_engine_compat_status: "UNVERIFIED_MOVED_TO_HEME",
+    js_engine_compat_authority: JS_ENGINE_COMPAT_AUTHORITY,
     pin_promotion_eligible: false,
     status: "FAIL",
   };
@@ -467,7 +478,6 @@ function main() {
 
   // 3. Production mode + Warning Ratchet
   let warnOk = false;
-  let cliBin = null;
   if (checksOk) {
     const prodGenDir = path.join(repoRoot, "packages/bmoon_js/generated");
     fs.rmSync(prodGenDir, { recursive: true, force: true });
@@ -511,111 +521,8 @@ function main() {
       stdout: ratchetRes.stdout.trim(),
       stderr: ratchetRes.stderr.trim(),
     };
-
-    // Build native CLI for optional test262 check
-    if (opts.test262Dir && prodRes.status === 0 && warnCheck.status === 0) {
-      const cliBuild = run(
-        "moon",
-        ["build", "cmd/bmoon_js", "--target", "native", "--release"],
-        { cwd: bmoonJsDir },
-      );
-      if (cliBuild.status === 0) {
-        cliBin = findExecutable(
-          path.join(bmoonJsDir, "_build/native/release/build"),
-          ["bmoon_js.exe", "bmoon_js"],
-        );
-      } else {
-        console.error("=== CLI build FAILED ===");
-        console.error(`${cliBuild.stdout}\n${cliBuild.stderr}`.slice(-4000));
-      }
-    }
   } else {
     report.warning_ratchet = { ok: false, skipped: true };
-  }
-
-  // 4. Optional Test262 ratchet check (pin promotion strictly requires test262 PASS)
-  let test262Ok = false;
-  if (opts.test262Dir) {
-    test262Ok = false;
-    if (cliBin) {
-      fs.mkdirSync(opts.test262OutDir, { recursive: true });
-      const summaryPath = path.join(opts.test262OutDir, "summary.json");
-      const jsonlPath = path.join(opts.test262OutDir, "results.jsonl");
-      const reverifyPath = path.join(opts.test262OutDir, "timeout_reverify.json");
-
-      const runT262 = run(
-        "node",
-        [
-          "scripts/run_test262.mjs",
-          "--config",
-          "docs/test262/config.json",
-          "--test262-dir",
-          opts.test262Dir,
-          "--cli-bin",
-          cliBin,
-          "--retry-timeouts-serial",
-          "--out",
-          summaryPath,
-          "--jsonl",
-          jsonlPath,
-        ],
-        { cwd: repoRoot, timeoutMs: 1_500_000 },
-      );
-      console.log(runT262.stdout.trim().split("\n").slice(-20).join("\n"));
-      if (runT262.stderr.trim()) {
-        console.error(runT262.stderr.trim().split("\n").slice(-20).join("\n"));
-      }
-
-      if (fs.existsSync(jsonlPath)) {
-        const rev = run(
-          "node",
-          [
-            "scripts/reverify_test262_timeouts.mjs",
-            "--config",
-            "docs/test262/config.json",
-            "--test262-dir",
-            opts.test262Dir,
-            "--cli-bin",
-            cliBin,
-            "--summary",
-            summaryPath,
-            "--jsonl",
-            jsonlPath,
-            "--out",
-            reverifyPath,
-          ],
-          { cwd: repoRoot, timeoutMs: 300_000 },
-        );
-        console.log(rev.stdout.trim());
-      }
-
-      if (fs.existsSync(summaryPath)) {
-        const t262Ratchet = run(
-          "node",
-          [
-            "scripts/check_test262_ratchet.mjs",
-            summaryPath,
-            "docs/test262/baseline.json",
-          ],
-          { cwd: repoRoot },
-        );
-        console.log(t262Ratchet.stdout.trim());
-        if (t262Ratchet.stderr.trim()) console.error(t262Ratchet.stderr.trim());
-        const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
-        test262Ok = runT262.status === 0 && t262Ratchet.status === 0;
-        report.test262_ratchet = {
-          ok: test262Ok,
-          totals: summary.totals,
-          by_cause: summary.by_cause,
-          stdout: t262Ratchet.stdout.trim(),
-          stderr: t262Ratchet.stderr.trim(),
-        };
-      }
-    } else {
-      report.test262_ratchet = { ok: false, error: "bmoon_js CLI binary unavailable" };
-    }
-  } else {
-    report.test262_ratchet = { skipped: true };
   }
 
   const isExternallyBlocked =
@@ -628,19 +535,29 @@ function main() {
     externalBlockerErrorCount > 0 &&
     nonExternalJsErrors.length <= opts.maxNonExternalJsErrors;
 
+  const verdict = evaluateDriftVerdict({
+    auditOk,
+    warnOk,
+    isExternallyBlocked,
+    jsEngineCompatVerified: false,
+  });
+
   report.non_external_js_errors_count = nonExternalJsErrors.length;
   report.max_non_external_js_errors = opts.maxNonExternalJsErrors;
-  report.pin_promotion_eligible = Boolean(auditOk && warnOk && test262Ok);
-  report.status = report.pin_promotion_eligible
-    ? "PASS"
-    : isExternallyBlocked
-      ? "BLOCKED"
-      : "FAIL";
+  report.transpile_compat_eligible = verdict.transpile_compat_eligible;
+  report.js_engine_compat_eligible = verdict.js_engine_compat_eligible;
+  report.js_engine_compat_status = verdict.js_engine_compat_status;
+  report.js_engine_compat_authority = verdict.js_engine_compat_authority;
+  report.pin_promotion_eligible = verdict.pin_promotion_eligible;
+  report.status = verdict.status;
   fs.writeFileSync(opts.outJson, JSON.stringify(report, null, 2));
   console.log(
-    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} pin_promotion_eligible=${report.pin_promotion_eligible} external_blockers=${externalBlockers.length} external_err_blocks=${externalBlockerErrorCount} non_external_js_errors=${nonExternalJsErrors.length}/${opts.maxNonExternalJsErrors}`,
+    `BLOOD_BROWSER_DRIFT_RESULT status=${report.status} transpile_compat_eligible=${report.transpile_compat_eligible} js_engine_compat_eligible=${report.js_engine_compat_eligible} pin_promotion_eligible=${report.pin_promotion_eligible} external_blockers=${externalBlockers.length} external_err_blocks=${externalBlockerErrorCount} non_external_js_errors=${nonExternalJsErrors.length}/${opts.maxNonExternalJsErrors}`,
   );
-  if (report.status === "PASS") {
+  if (
+    report.status === "PASS" ||
+    report.status === "TRANSPILER_PASS_ENGINE_UNVERIFIED"
+  ) {
     process.exit(0);
   }
   if (report.status === "BLOCKED" && opts.allowExternalBlocker) {
@@ -652,4 +569,6 @@ function main() {
   process.exit(1);
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}
