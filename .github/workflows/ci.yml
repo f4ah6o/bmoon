@@ -833,7 +833,7 @@ jobs:
   blood-official-pkgs-repro:
     name: official Blood v0.0.30 package reproduction
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       BLOOD_OFFICIAL_PKG_VERSION: 0.0.30
       BLOOD_OFFICIAL_PKG_SHA256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
@@ -868,7 +868,7 @@ jobs:
           /tmp/blood-official-bin/blood --version
 
       - name: Run reproduction helper tests
-        run: node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs
+        run: node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs scripts/run_blood_official_pkgs_upstream_tests_test.mjs
 
       - name: Re-measure production lane, enforce L1-L6 baseline ratchet, and collect upstream-test lane
         run: |
@@ -880,6 +880,15 @@ jobs:
             --baseline docs/blood-official-pkgs-baseline.json \
             --blood-bin /tmp/blood-official-bin/blood \
             --mode require | tee /tmp/blood-official-summary.log
+
+      - name: Run unmodified upstream *_tests.blood on all four targets (L4/L5)
+        run: |
+          set -euo pipefail
+          node scripts/run_blood_official_pkgs_upstream_tests.mjs \
+            --blood-src /tmp/blood-official \
+            --out-dir /tmp/blood-official-upstream-out \
+            --out-json /tmp/blood-official-upstream-tests.json \
+            --timeout-ms 900000 | tee /tmp/blood-official-upstream-tests.log
 
       - name: Release-build generated packages and run external consumer on all four targets
         run: |
@@ -896,6 +905,9 @@ jobs:
           path: |
             /tmp/blood-official.json
             /tmp/blood-official-summary.log
+            /tmp/blood-official-upstream-tests.json
+            /tmp/blood-official-upstream-tests.log
+            /tmp/blood-official-upstream-out/logs/
             /tmp/blood-official-exec.json
             /tmp/blood-official-exec.log
             /tmp/blood-official-out/logs/

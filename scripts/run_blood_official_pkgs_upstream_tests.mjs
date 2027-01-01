@@ -165,7 +165,7 @@ export function runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir, targets
   const perTarget = {};
   const moduleName = 'demo/' + pkg + '_tests';
   for (const target of targets) {
-    const r = run('moon', ['test', '--target', target, '-v'], { cwd: genDir, timeoutMs });
+    const r = run('moon', ['test', '--target', target, '-v', pkg], { cwd: genDir, timeoutMs });
     const output = r.stdout + '\n' + r.stderr;
     fs.writeFileSync(path.join(logDirPath, pkg + '_tests-' + target + '.log'), output);
     const verbose = parseMoonTestVerbose(output, moduleName);

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { runUpstreamTestsForPackage } from './run_blood_official_pkgs_upstream_tests.mjs';
 
 export const BLOOD_OFFICIAL_PKG_PIN = 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309';
 export const BLOOD_OFFICIAL_PKG_REF = 'v0.0.30';
@@ -247,7 +248,7 @@ export function evaluateBaselineRatchet(plan, baseline, packages = PACKAGES, tar
   return { ok: failures.length === 0, failures, improvements };
 }
 
-export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, targets = DEFAULT_TARGETS, keepWork = false, allowUnpinned = false }) {
+export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, targets = DEFAULT_TARGETS, keepWork = false, allowUnpinned = false, upstreamTests = false, testTimeoutMs = 600000 }) {
   const pin = verifySourcePin(bloodSrc, allowUnpinned);
   const plan = {
     schema_version: '1.0.0',
@@ -342,6 +343,10 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
         note: 'Differential parity against official Blood compiler requires L3_MOON_CHECK + L4_MOON_TEST + L5_CROSS_TARGET_EXEC.',
       },
     };
+    if (upstreamTests) {
+      const lane = runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir: path.join(outDir, '..'), targets, timeoutMs: testTimeoutMs, packageName: pkg, logDir: path.join(outDir, 'logs') });
+      rec.upstream_tests = lane;
+    }
     rec.attainment = classifyAttainmentLevel(rec, targets);
     plan.packages[pkg] = rec;
     plan.totals.production_files += inputs.production.length;
@@ -395,7 +400,7 @@ export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_
 }
 
 function parseArgs(argv) {
-  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', baseline: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '' };
+  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', baseline: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '', upstreamTests: false, testTimeoutMs: 600000 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new Error('missing value for ' + a); return v; };
@@ -410,6 +415,8 @@ function parseArgs(argv) {
     else if (a === '--allow-unpinned-source') opts.allowUnpinned = true;
     else if (a === '--mode') opts.mode = val();
     else if (a === '--blood-bin') opts.bloodBin = val();
+    else if (a === '--upstream-tests') opts.upstreamTests = true;
+    else if (a === '--test-timeout-ms') opts.testTimeoutMs = Number(val());
     else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>]'); process.exit(0); }
     else throw new Error('unknown argument: ' + a);
   }
@@ -424,7 +431,7 @@ function main() {
   const outDir = path.resolve(opts.outDir || path.join(temp, 'generated'));
   const workRoot = path.resolve(opts.workRoot || temp);
   try {
-    const plan = buildPlan({ bloodSrc: opts.bloodSrc, outDir, workRoot, packages: opts.packages, targets: opts.targets, keepWork: opts.keepWork, allowUnpinned: opts.allowUnpinned });
+    const plan = buildPlan({ bloodSrc: opts.bloodSrc, outDir, workRoot, packages: opts.packages, targets: opts.targets, keepWork: opts.keepWork, allowUnpinned: opts.allowUnpinned, upstreamTests: opts.upstreamTests, testTimeoutMs: opts.testTimeoutMs });
     plan.work_root_removed = !opts.keepWork && workRoot === temp;
     plan.moon_version = (run('moon', ['version', '--all'], { timeoutMs: 30000 }).stdout || '').trim();
     plan.blood_bin = opts.bloodBin || null;
@@ -442,7 +449,7 @@ function main() {
     for (const pkg of opts.packages) {
       const p = plan.packages[pkg];
       const parts = Object.entries(p.production.moon_check).map(([t, r]) => t + '=' + r.status + '(' + r.errors + ' errors)').join(' ');
-      console.log('OFFICIAL_PKG ' + pkg + ' level=' + p.attainment.level + ' blocking=' + (p.attainment.blocking_level || 'NONE') + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(COLLECTED_NOT_RUN)');
+      console.log('OFFICIAL_PKG ' + pkg + ' level=' + p.attainment.level + ' blocking=' + (p.attainment.blocking_level || 'NONE') + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(' + p.upstream_tests.status + ')');
     }
     console.log('OFFICIAL_TOTALS production_files=' + plan.totals.production_files + ' production_functions=' + plan.totals.production_functions + ' production_errors_sum_across_targets=' + plan.totals.production_errors_sum_across_targets + ' production_warnings_sum_across_targets=' + plan.totals.production_warnings_sum_across_targets + ' upstream_test_files=' + plan.totals.test_files + ' upstream_tests=' + plan.totals.tests);
     for (const target of opts.targets) {
