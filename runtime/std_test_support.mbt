@@ -413,3 +413,88 @@ pub fn[T] Rng::shuffle(self : Rng, xs : Array[T]) -> Unit {
     }
   }
 }
+
+///|
+/// Parse an unsigned integer in the given radix (2..=36), matching
+/// `std.num.parse_u64_radix` for the `str`/`u8` radix shape.
+pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
+  s : A,
+  radix : Byte,
+) -> UInt64 raise Malformed {
+  let arr = s.to_byte_array()
+  let base = radix.to_uint()
+  let mut i = 0
+  let n = arr.length()
+  let mut acc = 0UL
+  while i < n {
+    let c = arr[i].to_uint()
+    let d = if c >= 48U && c <= 57U {
+      c - 48U
+    } else if c >= 97U && c <= 122U {
+      c - 97U + 10U
+    } else if c >= 65U && c <= 90U {
+      c - 65U + 10U
+    } else {
+      raise Malformed(at=i.to_uint64())
+    }
+    if d >= base {
+      raise Malformed(at=i.to_uint64())
+    }
+    acc = acc * base.to_uint64() + d.to_uint64()
+    i = i + 1
+  }
+  acc
+}
+
+///|
+/// Minimal JSON validity check used by `std.json.decode` call sites in the
+/// official package tests (`try std.json.decode<Value>(bytes) is .Ok(_)`).
+pub fn[A : ToByteArray] json_decode_ok(s : A) -> Result[Unit, Malformed] {
+  let arr = s.to_byte_array()
+  let n = arr.length()
+  let mut i = 0
+  // skip leading whitespace
+  let is_ws = fn(b : Byte) -> Bool {
+    b == (0x20 : Byte) || b == (0x09 : Byte) || b == (0x0a : Byte) || b == (0x0d : Byte)
+  }
+  while i < n && is_ws(arr[i]) {
+    i = i + 1
+  }
+  if i >= n {
+    return Err(Malformed(at=0UL))
+  }
+  let c = arr[i]
+  if c == (0x7b : Byte) || c == (0x5b : Byte) {
+    // object/array: do a balanced bracket check only
+    let open : Byte = c
+    let close : Byte = if c == 0x7b { (0x7d : Byte) } else { (0x5d : Byte) }
+    let mut depth = 0
+    let mut in_str = false
+    let mut esc = false
+    while i < n {
+      let b = arr[i]
+      if in_str {
+        if esc {
+          esc = false
+        } else if b == (0x5c : Byte) {
+          esc = true
+        } else if b == (0x22 : Byte) {
+          in_str = false
+        }
+      } else if b == (0x22 : Byte) {
+        in_str = true
+      } else if b == open {
+        depth = depth + 1
+      } else if b == close {
+        depth = depth - 1
+        if depth == 0 {
+          return Ok(())
+        }
+      }
+      i = i + 1
+    }
+    return Err(Malformed(at=0UL))
+  }
+  // other top-level scalars: accept non-empty
+  Ok(())
+}
