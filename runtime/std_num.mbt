@@ -38,17 +38,30 @@ pub fn num_parse_i64(s : String) -> Int64? {
   if i >= n {
     return None
   }
-  let mut acc : Int64 = 0L
+  let mut acc : UInt64 = 0UL
   while i < n {
     let c = chars[i]
     if c < '0' || c > '9' {
       return None
     }
-    let d = (c.to_int() - '0'.to_int()).to_int64()
-    acc = acc * 10L + d
+    let d = (c.to_int() - '0'.to_int()).to_uint64()
+    if acc > (18446744073709551615UL - d) / 10UL {
+      return None
+    }
+    acc = acc * 10UL + d
     i = i + 1
   }
-  Some(if neg { -acc } else { acc })
+  if neg {
+    if acc > 9223372036854775808UL {
+      return None
+    }
+    Some(0L - acc.reinterpret_as_int64())
+  } else {
+    if acc > 9223372036854775807UL {
+      return None
+    }
+    Some(acc.reinterpret_as_int64())
+  }
 }
 
 ///|
@@ -65,6 +78,9 @@ pub fn num_parse_u64(s : String) -> UInt64? {
       return None
     }
     let d = (c.to_int() - '0'.to_int()).to_uint64()
+    if acc > (0xffff_ffff_ffff_ffffUL - d) / 10UL {
+      return None
+    }
     acc = acc * 10UL + d
   }
   Some(acc)

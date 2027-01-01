@@ -360,7 +360,7 @@ pub fn num_parse_u64(String) -> UInt64?
 
 pub fn[T : ToByteArray] num_parse_u64_bytes(T) -> UInt64 raise Malformed
 
-pub fn[A : ToByteArray] num_parse_u64_radix_bytes(A, Byte) -> UInt64 raise Malformed
+pub fn[A : ToByteArray] num_parse_u64_radix_bytes(A, Byte) -> UInt64 raise
 
 pub fn os_filter((Array[Byte], BytesBuf) -> Unit) -> Unit
 

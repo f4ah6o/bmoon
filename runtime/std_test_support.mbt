@@ -417,11 +417,18 @@ pub fn[T] Rng::shuffle(self : Rng, xs : Array[T]) -> Unit {
 pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
   s : A,
   radix : Byte,
-) -> UInt64 raise Malformed {
+) -> UInt64 raise {
   let arr = s.to_byte_array()
   let base = radix.to_uint()
-  let mut i = 0
   let n = arr.length()
+  let mut i = 0
+  if i < n && arr[i] == (43 : Byte) {
+    i = i + 1
+  }
+  if i >= n {
+    raise Malformed(at=i.to_uint64())
+  }
+  let b64 = base.to_uint64()
   let mut acc = 0UL
   while i < n {
     let c = arr[i].to_uint()
@@ -437,7 +444,11 @@ pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
     if d >= base {
       raise Malformed(at=i.to_uint64())
     }
-    acc = acc * base.to_uint64() + d.to_uint64()
+    let dv = d.to_uint64()
+    if acc > (0xffff_ffff_ffff_ffffUL - dv) / b64 {
+      raise Overflow
+    }
+    acc = acc * b64 + dv
     i = i + 1
   }
   acc
