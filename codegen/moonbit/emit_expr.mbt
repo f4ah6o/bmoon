@@ -3900,7 +3900,7 @@ fn emit_stmt(
             match ty {
               @ir.Slice(elem) if elem == @ir.U8 => {
                 buf.write_string("@runtime.to_byte_view(")
-                emit_expr(buf, init, indent, ctx)
+                emit_expr_with_hint(buf, init, ty, indent, ctx, false)
                 buf.write_char(')')
               }
               _ => {
@@ -4337,7 +4337,7 @@ fn emit_stmt(
         }
         _ =>
           match resolve_alias_type(infer_expr_type(iter, ctx), ctx) {
-            @ir.Array(elem) | @ir.FixedArray(elem, _) =>
+            @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) =>
               iter_elem_ty = Some(elem)
             _ => ()
           }
@@ -4608,9 +4608,17 @@ fn emit_pattern(buf : StringBuilder, pat : @ir.Pattern, ctx : EmitCtx) -> Unit {
         buf.write_char(')')
       } else if args.length() == 0 &&
         fields.length() == 0 &&
-        has_rest &&
-        owner.length() > 0 &&
-        ctx.enum_variant_types.contains(owner + "::" + variant_name) {
+        (
+          (owner == "Option" && variant_name == "Some") ||
+          (
+            owner == "Result" &&
+            (variant_name == "Ok" || variant_name == "Err")
+          ) ||
+          (
+            owner.length() > 0 &&
+            ctx.enum_variant_types.contains(owner + "::" + variant_name)
+          )
+        ) {
         buf.write_string("(_)")
       } else if fields.length() > 0 || has_rest {
         buf.write_char('(')
@@ -7606,7 +7614,7 @@ fn emit_expr(
             true
           _ => false
         }
-        if is_builtin_len {
+        if is_builtin_len || rt == @ir.Infer {
           buf.write_string("@runtime.len(")
           emit_expr(buf, recv, indent, ctx)
           buf.write_char(')')
@@ -7951,6 +7959,16 @@ fn emit_expr(
             }
           }
         })
+        if match_count.val == 0 && ctx.expr_enum_hint.val.length() > 0 {
+          match ctx.enum_variants.get(ctx.expr_enum_hint.val) {
+            Some(vs) =>
+              if vs.contains(variant) {
+                found_en.val = ctx.expr_enum_hint.val
+                match_count.val = 1
+              }
+            None => ()
+          }
+        }
         if match_count.val == 1 {
           buf.write_string(escape_type_name(found_en.val))
           buf.write_string("::")
