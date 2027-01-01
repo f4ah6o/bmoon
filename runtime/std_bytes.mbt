@@ -2309,6 +2309,15 @@ pub fn[T] slice_sort_unstable_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Un
 }
 
 ///|
+pub fn[T] slice_get_opt(xs : MutArrayView[T], idx : Int) -> T? {
+  if idx >= 0 && idx < xs.length() {
+    Some(xs[idx])
+  } else {
+    None
+  }
+}
+
+///|
 pub fn[B : ByteMutBuf + ByteBufLen, S : ToByteArray] slice_copy_bytes(
   dst : B,
   src : S,
