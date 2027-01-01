@@ -1810,6 +1810,13 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
           }
         }
       }
+    TupleExpr(es) => {
+      let out : Array[@ir.TypeRef] = []
+      for x in es {
+        out.push(infer_expr_type(x, ctx))
+      }
+      @ir.Tuple(out)
+    }
     _ => @ir.Infer
   }
 }
@@ -5052,13 +5059,17 @@ fn emit_stmt(
                         emit_indent(buf, indent + 1)
                         buf.write_string("match _err_old {\n")
                         emit_indent(buf, indent + 2)
+                        // Bind pattern fields to fresh names so they cannot shadow
+                        // variables referenced by the assigned expression
+                        // (e.g. `err_at(err, at)` doing `out.at = at`).
                         buf.write_string(en + "::" + en + "(")
                         for i = 0; i < sd.fields.length(); i = i + 1 {
                           if i > 0 {
                             buf.write_string(", ")
                           }
                           buf.write_string(escape_ident(sd.fields[i].name))
-                          buf.write_string("~")
+                          buf.write_string("=_err_f_")
+                          buf.write_string(escape_ident(sd.fields[i].name))
                         }
                         buf.write_string(", ..) => {\n")
                         emit_indent(buf, indent + 3)
@@ -5074,6 +5085,7 @@ fn emit_stmt(
                           if field_name == fname {
                             emit_expr(buf, rhs, indent + 3, ctx)
                           } else {
+                            buf.write_string("_err_f_")
                             buf.write_string(escape_ident(field_name))
                           }
                         }
@@ -5350,6 +5362,7 @@ fn emit_stmt(
             _ => ()
           }
       }
+      let mut byte_loop_var : String? = None
       match pat {
         PatIdent(vname, _) => {
           if range_hint == @ir.Infer {
@@ -5359,7 +5372,12 @@ fn emit_stmt(
               _ => ()
             }
           }
-          if block_uses_var(body, vname) {
+          if range_hint == @ir.U8 {
+            // MoonBit has no `Byte` ranges: iterate `Int` and rebind the
+            // Blood `u8` loop variable inside the body.
+            byte_loop_var = Some(vname)
+            buf.write_string("_bmoon_b")
+          } else if block_uses_var(body, vname) {
             emit_pattern(buf, pat, ctx)
           } else {
             buf.write_char('_')
@@ -5371,10 +5389,21 @@ fn emit_stmt(
       match iter {
         Range(s_opt, e_opt, inc) =>
           if range_hint != @ir.Infer {
-            match s_opt {
-              Some(x) =>
-                emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
-              None => buf.write_string(emit_typed_int_lit("0", range_hint))
+            if byte_loop_var is Some(_) {
+              match s_opt {
+                Some(x) => {
+                  buf.write_char('(')
+                  emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+                  buf.write_string(").to_int()")
+                }
+                None => buf.write_string("0")
+              }
+            } else {
+              match s_opt {
+                Some(x) =>
+                  emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+                None => buf.write_string(emit_typed_int_lit("0", range_hint))
+              }
             }
             if inc {
               buf.write_string("..=")
@@ -5383,7 +5412,13 @@ fn emit_stmt(
             }
             match e_opt {
               Some(x) =>
-                emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+                if byte_loop_var is Some(_) {
+                  buf.write_char('(')
+                  emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+                  buf.write_string(").to_int()")
+                } else {
+                  emit_expr_with_hint(buf, x, range_hint, indent, ctx, true)
+                }
               None => ()
             }
           } else {
@@ -5392,6 +5427,15 @@ fn emit_stmt(
         _ => emit_expr(buf, iter, indent, ctx)
       }
       buf.write_string(" {\n")
+      match byte_loop_var {
+        Some(vname) => {
+          emit_indent(buf, indent + 1)
+          buf.write_string("let ")
+          buf.write_string(escape_ident(vname))
+          buf.write_string(" : Byte = @runtime.to_u8(_bmoon_b)\n")
+        }
+        None => ()
+      }
       let loop_undo : Array[(String, @ir.TypeRef?)] = []
       match iter_elem_ty {
         Some(elem) => bind_pat_var_types_scoped(pat, elem, ctx, loop_undo)
