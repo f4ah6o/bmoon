@@ -32,8 +32,9 @@ pub const FNV32_PRIME : UInt32 = 16777619U
 ///|
 pub fn[A : ToByteArray] fnv1a_from(start : UInt64, data : A) -> UInt64 {
   let mut h = start
-  for b in data.to_byte_array() {
-    h = (h ^ b.to_uint64()) * FNV_PRIME
+  let n = data.blood_byte_len()
+  for i = 0; i < n; i = i + 1 {
+    h = (h ^ data.blood_byte_at(i).to_uint64()) * FNV_PRIME
   }
   h
 }
@@ -48,16 +49,12 @@ pub fn[A : ToByteArray, B : ToByteArray] bytes_common_prefix_len(
   a : A,
   b : B,
 ) -> UInt64 {
-  let a_arr = a.to_byte_array()
-  let b_arr = b.to_byte_array()
-  let n = if a_arr.length() < b_arr.length() {
-    a_arr.length()
-  } else {
-    b_arr.length()
-  }
+  let na = a.blood_byte_len()
+  let nb = b.blood_byte_len()
+  let n = if na < nb { na } else { nb }
   let mut i = 0
   while i < n {
-    if a_arr[i] != b_arr[i] {
+    if a.blood_byte_at(i) != b.blood_byte_at(i) {
       return i.to_uint64()
     }
     i = i + 1

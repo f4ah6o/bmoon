@@ -8196,8 +8196,19 @@ fn emit_expr(
               _ => false
             }
             if !has_user_reserve {
-              buf.write_string("()")
-              return
+              match infer_expr_type(recv, ctx) {
+                @ir.Array(_) => {
+                  emit_operand_expr(buf, recv, indent, ctx)
+                  buf.write_string(".reserve_capacity(@runtime.to_i32(")
+                  emit_expr(buf, args[0].value, indent, ctx)
+                  buf.write_string("))")
+                  return
+                }
+                _ => {
+                  buf.write_string("()")
+                  return
+                }
+              }
             }
           }
           if meth == "rotate_left" && args.length() == 1 {

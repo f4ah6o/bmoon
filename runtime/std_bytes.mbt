@@ -378,6 +378,10 @@ pub fn bytes_to_array(b : Bytes) -> Array[Byte] {
 ///|
 pub trait ToByteArray {
   to_byte_array(Self) -> Array[Byte]
+  ///| Byte length without copying the backing storage (views stay views).
+  blood_byte_len(Self) -> Int
+  ///| Byte at `i` without copying the backing storage.
+  blood_byte_at(Self, Int) -> Byte
 }
 
 ///|
@@ -386,8 +390,28 @@ pub impl ToByteArray for Array[Byte] with to_byte_array(self) {
 }
 
 ///|
+pub impl ToByteArray for Array[Byte] with blood_byte_len(self) {
+  self.length()
+}
+
+///|
+pub impl ToByteArray for Array[Byte] with blood_byte_at(self, i) {
+  self[i]
+}
+
+///|
 pub impl ToByteArray for String with to_byte_array(self) {
   bytes_of_str(self)
+}
+
+///|
+pub impl ToByteArray for String with blood_byte_len(self) {
+  bytes_of_str(self).length()
+}
+
+///|
+pub impl ToByteArray for String with blood_byte_at(self, i) {
+  bytes_of_str(self)[i]
 }
 
 ///|
@@ -396,13 +420,43 @@ pub impl ToByteArray for StringView with to_byte_array(self) {
 }
 
 ///|
+pub impl ToByteArray for StringView with blood_byte_len(self) {
+  bytes_of_str(self.to_owned()).length()
+}
+
+///|
+pub impl ToByteArray for StringView with blood_byte_at(self, i) {
+  bytes_of_str(self.to_owned())[i]
+}
+
+///|
 pub impl ToByteArray for Bytes with to_byte_array(self) {
   bytes_to_array(self)
 }
 
 ///|
+pub impl ToByteArray for Bytes with blood_byte_len(self) {
+  self.length()
+}
+
+///|
+pub impl ToByteArray for Bytes with blood_byte_at(self, i) {
+  self[i]
+}
+
+///|
 pub impl ToByteArray for BytesBuf with to_byte_array(self) {
   self.buf
+}
+
+///|
+pub impl ToByteArray for BytesBuf with blood_byte_len(self) {
+  self.buf.length()
+}
+
+///|
+pub impl ToByteArray for BytesBuf with blood_byte_at(self, i) {
+  self.buf[i]
 }
 
 ///|
@@ -415,12 +469,32 @@ pub impl ToByteArray for FixedArray[Byte] with to_byte_array(self) {
 }
 
 ///|
+pub impl ToByteArray for FixedArray[Byte] with blood_byte_len(self) {
+  self.length()
+}
+
+///|
+pub impl ToByteArray for FixedArray[Byte] with blood_byte_at(self, i) {
+  self[i]
+}
+
+///|
 pub impl ToByteArray for MutArrayView[Byte] with fn to_byte_array(self) {
   let out : Array[Byte] = Array(capacity=self.length())
   for i = 0; i < self.length(); i = i + 1 {
     out.push(self[i])
   }
   out
+}
+
+///|
+pub impl ToByteArray for MutArrayView[Byte] with blood_byte_len(self) {
+  self.length()
+}
+
+///|
+pub impl ToByteArray for MutArrayView[Byte] with blood_byte_at(self, i) {
+  self[i]
 }
 
 ///|
@@ -1569,13 +1643,12 @@ pub fn text_decimal_len(n : UInt64) -> UInt64 {
 
 ///|
 pub fn[A : ToByteArray, B : ToByteArray] bytes_eq(a : A, b : B) -> Bool {
-  let aa = a.to_byte_array()
-  let bb = b.to_byte_array()
-  if aa.length() != bb.length() {
+  let n = a.blood_byte_len()
+  if n != b.blood_byte_len() {
     return false
   }
-  for i = 0; i < aa.length(); i = i + 1 {
-    if aa[i] != bb[i] {
+  for i = 0; i < n; i = i + 1 {
+    if a.blood_byte_at(i) != b.blood_byte_at(i) {
       return false
     }
   }
@@ -1710,10 +1783,9 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_int()
-  let b1 = bs[off + 1].to_int()
+  let b0 = buf.blood_byte_at(off).to_int()
+  let b1 = buf.blood_byte_at(off + 1).to_int()
   (b0 | (b1 << 8)).to_uint16()
 }
 
@@ -1722,12 +1794,11 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_le(
   buf : B,
   offset : T,
 ) -> UInt {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = buf.blood_byte_at(off).to_uint()
+  let b1 = buf.blood_byte_at(off + 1).to_uint()
+  let b2 = buf.blood_byte_at(off + 2).to_uint()
+  let b3 = buf.blood_byte_at(off + 3).to_uint()
   b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
@@ -1736,13 +1807,12 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_le(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = buf.blood_byte_len()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = acc | (bs[off + i].to_uint64() << (i * 8))
+      acc = acc | (buf.blood_byte_at(off + i).to_uint64() << (i * 8))
     }
   }
   acc
@@ -1753,10 +1823,9 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_be(
   buf : B,
   offset : T,
 ) -> UInt16 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
+  let b0 = buf.blood_byte_at(off).to_uint()
+  let b1 = buf.blood_byte_at(off + 1).to_uint()
   ((b0 << 8) | b1).to_uint16()
 }
 
@@ -1765,12 +1834,11 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u32_be(
   buf : B,
   offset : T,
 ) -> UInt32 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let b0 = bs[off].to_uint()
-  let b1 = bs[off + 1].to_uint()
-  let b2 = bs[off + 2].to_uint()
-  let b3 = bs[off + 3].to_uint()
+  let b0 = buf.blood_byte_at(off).to_uint()
+  let b1 = buf.blood_byte_at(off + 1).to_uint()
+  let b2 = buf.blood_byte_at(off + 2).to_uint()
+  let b3 = buf.blood_byte_at(off + 3).to_uint()
   (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
 }
 
@@ -1779,13 +1847,12 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_be(
   buf : B,
   offset : T,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let off = offset.blood_to_i32()
-  let n = bs.length()
+  let n = buf.blood_byte_len()
   let mut acc = 0UL
   for i = 0; i < 8; i = i + 1 {
     if off + i >= 0 && off + i < n {
-      acc = (acc << 8) | bs[off + i].to_uint64()
+      acc = (acc << 8) | buf.blood_byte_at(off + i).to_uint64()
     }
   }
   acc
@@ -1793,20 +1860,22 @@ pub fn[B : ToByteArray, T : BloodNum] bytes_load_u64_be(
 
 ///|
 pub fn[A : ToByteArray, B : ToByteArray] bytes_cmp(a : A, b : B) -> Ordering {
-  let aa = a.to_byte_array()
-  let bb = b.to_byte_array()
-  let n = if aa.length() < bb.length() { aa.length() } else { bb.length() }
+  let na = a.blood_byte_len()
+  let nb = b.blood_byte_len()
+  let n = if na < nb { na } else { nb }
   for i = 0; i < n; i = i + 1 {
-    if aa[i] < bb[i] {
+    let x = a.blood_byte_at(i)
+    let y = b.blood_byte_at(i)
+    if x < y {
       return Ordering::Less
     }
-    if aa[i] > bb[i] {
+    if x > y {
       return Ordering::Greater
     }
   }
-  if aa.length() < bb.length() {
+  if na < nb {
     Ordering::Less
-  } else if aa.length() > bb.length() {
+  } else if na > nb {
     Ordering::Greater
   } else {
     Ordering::Equal

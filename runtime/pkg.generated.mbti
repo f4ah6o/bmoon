@@ -1193,6 +1193,8 @@ pub impl Sliceable for StringView
 
 pub trait ToByteArray {
   fn to_byte_array(Self) -> Array[Byte]
+  fn blood_byte_len(Self) -> Int32
+  fn blood_byte_at(Self, Int32) -> Byte
 }
 pub impl ToByteArray for String
 pub impl ToByteArray for FixedArray[Byte]
