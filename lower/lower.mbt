@@ -8,20 +8,20 @@ pub(all) struct LowerError {
 ///|
 #derive(Eq, Debug)
 pub(all) struct LowerStats {
-  mut modules_count : Int32
-  mut structs_count : Int32
-  mut enums_count : Int32
-  mut errors_decl_count : Int32
-  mut services_count : Int32
-  mut fns_count : Int32
-  mut tests_count : Int32
-  mut defers_desugared : Int32
-  mut interps_desugared : Int32
-  mut mut_lets : Int32
-  mut imm_lets : Int32
-  mut mut_ref_params : Int32
-  mut shorthand_total : Int32
-  mut shorthand_resolved : Int32
+  mut modules_count : Int
+  mut structs_count : Int
+  mut enums_count : Int
+  mut errors_decl_count : Int
+  mut services_count : Int
+  mut fns_count : Int
+  mut tests_count : Int
+  mut defers_desugared : Int
+  mut interps_desugared : Int
+  mut mut_lets : Int
+  mut imm_lets : Int
+  mut mut_ref_params : Int
+  mut shorthand_total : Int
+  mut shorthand_resolved : Int
 }
 
 ///|
@@ -41,14 +41,11 @@ priv struct Lowerer {
   errors : Array[LowerError]
   stats : LowerStats
   loop_param_stack : Array[(String?, Array[String])]
-  mut loop_tmp_seq : Int32
+  mut loop_tmp_seq : Int
 }
 
 ///|
-fn Lowerer::record_external_or_ns(
-  self : Lowerer,
-  parts : Array[String],
-) -> Unit {
+fn Lowerer::record_external_or_ns(self : Lowerer, parts : Array[String]) -> Unit {
   if parts.length() < 2 {
     return
   }
@@ -63,8 +60,7 @@ fn Lowerer::record_external_or_ns(
       buf.write_string(parts[i])
     }
     let candidate = buf.to_string()
-    if candidate != self.current_ns &&
-      self.symtab.namespaces.contains(candidate) {
+    if candidate != self.current_ns && self.symtab.namespaces.contains(candidate) {
       self.imports_set[candidate] = true
       return
     }
@@ -227,14 +223,11 @@ fn Lowerer::lower_param(self : Lowerer, p : @blood.Param) -> @ir.Param {
     Some(e) => Some(self.lower_expr(e, None))
     None => None
   }
-  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref, default_val, }
+  { name: p.name, ty, is_mut: p.is_mut, pass_by_ref, default_val }
 }
 
 ///|
-fn Lowerer::lower_field_decl(
-  self : Lowerer,
-  f : @blood.FieldDecl,
-) -> @ir.FieldDef {
+fn Lowerer::lower_field_decl(self : Lowerer, f : @blood.FieldDecl) -> @ir.FieldDef {
   let default_val = match f.default_val {
     Some(e) => Some(self.lower_expr(e, None))
     None => None
@@ -307,20 +300,14 @@ fn Lowerer::lower_fn_decl(
 
 ///|
 /// Collect all variable names mutated (assigned or passed as `mut`) inside a block.
-fn collect_mutated_vars_block(
-  block : @blood.Block,
-  out : Map[String, Bool],
-) -> Unit {
+fn collect_mutated_vars_block(block : @blood.Block, out : Map[String, Bool]) -> Unit {
   for stmt in block.stmts {
     collect_mutated_vars_stmt(stmt, out)
   }
 }
 
 ///|
-fn collect_mutated_vars_stmt(
-  stmt : @blood.Stmt,
-  out : Map[String, Bool],
-) -> Unit {
+fn collect_mutated_vars_stmt(stmt : @blood.Stmt, out : Map[String, Bool]) -> Unit {
   match stmt {
     Let(_, _, _, init, else_blk, _) => {
       match init {
@@ -390,10 +377,7 @@ fn root_ident_of_expr(e : @blood.Expr) -> String? {
 }
 
 ///|
-fn collect_mutated_vars_expr(
-  expr : @blood.Expr,
-  out : Map[String, Bool],
-) -> Unit {
+fn collect_mutated_vars_expr(expr : @blood.Expr, out : Map[String, Bool]) -> Unit {
   match expr {
     Binary(op, lhs, rhs, _) => {
       if is_assign_op_str(op) {
@@ -541,10 +525,7 @@ fn collect_mutated_vars_expr(
 }
 
 ///|
-fn pattern_is_mutated(
-  pat : @blood.Pattern,
-  mutated : Map[String, Bool],
-) -> Bool {
+fn pattern_is_mutated(pat : @blood.Pattern, mutated : Map[String, Bool]) -> Bool {
   match pat {
     Ident(name, is_mut) => is_mut || mutated.contains(name)
     Tuple(ps) | Array(ps) | Or(ps) => {
@@ -565,7 +546,7 @@ fn pattern_is_mutated(
 fn Lowerer::lower_block_from(
   self : Lowerer,
   block : @blood.Block,
-  start : Int32,
+  start : Int,
   mutated : Map[String, Bool],
   expected_enum : String?,
 ) -> Array[@ir.Stmt] {
@@ -580,7 +561,7 @@ fn Lowerer::lower_block_from(
         self.stats.defers_desugared = self.stats.defers_desugared + 1
         let cleanup = self.lower_expr(action, None)
         let rest = self.lower_block_from(block, i + 1, mutated, expected_enum)
-        stmts.push(@ir.TryFinally(true, { stmts: rest, }, [cleanup]))
+        stmts.push(@ir.TryFinally(true, { stmts: rest }, [cleanup]))
         break
       }
       Defer(_, _) => {
@@ -598,7 +579,7 @@ fn Lowerer::lower_block_from(
         }
         defers.rev_in_place()
         let rest = self.lower_block_from(block, j, mutated, expected_enum)
-        stmts.push(@ir.TryFinally(false, { stmts: rest, }, defers))
+        stmts.push(@ir.TryFinally(false, { stmts: rest }, defers))
         break
       }
       other => stmts.push(self.lower_stmt(other, mutated, hint))
@@ -616,7 +597,7 @@ fn Lowerer::lower_block(
 ) -> @ir.Block {
   let mutated : Map[String, Bool] = Map([])
   collect_mutated_vars_block(block, mutated)
-  { stmts: self.lower_block_from(block, 0, mutated, expected_enum), }
+  { stmts: self.lower_block_from(block, 0, mutated, expected_enum) }
 }
 
 ///|
@@ -665,16 +646,18 @@ fn Lowerer::lower_continue_with_args(
       }
       for i = 0; i < pnames.length(); i = i + 1 {
         let tmp = "_bmoon_lp_" + seq.to_string() + "_" + i.to_string()
-        stmts.push(@ir.Assign("=", @ir.Var(pnames[i]), @ir.Var(tmp)))
+        stmts.push(
+          @ir.Assign("=", @ir.Var(pnames[i]), @ir.Var(tmp)),
+        )
       }
     }
     Some(pnames) =>
       self.errors.push({
         file: self.current_file,
         message: "continue argument count mismatch: expected " +
-        pnames.length().to_string() +
-        ", got " +
-        args.length().to_string(),
+          pnames.length().to_string() +
+          ", got " +
+          args.length().to_string(),
       })
     None =>
       self.errors.push({
@@ -716,9 +699,7 @@ fn Lowerer::lower_param_loop(
       Some(t) => self.lower_type(t)
       None => @ir.Infer
     }
-    stmts.push(
-      @ir.Let(@ir.PatIdent(b.name, true), true, ty, Some(@ir.Var(tmp)), None),
-    )
+    stmts.push(@ir.Let(@ir.PatIdent(b.name, true), true, ty, Some(@ir.Var(tmp)), None))
   }
   self.loop_param_stack.push((lbl, pnames))
   let lowered_body = self.lower_block(body, None)
@@ -817,9 +798,7 @@ fn Lowerer::lower_stmt(
         let _ = self.loop_param_stack.pop()
         @ir.Loop(lbl, lb)
       } else {
-        @ir.ExprStmt(
-          @ir.BlockExpr(self.lower_param_loop(lbl, bindings, body, false)),
-        )
+        @ir.ExprStmt(@ir.BlockExpr(self.lower_param_loop(lbl, bindings, body, false)))
       }
     ExprStmt(e, _, _) =>
       match e {
@@ -984,11 +963,16 @@ fn Lowerer::lower_expr(
         // Desugar `a ?? b` into `TryCatch({ stmts: [ExprStmt(a)] }, [{ pat: None, body: b }])`
         let ir_lhs = self.lower_expr(lhs, expected_enum)
         let ir_rhs = self.lower_expr(rhs, expected_enum)
-        @ir.TryCatch({ stmts: [@ir.ExprStmt(ir_lhs)], }, [
-          { pat: None, body: ir_rhs, },
-        ])
+        @ir.TryCatch(
+          { stmts: [@ir.ExprStmt(ir_lhs)] },
+          [{ pat: None, body: ir_rhs }],
+        )
       } else {
-        @ir.Binary(op, self.lower_expr(lhs, None), self.lower_expr(rhs, None))
+        @ir.Binary(
+          op,
+          self.lower_expr(lhs, None),
+          self.lower_expr(rhs, None),
+        )
       }
     Call(callee, type_args, args, _) => {
       match expr_chain_parts(callee) {
@@ -1037,7 +1021,10 @@ fn Lowerer::lower_expr(
     Cast(inner, ty, _) =>
       @ir.Cast(self.lower_expr(inner, None), self.lower_type(ty))
     IsPattern(inner, pat, _) =>
-      @ir.IsPattern(self.lower_expr(inner, None), self.lower_pattern(pat, None))
+      @ir.IsPattern(
+        self.lower_expr(inner, None),
+        self.lower_pattern(pat, None),
+      )
     CatchExpr(inner, clauses, _) => {
       let ir_inner = self.lower_expr(inner, expected_enum)
       let arms : Array[@ir.CatchArm] = []
@@ -1050,7 +1037,7 @@ fn Lowerer::lower_expr(
           body: self.lower_expr(c.body, expected_enum),
         })
       }
-      @ir.TryCatch({ stmts: [@ir.ExprStmt(ir_inner)], }, arms)
+      @ir.TryCatch({ stmts: [@ir.ExprStmt(ir_inner)] }, arms)
     }
     Tuple(es, _) =>
       if es.length() == 0 {
@@ -1085,11 +1072,7 @@ fn Lowerer::lower_expr(
       let struct_name = if shorthand {
         let v = if path.length() > 0 { path[0] } else { "" }
         let en = self.resolve_shorthand_name(v, expected_enum)
-        if en.length() > 0 {
-          en + "." + v
-        } else {
-          "." + v
-        }
+        if en.length() > 0 { en + "." + v } else { "." + v }
       } else {
         self.record_external_or_ns(path)
         join_path(path)
@@ -1172,7 +1155,7 @@ fn Lowerer::lower_expr(
       let ir_svc = self.lower_expr(svc, None)
       let ir_b = match b_opt {
         Some(b) => self.lower_block(b, expected_enum)
-        None => { stmts: [], }
+        None => { stmts: [] }
       }
       @ir.WithContext([ir_svc], ir_b)
     }
@@ -1364,7 +1347,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
               for rf in v.record_fields {
                 rfs.push(lowerer.lower_field_decl(rf))
               }
-              vs.push({ name: v.name, tuple_fields: tfs, record_fields: rfs, })
+              vs.push({ name: v.name, tuple_fields: tfs, record_fields: rfs })
             }
             enums.push({
               name: e.name,
@@ -1478,7 +1461,10 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
                   match m.kind {
                     FnItem(f) => {
                       let ir_fn = lowerer.lower_fn_decl(m.vis, f)
-                      functions.push({ ..ir_fn, receiver: Some(recv_name), })
+                      functions.push({
+                        ..ir_fn,
+                        receiver: Some(recv_name),
+                      })
                     }
                     _ => ()
                   }
@@ -1490,7 +1476,10 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
               match m.kind {
                 FnItem(f) => {
                   let ir_fn = lowerer.lower_fn_decl(m.vis, f)
-                  functions.push({ ..ir_fn, receiver: Some(h.name), })
+                  functions.push({
+                    ..ir_fn,
+                    receiver: Some(h.name),
+                  })
                 }
                 _ => ()
               }
@@ -1547,7 +1536,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
       tests,
     })
   }
-  { modules, errors, stats, }
+  { modules, errors, stats }
 }
 
 ///|

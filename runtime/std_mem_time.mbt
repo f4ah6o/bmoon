@@ -40,7 +40,7 @@ pub fn time_is_leap(year : Int64) -> Bool {
 }
 
 ///|
-pub fn time_days_in_month(year : Int64, month : Int32) -> Int32 {
+pub fn time_days_in_month(year : Int64, month : Int) -> Int {
   match month {
     1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
     4 | 6 | 9 | 11 => 30
@@ -52,7 +52,7 @@ pub fn time_days_in_month(year : Int64, month : Int32) -> Int32 {
 ///|
 /// Convert proleptic Gregorian civil date (year, 1-based month, 1-based day)
 /// to days since 1970-01-01 (Howard Hinnant's algorithm).
-pub fn time_days_from_civil(year : Int64, month : Int32, day : Int32) -> Int64 {
+pub fn time_days_from_civil(year : Int64, month : Int, day : Int) -> Int64 {
   let y = if month <= 2 { year - 1L } else { year }
   let era = (if y >= 0L { y } else { y - 399L }) / 400L
   let yoe = y - era * 400L
@@ -65,7 +65,7 @@ pub fn time_days_from_civil(year : Int64, month : Int32, day : Int32) -> Int64 {
 
 ///|
 /// Convert days since 1970-01-01 to proleptic Gregorian civil date (year, month, day).
-pub fn time_civil_from_days(z : Int64) -> (Int64, Int32, Int32) {
+pub fn time_civil_from_days(z : Int64) -> (Int64, Int, Int) {
   let z2 = z + 719468L
   let era = (if z2 >= 0L { z2 } else { z2 - 146096L }) / 146097L
   let doe = z2 - era * 146097L
@@ -81,7 +81,7 @@ pub fn time_civil_from_days(z : Int64) -> (Int64, Int32, Int32) {
 
 ///|
 pub(all) struct TimeDate {
-  mut year : Int32
+  mut year : Int
   mut month : Byte
   mut day : Byte
 }
@@ -94,7 +94,7 @@ pub fn time_date_days_from_civil(d : TimeDate) -> Int64 {
 ///|
 pub fn time_date_civil_from_days(z : Int64) -> TimeDate {
   let (y, m, d) = time_civil_from_days(z)
-  { year: y.to_int(), month: m.to_byte(), day: d.to_byte(), }
+  { year: y.to_int(), month: m.to_byte(), day: d.to_byte() }
 }
 
 ///|
@@ -106,7 +106,7 @@ pub fn[T : BloodNum] time_is_leap_num(year : T) -> Bool {
 pub fn[Y : BloodNum, M : BloodNum] time_days_in_month_num(
   year : Y,
   month : M,
-) -> Int32 {
+) -> Int {
   time_days_in_month(year.blood_to_i64(), month.blood_to_i32())
 }
 
@@ -132,9 +132,7 @@ pub fn[T : BloodNum] time_month_short(m : T) -> String {
 ///|
 pub fn stdio_write_out(s : String) -> Unit {
   ignore(s)
-  abort(
-    "bmoon: std.sys.Stdio.write_out is unsupported in Pure MoonBit runtime (no newline-free stdout)",
-  )
+  abort("bmoon: std.sys.Stdio.write_out is unsupported in Pure MoonBit runtime (no newline-free stdout)")
 }
 
 ///|
@@ -145,25 +143,19 @@ pub fn stdio_println(s : String) -> Unit {
 ///|
 pub fn stdio_eprintln(s : String) -> Unit {
   ignore(s)
-  abort(
-    "bmoon: std.sys.Stdio.eprintln is unsupported in Pure MoonBit runtime (no host stderr)",
-  )
+  abort("bmoon: std.sys.Stdio.eprintln is unsupported in Pure MoonBit runtime (no host stderr)")
 }
 
 ///|
 pub fn stdio_print(s : String) -> Unit {
   ignore(s)
-  abort(
-    "bmoon: std.sys.Stdio.print is unsupported in Pure MoonBit runtime (no newline-free stdout)",
-  )
+  abort("bmoon: std.sys.Stdio.print is unsupported in Pure MoonBit runtime (no newline-free stdout)")
 }
 
 ///|
 pub fn stdio_eprint(s : String) -> Unit {
   ignore(s)
-  abort(
-    "bmoon: std.sys.Stdio.eprint is unsupported in Pure MoonBit runtime (no host stderr)",
-  )
+  abort("bmoon: std.sys.Stdio.eprint is unsupported in Pure MoonBit runtime (no host stderr)")
 }
 
 ///|

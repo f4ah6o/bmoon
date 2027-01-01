@@ -64,16 +64,10 @@ test "end-to-end Blood to Pure MoonBit transpilation" {
   assert_true(out.contains("pub suberror Throw"))
   assert_true(out.contains("pub(all) enum Kind"))
   assert_true(out.contains("pub(all) struct Counter"))
-  assert_true(
-    out.contains(
-      "pub fn Counter::inc(self : Counter, delta : Ref[Int]) -> Int raise",
-    ),
-  )
+  assert_true(out.contains("pub fn Counter::inc(self : Counter, delta : Ref[Int]) -> Int raise"))
   assert_true(out.contains("try {\n"))
   assert_true(out.contains("} noraise {\n"))
-  assert_true(
-    out.contains("raise Throw::Throw(msg={ let _sb = StringBuilder();"),
-  )
+  assert_true(out.contains("raise Throw::Throw(msg={ let _sb = StringBuilder();"))
   assert_true(out.contains("_sb.write_string(\"bad=\")"))
   assert_true(out.contains("_sb.write_string(Show::to_string(delta.val))"))
 }
@@ -133,7 +127,9 @@ test "try catch NotFound re-raises non-matching errors" {
   assert_eq(parse_errs, 0)
   assert_eq(lower_errs, 0)
   assert_true(
-    out.contains("catch { @runtime.NotFound => None; _err => raise _err }"),
+    out.contains(
+      "catch { @runtime.NotFound => None; _err => raise _err }",
+    ),
   )
   assert_false(out.contains("catch { _ => None }"))
 }
@@ -180,6 +176,7 @@ test "emit_module_with_ext_info audits emitted and skipped tests" {
   assert_eq(emitted.skipped_tests[1].name, "param_multi")
   assert_eq(emitted.skipped_tests[1].reason, "parameterized(x: Int, y: String)")
 }
+
 
 ///|
 test "real_corpus_regression: parameterized loop simultaneous continue" {

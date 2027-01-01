@@ -1,14 +1,14 @@
 ///|
 priv struct Parser {
   tokens : Array[Token]
-  mut pos : Int32
-  mut gt_pending : Int32
+  mut pos : Int
+  mut gt_pending : Int
   errors : Array[ParseError]
 }
 
 ///|
 fn Parser::new(tokens : Array[Token]) -> Parser {
-  { tokens, pos: 0, gt_pending: 0, errors: [], }
+  { tokens, pos: 0, gt_pending: 0, errors: [] }
 }
 
 ///|
@@ -45,7 +45,7 @@ fn Parser::skip_newlines_and_semis(self : Parser) -> Unit {
 
 ///|
 fn Parser::push_error(self : Parser, message : String, span : Span) -> Unit {
-  self.errors.push({ message, span, })
+  self.errors.push({ message, span })
 }
 
 ///|
@@ -83,7 +83,7 @@ fn Parser::consume_balanced(
   open_kind : TokenKind,
   close_kind : TokenKind,
   label : String,
-) -> Int32 {
+) -> Int {
   let open_tok = self.peek()
   if open_tok.kind != open_kind {
     self.push_error("expected " + label, open_tok.span)
@@ -153,7 +153,7 @@ fn Parser::parse_attributes(self : Parser) -> Array[Attribute] {
     if self.peek().kind == LParen {
       args_count = self.consume_balanced(LParen, RParen, "attribute arguments")
     }
-    attrs.push({ name, args_token_count: args_count, span: at_tok.span, })
+    attrs.push({ name, args_token_count: args_count, span: at_tok.span })
   }
   attrs
 }
@@ -192,8 +192,8 @@ fn Parser::skip_where_clause(self : Parser) -> Unit {
   }
   let _ = self.advance()
   while self.peek().kind != Eof &&
-        self.peek().kind != LBrace &&
-        self.peek().kind != Semi {
+    self.peek().kind != LBrace &&
+    self.peek().kind != Semi {
     if self.peek().kind == LParen {
       let _ = self.consume_balanced(LParen, RParen, "'('")
     } else if self.peek().kind == LBracket {
@@ -250,10 +250,7 @@ fn Parser::parse_field_list(self : Parser) -> Array[FieldDecl] {
     if self.peek().kind == Colon {
       let _ = self.advance()
     } else {
-      self.push_error(
-        "expected ':' after field name '" + name + "'",
-        self.peek().span,
-      )
+      self.push_error("expected ':' after field name '" + name + "'", self.peek().span)
     }
     let ty = self.parse_type()
     let default_val : Expr? = if self.peek().kind == Eq {
@@ -262,7 +259,7 @@ fn Parser::parse_field_list(self : Parser) -> Array[FieldDecl] {
     } else {
       None
     }
-    fields.push({ attrs, vis, name, ty, default_val, span: f_span, })
+    fields.push({ attrs, vis, name, ty, default_val, span: f_span })
     if self.peek().kind == Comma {
       let _ = self.advance()
     }
@@ -446,7 +443,7 @@ fn Parser::parse_item_with_attrs(
         }
         if self.peek().kind == LBrace {
           let _ = self.consume_balanced(LBrace, RBrace, "extern block")
-          return Some({ attrs, vis, kind: ModItem("extern"), span: start_span, })
+          return Some({ attrs, vis, kind: ModItem("extern"), span: start_span })
         }
       }
       _ => break
@@ -541,15 +538,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: FnItem({
-          name,
-          type_params,
-          params,
-          ret_type,
-          needs,
-          fails,
-          body,
-        }),
+        kind: FnItem({ name, type_params, params, ret_type, needs, fails, body }),
         span: start_span,
       })
     }
@@ -614,7 +603,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: EnumItem({ name, type_params, variants, }),
+        kind: EnumItem({ name, type_params, variants }),
         span: start_span,
       })
     }
@@ -649,7 +638,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: ConstItem({ name, ty, value, }),
+        kind: ConstItem({ name, ty, value }),
         span: start_span,
       })
     }
@@ -690,7 +679,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: StaticItem({ name, is_mut, ty, value, }),
+        kind: StaticItem({ name, is_mut, ty, value }),
         span: start_span,
       })
     }
@@ -719,7 +708,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: TypeItem({ name, type_params, target, }),
+        kind: TypeItem({ name, type_params, target }),
         span: start_span,
       })
     }
@@ -743,7 +732,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: TraitItem({ name, type_params, members, }),
+        kind: TraitItem({ name, type_params, members }),
         span: start_span,
       })
     }
@@ -765,7 +754,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: ImplItem({ type_params, trait_ref, target, members, }),
+        kind: ImplItem({ type_params, trait_ref, target, members }),
         span: start_span,
       })
     }
@@ -784,7 +773,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: EffectItem({ name, type_params, members, }),
+        kind: EffectItem({ name, type_params, members }),
         span: start_span,
       })
     }
@@ -809,7 +798,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: HandlerItem({ name, type_params, target, members, }),
+        kind: HandlerItem({ name, type_params, target, members }),
         span: start_span,
       })
     }
@@ -837,7 +826,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: ErrorItem({ name, type_params, fields, tuple_fields, }),
+        kind: ErrorItem({ name, type_params, fields, tuple_fields }),
         span: start_span,
       })
     }
@@ -859,7 +848,7 @@ fn Parser::parse_item_with_attrs(
       Some({
         attrs,
         vis,
-        kind: ServiceItem({ name, type_params, members, }),
+        kind: ServiceItem({ name, type_params, members }),
         span: start_span,
       })
     }
@@ -896,18 +885,13 @@ fn Parser::parse_item_with_attrs(
         }
       }
       let body = self.parse_block()
-      Some({
-        attrs,
-        vis,
-        kind: TestItem({ name, params, body, }),
-        span: start_span,
-      })
+      Some({ attrs, vis, kind: TestItem({ name, params, body }), span: start_span })
     }
     Ident("use") | Ident("import") => {
       let _ = self.advance()
       let path = self.parse_dotted_path()
       self.skip_until_stmt_end()
-      Some({ attrs, vis, kind: UseItem({ path, }), span: start_span, })
+      Some({ attrs, vis, kind: UseItem({ path, }), span: start_span })
     }
     Ident("mod") => {
       let _ = self.advance()
@@ -923,7 +907,7 @@ fn Parser::parse_item_with_attrs(
       } else {
         self.skip_until_stmt_end()
       }
-      Some({ attrs, vis, kind: ModItem(name), span: start_span, })
+      Some({ attrs, vis, kind: ModItem(name), span: start_span })
     }
     Ident("Package") | Ident("Workspace") => {
       let _ = self.advance()
@@ -931,13 +915,13 @@ fn Parser::parse_item_with_attrs(
       if self.peek().kind == LBrace {
         let _ = self.consume_balanced(LBrace, RBrace, "package manifest")
       }
-      Some({ attrs, vis, kind: PackageItem, span: start_span, })
+      Some({ attrs, vis, kind: PackageItem, span: start_span })
     }
     Ident("namespace") => {
       let _ = self.advance()
       let _ = self.parse_dotted_path()
       self.skip_until_stmt_end()
-      Some({ attrs, vis, kind: ModItem("namespace"), span: start_span, })
+      Some({ attrs, vis, kind: ModItem("namespace"), span: start_span })
     }
     _ => {
       let detail = match tok.kind {
@@ -956,7 +940,7 @@ fn Parser::parse_item_with_attrs(
 /// Parse a pre-tokenized Blood token stream into a structured Surface AST `SourceFile`.
 pub fn parse_tokens(tokens : Array[Token]) -> SourceFile {
   let toks = if tokens.length() == 0 {
-    [{ kind: Eof, span: { start: 0, end: 0, line: 1, col: 1, }, }]
+    [{ kind: Eof, span: { start: 0, end: 0, line: 1, col: 1 } }]
   } else if tokens[tokens.length() - 1].kind != Eof {
     let copy = tokens.copy()
     let last_span = tokens[tokens.length() - 1].span
@@ -997,14 +981,14 @@ pub fn parse_tokens(tokens : Array[Token]) -> SourceFile {
       None => ()
     }
   }
-  { namespace_path, items, errors: p.errors, }
+  { namespace_path, items, errors: p.errors }
 }
 
 ///|
 /// Parse a Blood source file into a structured Surface AST `SourceFile`.
 pub fn parse(
   source : String,
-  dialect~ : BloodDialect = BloodDialect::latest(),
+  dialect? : BloodDialect = BloodDialect::latest(),
 ) -> SourceFile {
   parse_tokens(tokenize(source, dialect~))
 }

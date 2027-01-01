@@ -83,9 +83,7 @@ fn is_primitive_type_name(name : String) -> Bool {
 fn type_expr_is_value_primitive(ty : @blood.TypeExpr?) -> Bool {
   match ty {
     Some(Named(parts, args)) =>
-      parts.length() == 1 &&
-      args.length() == 0 &&
-      is_primitive_type_name(parts[0])
+      parts.length() == 1 && args.length() == 0 && is_primitive_type_name(parts[0])
     Some(Ref(_, inner)) => type_expr_is_value_primitive(Some(inner))
     _ => false
   }
@@ -214,7 +212,10 @@ pub fn SymbolTable::resolve_shorthand(
       match self.enums_by_ns.get(current_ns) {
         Some(m) =>
           match m.get(en) {
-            Some(vs) => if vs.contains(variant) { return Some(en) }
+            Some(vs) =>
+              if vs.contains(variant) {
+                return Some(en)
+              }
             None => ()
           }
         None => ()

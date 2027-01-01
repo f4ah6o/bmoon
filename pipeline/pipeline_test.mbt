@@ -19,8 +19,8 @@ test "generic pipeline resolves multi-package DAG and emits moon.mod" {
     #|}
     #|
   let inputs : Array[@pipeline.SourceInput] = [
-    { path: "math/math.blood", content: math_src, },
-    { path: "app/app.blood", content: app_src, },
+    { path: "math/math.blood", content: math_src },
+    { path: "app/app.blood", content: app_src },
   ]
   let res = @pipeline.compile_project(
     inputs,
@@ -72,9 +72,9 @@ test "generic pipeline does NOT auto-select blood-browser merges for unrelated j
     #|}
     #|
   let inputs : Array[@pipeline.SourceInput] = [
-    { path: "ast.blood", content: ast_src, },
-    { path: "parse.blood", content: parse_src, },
-    { path: "js.blood", content: js_src, },
+    { path: "ast.blood", content: ast_src },
+    { path: "parse.blood", content: parse_src },
+    { path: "js.blood", content: js_src },
   ]
   let res = @pipeline.compile_project(
     inputs,
@@ -114,9 +114,9 @@ test "generic pipeline is invariant to input order shuffling and module renaming
     #|  acme.v1.core.math.sq(n)
     #|}
     #|
-  let a1 : @pipeline.SourceInput = { path: "a/core.blood", content: s1, }
-  let a2 : @pipeline.SourceInput = { path: "b/extra.blood", content: s2, }
-  let a3 : @pipeline.SourceInput = { path: "c/app.blood", content: s3, }
+  let a1 : @pipeline.SourceInput = { path: "a/core.blood", content: s1 }
+  let a2 : @pipeline.SourceInput = { path: "b/extra.blood", content: s2 }
+  let a3 : @pipeline.SourceInput = { path: "c/app.blood", content: s3 }
   let opts = @pipeline.CompileOptions::generic(module_name="acme/demo")
   let r1 = @pipeline.compile_project([a1, a2, a3], opts)
   let r2 = @pipeline.compile_project([a3, a2, a1], opts)
@@ -145,8 +145,8 @@ test "tarjan SCC detects cyclic module dependencies in generic mode" {
     #|}
     #|
   let inputs : Array[@pipeline.SourceInput] = [
-    { path: "a.blood", content: a_src, },
-    { path: "b.blood", content: b_src, },
+    { path: "a.blood", content: a_src },
+    { path: "b.blood", content: b_src },
   ]
   let res = @pipeline.compile_project(
     inputs,
@@ -174,8 +174,8 @@ test "generic pipeline detects package directory name collisions" {
     #|pub fn b() -> i32 { 2 }
     #|
   let inputs : Array[@pipeline.SourceInput] = [
-    { path: "one.blood", content: one_src, },
-    { path: "two.blood", content: two_src, },
+    { path: "one.blood", content: one_src },
+    { path: "two.blood", content: two_src },
   ]
   let res = @pipeline.compile_project(
     inputs,
@@ -229,17 +229,18 @@ test "generic pipeline optimizes in-loop helpers, match-over-if, and non-escapin
     #|  s.a ^ s.b
     #|}
     #|
-  let inputs : Array[@pipeline.SourceInput] = [
-    { path: "opt.blood", content: src, },
-  ]
+  let inputs : Array[@pipeline.SourceInput] = [{ path: "opt.blood", content: src }]
   let gen_res = @pipeline.compile_project(
     inputs,
     @pipeline.CompileOptions::generic(module_name="demo/opt"),
   )
-  let bb_res = @pipeline.compile_project(inputs, {
-    ..@pipeline.CompileOptions::generic(module_name="demo/opt"),
-    compat_mode: @pipeline.BloodBrowserJs,
-  })
+  let bb_res = @pipeline.compile_project(
+    inputs,
+    {
+      ..@pipeline.CompileOptions::generic(module_name="demo/opt"),
+      compat_mode: @pipeline.BloodBrowserJs,
+    },
+  )
   assert_eq(gen_res.has_errors(), false)
   assert_eq(bb_res.has_errors(), false)
   let mut gen_code = ""
@@ -263,3 +264,4 @@ test "generic pipeline optimizes in-loop helpers, match-over-if, and non-escapin
   assert_eq(bb_code.contains("__bmoon_opt_"), false)
   assert_eq(bb_code.contains("apply_step(prev, st)"), true)
 }
+

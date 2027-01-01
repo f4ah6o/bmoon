@@ -31,8 +31,8 @@ pub(all) struct Diagnostic {
   severity : DiagnosticSeverity
   stage : String
   file : String
-  line : Int32
-  col : Int32
+  line : Int
+  col : Int
   message : String
 }
 
@@ -52,13 +52,13 @@ pub(all) struct CompileOptions {
 
 ///|
 pub fn CompileOptions::generic(
-  module_name~ : String = "bmoon/generated",
-  pkg_prefix~ : String = "",
-  runtime_pkg~ : String = "f4ah6o/bmoon/runtime",
-  runtime_dep_path~ : String = "",
-  prod_mode~ : Bool = false,
-  emit_moon_mod~ : Bool = true,
-  dialect~ : @blood.BloodDialect = @blood.BloodDialect::latest(),
+  module_name? : String = "bmoon/generated",
+  pkg_prefix? : String = "",
+  runtime_pkg? : String = "f4ah6o/bmoon/runtime",
+  runtime_dep_path? : String = "",
+  prod_mode? : Bool = false,
+  emit_moon_mod? : Bool = true,
+  dialect? : @blood.BloodDialect = @blood.BloodDialect::latest(),
 ) -> CompileOptions {
   let effective_prefix = if pkg_prefix.length() > 0 {
     pkg_prefix
@@ -110,37 +110,37 @@ pub(all) struct EmittedFile {
 pub(all) struct ModuleReport {
   name : String
   dir_name : String
-  structs : Int32
-  enums : Int32
-  fns : Int32
-  tests : Int32
-  emitted_tests : Int32
-  skipped_tests : Int32
-  gen_lines : Int32
+  structs : Int
+  enums : Int
+  fns : Int
+  tests : Int
+  emitted_tests : Int
+  skipped_tests : Int
+  gen_lines : Int
   imports : Array[String]
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) struct PipelineStats {
-  files_count : Int32
-  lex_ok : Int32
-  parse_ok : Int32
-  total_items : Int32
-  total_fns : Int32
-  total_stmts : Int32
-  total_exprs : Int32
-  parse_errors : Int32
-  external_refs_count : Int32
+  files_count : Int
+  lex_ok : Int
+  parse_ok : Int
+  total_items : Int
+  total_fns : Int
+  total_stmts : Int
+  total_exprs : Int
+  parse_errors : Int
+  external_refs_count : Int
   lower_stats : @lower.LowerStats
-  lower_errors : Int32
-  total_gen_lines : Int32
-  total_gen_chars : Int32
-  written_modules : Int32
-  emitted_tests : Int32
-  skipped_tests : Int32
-  vfs_files_written : Int32
-  prod_violations : Int32
+  lower_errors : Int
+  total_gen_lines : Int
+  total_gen_chars : Int
+  written_modules : Int
+  emitted_tests : Int
+  skipped_tests : Int
+  vfs_files_written : Int
+  prod_violations : Int
 }
 
 ///|

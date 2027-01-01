@@ -1,20 +1,12 @@
 ///|
 /// Pure MoonBit runtime shims for Blood `std.num`, `std.f64`, `std.f32`, and `base.*`.
 pub fn[T : Compare] num_min(a : T, b : T) -> T {
-  if a <= b {
-    a
-  } else {
-    b
-  }
+  if a <= b { a } else { b }
 }
 
 ///|
 pub fn[T : Compare] num_max(a : T, b : T) -> T {
-  if a >= b {
-    a
-  } else {
-    b
-  }
+  if a >= b { a } else { b }
 }
 
 ///|
@@ -79,9 +71,14 @@ pub fn num_parse_u64(s : String) -> UInt64? {
 }
 
 ///|
-pub fn num_parse_u32(s : String) -> UInt32? {
+pub fn num_parse_u32(s : String) -> UInt? {
   match num_parse_u64(s) {
-    Some(v) => if v <= 0xffff_ffffUL { Some(v.to_uint()) } else { None }
+    Some(v) =>
+      if v <= 0xffff_ffffUL {
+        Some(v.to_uint())
+      } else {
+        None
+      }
     None => None
   }
 }
@@ -97,7 +94,7 @@ pub fn f64_to_bits(x : Double) -> UInt64 {
 }
 
 ///|
-pub fn f32_from_bits(bits : UInt32) -> Float {
+pub fn f32_from_bits(bits : UInt) -> Float {
   Float::reinterpret_from_uint(bits)
 }
 
@@ -133,7 +130,7 @@ pub fn u64_mul_wide(a : UInt64, b : UInt64) -> U64Wide {
   let mid = (p0 >> 32) + (p1 & mask) + (p2 & mask)
   let lo = (p0 & mask) | (mid << 32)
   let hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32)
-  { hi, lo, }
+  { hi, lo }
 }
 
 ///|
@@ -143,67 +140,67 @@ pub fn f64_to_shortest_compact(x : Double) -> String {
 
 ///|
 pub trait BloodInt {
-  fn blood_wrapping_neg(Self) -> Self
-  fn blood_bit_not(Self) -> Self
+  blood_wrapping_neg(Self) -> Self
+  blood_bit_not(Self) -> Self
 }
 
 ///|
-pub impl BloodInt for Byte with fn blood_wrapping_neg(self) {
+pub impl BloodInt for Byte with blood_wrapping_neg(self) {
   (0 - self.to_int()).to_byte()
 }
 
 ///|
-pub impl BloodInt for Byte with fn blood_bit_not(self) {
+pub impl BloodInt for Byte with blood_bit_not(self) {
   (self.to_int() ^ 0xff).to_byte()
 }
 
 ///|
-pub impl BloodInt for UInt16 with fn blood_wrapping_neg(self) {
+pub impl BloodInt for UInt16 with blood_wrapping_neg(self) {
   (0 - self.to_int()).to_uint16()
 }
 
 ///|
-pub impl BloodInt for UInt16 with fn blood_bit_not(self) {
+pub impl BloodInt for UInt16 with blood_bit_not(self) {
   (self.to_int() ^ 0xffff).to_uint16()
 }
 
 ///|
-pub impl BloodInt for UInt32 with fn blood_wrapping_neg(self) {
+pub impl BloodInt for UInt with blood_wrapping_neg(self) {
   0U - self
 }
 
 ///|
-pub impl BloodInt for UInt32 with fn blood_bit_not(self) {
+pub impl BloodInt for UInt with blood_bit_not(self) {
   self.lnot()
 }
 
 ///|
-pub impl BloodInt for UInt64 with fn blood_wrapping_neg(self) {
+pub impl BloodInt for UInt64 with blood_wrapping_neg(self) {
   0UL - self
 }
 
 ///|
-pub impl BloodInt for UInt64 with fn blood_bit_not(self) {
+pub impl BloodInt for UInt64 with blood_bit_not(self) {
   self.lnot()
 }
 
 ///|
-pub impl BloodInt for Int32 with fn blood_wrapping_neg(self) {
+pub impl BloodInt for Int with blood_wrapping_neg(self) {
   -self
 }
 
 ///|
-pub impl BloodInt for Int32 with fn blood_bit_not(self) {
+pub impl BloodInt for Int with blood_bit_not(self) {
   self.lnot()
 }
 
 ///|
-pub impl BloodInt for Int64 with fn blood_wrapping_neg(self) {
+pub impl BloodInt for Int64 with blood_wrapping_neg(self) {
   -self
 }
 
 ///|
-pub impl BloodInt for Int64 with fn blood_bit_not(self) {
+pub impl BloodInt for Int64 with blood_bit_not(self) {
   self.lnot()
 }
 
@@ -239,13 +236,13 @@ pub fn f64_fma(a : Double, b : Double, c : Double) -> Double {
   }
   let (a_hi, a_lo) = f64_split(a)
   let (b_hi, b_lo) = f64_split(b)
-  let err = a_hi * b_hi - p + a_hi * b_lo + a_lo * b_hi + a_lo * b_lo
+  let err = ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo
   if !f64_is_finite(err) {
     return p + c
   }
   let s = p + c
   let v = s - p
-  let d = p - (s - v) + (c - v)
+  let d = (p - (s - v)) + (c - v)
   s + (d + err)
 }
 
@@ -359,7 +356,9 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   } else {
     s
   }
-  @string.parse_double(s_clean) catch {
+  try {
+    @string.parse_double(s_clean)
+  } catch {
     _ => raise Malformed(at=0UL)
   }
 }
@@ -368,7 +367,7 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
 pub let u64_max : UInt64 = 0xffff_ffff_ffff_ffffUL
 
 ///|
-pub let u32_max : UInt32 = 0xffff_ffffU
+pub let u32_max : UInt = 0xffff_ffffU
 
 ///|
 pub let i64_max : Int64 = 9223372036854775807L
@@ -377,16 +376,16 @@ pub let i64_max : Int64 = 9223372036854775807L
 pub let i64_min : Int64 = -9223372036854775808L
 
 ///|
-pub let i32_max : Int32 = 2147483647
+pub let i32_max : Int = 2147483647
 
 ///|
-pub let i32_min : Int32 = -2147483648
+pub let i32_min : Int = -2147483648
 
 ///|
 pub let u64_min : UInt64 = 0UL
 
 ///|
-pub let u32_min : UInt32 = 0U
+pub let u32_min : UInt = 0U
 
 ///|
 pub let u16_min : UInt16 = (0 : UInt16)
@@ -401,16 +400,16 @@ pub let u8_min : Byte = (0 : Byte)
 pub let u8_max : Byte = (255 : Byte)
 
 ///|
-pub let i16_min : Int32 = -32768
+pub let i16_min : Int = -32768
 
 ///|
-pub let i16_max : Int32 = 32767
+pub let i16_max : Int = 32767
 
 ///|
-pub let i8_min : Int32 = -128
+pub let i8_min : Int = -128
 
 ///|
-pub let i8_max : Int32 = 127
+pub let i8_max : Int = 127
 
 ///|
 pub suberror Overflow {
@@ -419,16 +418,16 @@ pub suberror Overflow {
 
 ///|
 pub trait BloodChecked {
-  fn blood_checked_add(Self, Self) -> Self raise
-  fn blood_checked_sub(Self, Self) -> Self raise
-  fn blood_checked_mul(Self, Self) -> Self raise
-  fn blood_checked_div(Self, Self) -> Self raise
-  fn blood_checked_rem(Self, Self) -> Self raise
-  fn blood_checked_neg(Self) -> Self raise
+  blood_checked_add(Self, Self) -> Self raise
+  blood_checked_sub(Self, Self) -> Self raise
+  blood_checked_mul(Self, Self) -> Self raise
+  blood_checked_div(Self, Self) -> Self raise
+  blood_checked_rem(Self, Self) -> Self raise
+  blood_checked_neg(Self) -> Self raise
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_add(self, b) {
+pub impl BloodChecked for Int64 with blood_checked_add(self, b) {
   let r = self + b
   if (b > 0L && r < self) || (b < 0L && r > self) {
     raise Overflow
@@ -437,7 +436,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for Int64 with blood_checked_sub(self, b) {
   let r = self - b
   if (b < 0L && r < self) || (b > 0L && r > self) {
     raise Overflow
@@ -446,7 +445,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for Int64 with blood_checked_mul(self, b) {
   if self == 0L || b == 0L {
     return 0L
   }
@@ -461,7 +460,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_div(self, b) {
+pub impl BloodChecked for Int64 with blood_checked_div(self, b) {
   if b == 0L {
     raise DivByZero
   }
@@ -472,7 +471,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for Int64 with blood_checked_rem(self, b) {
   if b == 0L {
     raise DivByZero
   }
@@ -483,7 +482,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int64 with fn blood_checked_neg(self) {
+pub impl BloodChecked for Int64 with blood_checked_neg(self) {
   if self == i64_min {
     raise Overflow
   }
@@ -491,7 +490,7 @@ pub impl BloodChecked for Int64 with fn blood_checked_neg(self) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_add(self, b) {
+pub impl BloodChecked for Int with blood_checked_add(self, b) {
   let r = self.to_int64() + b.to_int64()
   if r < -2147483648L || r > 2147483647L {
     raise Overflow
@@ -500,7 +499,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for Int with blood_checked_sub(self, b) {
   let r = self.to_int64() - b.to_int64()
   if r < -2147483648L || r > 2147483647L {
     raise Overflow
@@ -509,7 +508,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for Int with blood_checked_mul(self, b) {
   let r = self.to_int64() * b.to_int64()
   if r < -2147483648L || r > 2147483647L {
     raise Overflow
@@ -518,7 +517,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_div(self, b) {
+pub impl BloodChecked for Int with blood_checked_div(self, b) {
   if b == 0 {
     raise DivByZero
   }
@@ -529,7 +528,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for Int with blood_checked_rem(self, b) {
   if b == 0 {
     raise DivByZero
   }
@@ -540,7 +539,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Int32 with fn blood_checked_neg(self) {
+pub impl BloodChecked for Int with blood_checked_neg(self) {
   if self == i32_min {
     raise Overflow
   }
@@ -548,7 +547,7 @@ pub impl BloodChecked for Int32 with fn blood_checked_neg(self) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_add(self, b) {
+pub impl BloodChecked for UInt64 with blood_checked_add(self, b) {
   let r = self + b
   if r < self {
     raise Overflow
@@ -557,7 +556,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for UInt64 with blood_checked_sub(self, b) {
   if self < b {
     raise Overflow
   }
@@ -565,7 +564,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for UInt64 with blood_checked_mul(self, b) {
   if self == 0UL || b == 0UL {
     return 0UL
   }
@@ -577,7 +576,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_div(self, b) {
+pub impl BloodChecked for UInt64 with blood_checked_div(self, b) {
   if b == 0UL {
     raise DivByZero
   }
@@ -585,7 +584,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for UInt64 with blood_checked_rem(self, b) {
   if b == 0UL {
     raise DivByZero
   }
@@ -593,7 +592,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt64 with fn blood_checked_neg(self) {
+pub impl BloodChecked for UInt64 with blood_checked_neg(self) {
   if self != 0UL {
     raise Overflow
   }
@@ -601,7 +600,7 @@ pub impl BloodChecked for UInt64 with fn blood_checked_neg(self) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_add(self, b) {
+pub impl BloodChecked for UInt with blood_checked_add(self, b) {
   let r = self.to_uint64() + b.to_uint64()
   if r > 0xffff_ffffUL {
     raise Overflow
@@ -610,7 +609,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for UInt with blood_checked_sub(self, b) {
   if self < b {
     raise Overflow
   }
@@ -618,7 +617,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for UInt with blood_checked_mul(self, b) {
   let r = self.to_uint64() * b.to_uint64()
   if r > 0xffff_ffffUL {
     raise Overflow
@@ -627,7 +626,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_div(self, b) {
+pub impl BloodChecked for UInt with blood_checked_div(self, b) {
   if b == 0U {
     raise DivByZero
   }
@@ -635,7 +634,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for UInt with blood_checked_rem(self, b) {
   if b == 0U {
     raise DivByZero
   }
@@ -643,7 +642,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt32 with fn blood_checked_neg(self) {
+pub impl BloodChecked for UInt with blood_checked_neg(self) {
   if self != 0U {
     raise Overflow
   }
@@ -651,7 +650,7 @@ pub impl BloodChecked for UInt32 with fn blood_checked_neg(self) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_add(self, b) {
+pub impl BloodChecked for Byte with blood_checked_add(self, b) {
   let r = self.to_int() + b.to_int()
   if r > 255 {
     raise Overflow
@@ -660,7 +659,7 @@ pub impl BloodChecked for Byte with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for Byte with blood_checked_sub(self, b) {
   if self.to_int() < b.to_int() {
     raise Overflow
   }
@@ -668,7 +667,7 @@ pub impl BloodChecked for Byte with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for Byte with blood_checked_mul(self, b) {
   let r = self.to_int() * b.to_int()
   if r > 255 {
     raise Overflow
@@ -677,7 +676,7 @@ pub impl BloodChecked for Byte with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_div(self, b) {
+pub impl BloodChecked for Byte with blood_checked_div(self, b) {
   if b == (0 : Byte) {
     raise DivByZero
   }
@@ -685,7 +684,7 @@ pub impl BloodChecked for Byte with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for Byte with blood_checked_rem(self, b) {
   if b == (0 : Byte) {
     raise DivByZero
   }
@@ -693,7 +692,7 @@ pub impl BloodChecked for Byte with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for Byte with fn blood_checked_neg(self) {
+pub impl BloodChecked for Byte with blood_checked_neg(self) {
   if self != (0 : Byte) {
     raise Overflow
   }
@@ -701,7 +700,7 @@ pub impl BloodChecked for Byte with fn blood_checked_neg(self) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_add(self, b) {
+pub impl BloodChecked for UInt16 with blood_checked_add(self, b) {
   let r = self.to_int() + b.to_int()
   if r > 65535 {
     raise Overflow
@@ -710,7 +709,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_add(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_sub(self, b) {
+pub impl BloodChecked for UInt16 with blood_checked_sub(self, b) {
   if self.to_int() < b.to_int() {
     raise Overflow
   }
@@ -718,7 +717,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_sub(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_mul(self, b) {
+pub impl BloodChecked for UInt16 with blood_checked_mul(self, b) {
   let r = self.to_int() * b.to_int()
   if r > 65535 {
     raise Overflow
@@ -727,7 +726,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_mul(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_div(self, b) {
+pub impl BloodChecked for UInt16 with blood_checked_div(self, b) {
   if b == (0 : UInt16) {
     raise DivByZero
   }
@@ -735,7 +734,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_div(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_rem(self, b) {
+pub impl BloodChecked for UInt16 with blood_checked_rem(self, b) {
   if b == (0 : UInt16) {
     raise DivByZero
   }
@@ -743,7 +742,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_rem(self, b) {
 }
 
 ///|
-pub impl BloodChecked for UInt16 with fn blood_checked_neg(self) {
+pub impl BloodChecked for UInt16 with blood_checked_neg(self) {
   if self != (0 : UInt16) {
     raise Overflow
   }
@@ -751,7 +750,7 @@ pub impl BloodChecked for UInt16 with fn blood_checked_neg(self) {
 }
 
 ///|
-pub fn i8_checked_add(a : Int32, b : Int32) -> Int32 raise {
+pub fn i8_checked_add(a : Int, b : Int) -> Int raise {
   let r = a + b
   if r < -128 || r > 127 {
     raise Overflow
@@ -760,7 +759,7 @@ pub fn i8_checked_add(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_checked_sub(a : Int32, b : Int32) -> Int32 raise {
+pub fn i8_checked_sub(a : Int, b : Int) -> Int raise {
   let r = a - b
   if r < -128 || r > 127 {
     raise Overflow
@@ -769,7 +768,7 @@ pub fn i8_checked_sub(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_checked_mul(a : Int32, b : Int32) -> Int32 raise {
+pub fn i8_checked_mul(a : Int, b : Int) -> Int raise {
   let r = a * b
   if r < -128 || r > 127 {
     raise Overflow
@@ -778,7 +777,7 @@ pub fn i8_checked_mul(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_checked_div(a : Int32, b : Int32) -> Int32 raise {
+pub fn i8_checked_div(a : Int, b : Int) -> Int raise {
   if b == 0 {
     raise DivByZero
   }
@@ -789,7 +788,7 @@ pub fn i8_checked_div(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_checked_rem(a : Int32, b : Int32) -> Int32 raise {
+pub fn i8_checked_rem(a : Int, b : Int) -> Int raise {
   if b == 0 {
     raise DivByZero
   }
@@ -800,7 +799,7 @@ pub fn i8_checked_rem(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_checked_neg(a : Int32) -> Int32 raise {
+pub fn i8_checked_neg(a : Int) -> Int raise {
   if a == -128 {
     raise Overflow
   }
@@ -808,47 +807,31 @@ pub fn i8_checked_neg(a : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i8_wrapping_add(a : Int32, b : Int32) -> Int32 {
+pub fn i8_wrapping_add(a : Int, b : Int) -> Int {
   let r = (a + b) & 0xff
-  if r >= 128 {
-    r - 256
-  } else {
-    r
-  }
+  if r >= 128 { r - 256 } else { r }
 }
 
 ///|
-pub fn i8_wrapping_sub(a : Int32, b : Int32) -> Int32 {
+pub fn i8_wrapping_sub(a : Int, b : Int) -> Int {
   let r = (a - b) & 0xff
-  if r >= 128 {
-    r - 256
-  } else {
-    r
-  }
+  if r >= 128 { r - 256 } else { r }
 }
 
 ///|
-pub fn i8_wrapping_mul(a : Int32, b : Int32) -> Int32 {
+pub fn i8_wrapping_mul(a : Int, b : Int) -> Int {
   let r = (a * b) & 0xff
-  if r >= 128 {
-    r - 256
-  } else {
-    r
-  }
+  if r >= 128 { r - 256 } else { r }
 }
 
 ///|
-pub fn i8_wrapping_neg(a : Int32) -> Int32 {
+pub fn i8_wrapping_neg(a : Int) -> Int {
   let r = (0 - a) & 0xff
-  if r >= 128 {
-    r - 256
-  } else {
-    r
-  }
+  if r >= 128 { r - 256 } else { r }
 }
 
 ///|
-pub fn i16_checked_add(a : Int32, b : Int32) -> Int32 raise {
+pub fn i16_checked_add(a : Int, b : Int) -> Int raise {
   let r = a + b
   if r < -32768 || r > 32767 {
     raise Overflow
@@ -857,7 +840,7 @@ pub fn i16_checked_add(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_checked_sub(a : Int32, b : Int32) -> Int32 raise {
+pub fn i16_checked_sub(a : Int, b : Int) -> Int raise {
   let r = a - b
   if r < -32768 || r > 32767 {
     raise Overflow
@@ -866,7 +849,7 @@ pub fn i16_checked_sub(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_checked_mul(a : Int32, b : Int32) -> Int32 raise {
+pub fn i16_checked_mul(a : Int, b : Int) -> Int raise {
   let r = a * b
   if r < -32768 || r > 32767 {
     raise Overflow
@@ -875,7 +858,7 @@ pub fn i16_checked_mul(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_checked_div(a : Int32, b : Int32) -> Int32 raise {
+pub fn i16_checked_div(a : Int, b : Int) -> Int raise {
   if b == 0 {
     raise DivByZero
   }
@@ -886,7 +869,7 @@ pub fn i16_checked_div(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_checked_rem(a : Int32, b : Int32) -> Int32 raise {
+pub fn i16_checked_rem(a : Int, b : Int) -> Int raise {
   if b == 0 {
     raise DivByZero
   }
@@ -897,7 +880,7 @@ pub fn i16_checked_rem(a : Int32, b : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_checked_neg(a : Int32) -> Int32 raise {
+pub fn i16_checked_neg(a : Int) -> Int raise {
   if a == -32768 {
     raise Overflow
   }
@@ -905,43 +888,27 @@ pub fn i16_checked_neg(a : Int32) -> Int32 raise {
 }
 
 ///|
-pub fn i16_wrapping_add(a : Int32, b : Int32) -> Int32 {
+pub fn i16_wrapping_add(a : Int, b : Int) -> Int {
   let r = (a + b) & 0xffff
-  if r >= 32768 {
-    r - 65536
-  } else {
-    r
-  }
+  if r >= 32768 { r - 65536 } else { r }
 }
 
 ///|
-pub fn i16_wrapping_sub(a : Int32, b : Int32) -> Int32 {
+pub fn i16_wrapping_sub(a : Int, b : Int) -> Int {
   let r = (a - b) & 0xffff
-  if r >= 32768 {
-    r - 65536
-  } else {
-    r
-  }
+  if r >= 32768 { r - 65536 } else { r }
 }
 
 ///|
-pub fn i16_wrapping_mul(a : Int32, b : Int32) -> Int32 {
+pub fn i16_wrapping_mul(a : Int, b : Int) -> Int {
   let r = (a * b) & 0xffff
-  if r >= 32768 {
-    r - 65536
-  } else {
-    r
-  }
+  if r >= 32768 { r - 65536 } else { r }
 }
 
 ///|
-pub fn i16_wrapping_neg(a : Int32) -> Int32 {
+pub fn i16_wrapping_neg(a : Int) -> Int {
   let r = (0 - a) & 0xffff
-  if r >= 32768 {
-    r - 65536
-  } else {
-    r
-  }
+  if r >= 32768 { r - 65536 } else { r }
 }
 
 ///|
@@ -988,333 +955,333 @@ pub fn f64_is_finite(x : Double) -> Bool {
 
 ///|
 pub trait BloodNum {
-  fn blood_to_u8(Self) -> Byte
-  fn blood_to_u16(Self) -> UInt16
-  fn blood_to_u32(Self) -> UInt32
-  fn blood_to_u64(Self) -> UInt64
-  fn blood_to_i32(Self) -> Int32
-  fn blood_to_i64(Self) -> Int64
-  fn blood_to_f32(Self) -> Float
-  fn blood_to_f64(Self) -> Double
+  blood_to_u8(Self) -> Byte
+  blood_to_u16(Self) -> UInt16
+  blood_to_u32(Self) -> UInt
+  blood_to_u64(Self) -> UInt64
+  blood_to_i32(Self) -> Int
+  blood_to_i64(Self) -> Int64
+  blood_to_f32(Self) -> Float
+  blood_to_f64(Self) -> Double
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_u8(self) {
+pub impl BloodNum for Byte with blood_to_u8(self) {
   self
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_u16(self) {
+pub impl BloodNum for Byte with blood_to_u16(self) {
   self.to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_u32(self) {
+pub impl BloodNum for Byte with blood_to_u32(self) {
   self.to_uint()
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_u64(self) {
+pub impl BloodNum for Byte with blood_to_u64(self) {
   self.to_uint64()
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_i32(self) {
+pub impl BloodNum for Byte with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_i64(self) {
+pub impl BloodNum for Byte with blood_to_i64(self) {
   self.to_int64()
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_f32(self) {
+pub impl BloodNum for Byte with blood_to_f32(self) {
   Float::from_double(self.to_double())
 }
 
 ///|
-pub impl BloodNum for Byte with fn blood_to_f64(self) {
+pub impl BloodNum for Byte with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_u8(self) {
+pub impl BloodNum for UInt16 with blood_to_u8(self) {
   self.to_int().to_byte()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_u16(self) {
+pub impl BloodNum for UInt16 with blood_to_u16(self) {
   self
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_u32(self) {
+pub impl BloodNum for UInt16 with blood_to_u32(self) {
   self.to_int().reinterpret_as_uint()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_u64(self) {
+pub impl BloodNum for UInt16 with blood_to_u64(self) {
   self.to_int().to_uint64()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_i32(self) {
+pub impl BloodNum for UInt16 with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_i64(self) {
+pub impl BloodNum for UInt16 with blood_to_i64(self) {
   self.to_int().to_int64()
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_f32(self) {
+pub impl BloodNum for UInt16 with blood_to_f32(self) {
   Float::from_int(self.to_int())
 }
 
 ///|
-pub impl BloodNum for UInt16 with fn blood_to_f64(self) {
+pub impl BloodNum for UInt16 with blood_to_f64(self) {
   self.to_int().to_double()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_u8(self) {
+pub impl BloodNum for UInt with blood_to_u8(self) {
   self.reinterpret_as_int().to_byte()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_u16(self) {
+pub impl BloodNum for UInt with blood_to_u16(self) {
   self.reinterpret_as_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_u32(self) {
+pub impl BloodNum for UInt with blood_to_u32(self) {
   self
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_u64(self) {
+pub impl BloodNum for UInt with blood_to_u64(self) {
   self.to_uint64()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_i32(self) {
+pub impl BloodNum for UInt with blood_to_i32(self) {
   self.reinterpret_as_int()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_i64(self) {
+pub impl BloodNum for UInt with blood_to_i64(self) {
   self.to_uint64().reinterpret_as_int64()
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_f32(self) {
+pub impl BloodNum for UInt with blood_to_f32(self) {
   Float::from_double(self.to_double())
 }
 
 ///|
-pub impl BloodNum for UInt32 with fn blood_to_f64(self) {
+pub impl BloodNum for UInt with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_u8(self) {
+pub impl BloodNum for UInt64 with blood_to_u8(self) {
   self.to_byte()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_u16(self) {
+pub impl BloodNum for UInt64 with blood_to_u16(self) {
   self.to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_u32(self) {
+pub impl BloodNum for UInt64 with blood_to_u32(self) {
   self.to_uint()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_u64(self) {
+pub impl BloodNum for UInt64 with blood_to_u64(self) {
   self
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_i32(self) {
+pub impl BloodNum for UInt64 with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_i64(self) {
+pub impl BloodNum for UInt64 with blood_to_i64(self) {
   self.reinterpret_as_int64()
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_f32(self) {
+pub impl BloodNum for UInt64 with blood_to_f32(self) {
   Float::from_double(self.to_double())
 }
 
 ///|
-pub impl BloodNum for UInt64 with fn blood_to_f64(self) {
+pub impl BloodNum for UInt64 with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_u8(self) {
+pub impl BloodNum for Int with blood_to_u8(self) {
   self.to_byte()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_u16(self) {
+pub impl BloodNum for Int with blood_to_u16(self) {
   self.to_uint16()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_u32(self) {
+pub impl BloodNum for Int with blood_to_u32(self) {
   self.reinterpret_as_uint()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_u64(self) {
+pub impl BloodNum for Int with blood_to_u64(self) {
   self.to_int64().reinterpret_as_uint64()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_i32(self) {
+pub impl BloodNum for Int with blood_to_i32(self) {
   self
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_i64(self) {
+pub impl BloodNum for Int with blood_to_i64(self) {
   self.to_int64()
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_f32(self) {
+pub impl BloodNum for Int with blood_to_f32(self) {
   Float::from_int(self)
 }
 
 ///|
-pub impl BloodNum for Int32 with fn blood_to_f64(self) {
+pub impl BloodNum for Int with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_u8(self) {
+pub impl BloodNum for Int64 with blood_to_u8(self) {
   self.to_byte()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_u16(self) {
+pub impl BloodNum for Int64 with blood_to_u16(self) {
   self.to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_u32(self) {
+pub impl BloodNum for Int64 with blood_to_u32(self) {
   self.to_int().reinterpret_as_uint()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_u64(self) {
+pub impl BloodNum for Int64 with blood_to_u64(self) {
   self.reinterpret_as_uint64()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_i32(self) {
+pub impl BloodNum for Int64 with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_i64(self) {
+pub impl BloodNum for Int64 with blood_to_i64(self) {
   self
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_f32(self) {
+pub impl BloodNum for Int64 with blood_to_f32(self) {
   Float::from_double(self.to_double())
 }
 
 ///|
-pub impl BloodNum for Int64 with fn blood_to_f64(self) {
+pub impl BloodNum for Int64 with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_u8(self) {
+pub impl BloodNum for Float with blood_to_u8(self) {
   self.to_int().to_byte()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_u16(self) {
+pub impl BloodNum for Float with blood_to_u16(self) {
   self.to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_u32(self) {
+pub impl BloodNum for Float with blood_to_u32(self) {
   self.to_uint()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_u64(self) {
+pub impl BloodNum for Float with blood_to_u64(self) {
   self.to_uint64()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_i32(self) {
+pub impl BloodNum for Float with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_i64(self) {
+pub impl BloodNum for Float with blood_to_i64(self) {
   self.to_int64()
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_f32(self) {
+pub impl BloodNum for Float with blood_to_f32(self) {
   self
 }
 
 ///|
-pub impl BloodNum for Float with fn blood_to_f64(self) {
+pub impl BloodNum for Float with blood_to_f64(self) {
   self.to_double()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_u8(self) {
+pub impl BloodNum for Double with blood_to_u8(self) {
   self.to_int().to_byte()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_u16(self) {
+pub impl BloodNum for Double with blood_to_u16(self) {
   self.to_int().to_uint16()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_u32(self) {
+pub impl BloodNum for Double with blood_to_u32(self) {
   self.to_uint()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_u64(self) {
+pub impl BloodNum for Double with blood_to_u64(self) {
   self.to_uint64()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_i32(self) {
+pub impl BloodNum for Double with blood_to_i32(self) {
   self.to_int()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_i64(self) {
+pub impl BloodNum for Double with blood_to_i64(self) {
   self.to_int64()
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_f32(self) {
+pub impl BloodNum for Double with blood_to_f32(self) {
   Float::from_double(self)
 }
 
 ///|
-pub impl BloodNum for Double with fn blood_to_f64(self) {
+pub impl BloodNum for Double with blood_to_f64(self) {
   self
 }
 
@@ -1329,7 +1296,7 @@ pub fn[T : BloodNum] to_u16(x : T) -> UInt16 {
 }
 
 ///|
-pub fn[T : BloodNum] to_u32(x : T) -> UInt32 {
+pub fn[T : BloodNum] to_u32(x : T) -> UInt {
   x.blood_to_u32()
 }
 
@@ -1339,18 +1306,18 @@ pub fn[T : BloodNum] to_u64(x : T) -> UInt64 {
 }
 
 ///|
-pub fn[T : BloodNum] to_i32(x : T) -> Int32 {
+pub fn[T : BloodNum] to_i32(x : T) -> Int {
   x.blood_to_i32()
 }
 
 ///|
-pub fn[T : BloodNum] to_i16(x : T) -> Int32 {
-  x.blood_to_i32() << 16 >> 16
+pub fn[T : BloodNum] to_i16(x : T) -> Int {
+  (x.blood_to_i32() << 16) >> 16
 }
 
 ///|
-pub fn[T : BloodNum] to_i8(x : T) -> Int32 {
-  x.blood_to_i32() << 24 >> 24
+pub fn[T : BloodNum] to_i8(x : T) -> Int {
+  (x.blood_to_i32() << 24) >> 24
 }
 
 ///|
@@ -1377,7 +1344,7 @@ pub(all) enum Ordering {
 }
 
 ///|
-pub fn[T : ToByteArray] num_parse_u32_bytes(b : T) -> UInt32 raise Malformed {
+pub fn[T : ToByteArray] num_parse_u32_bytes(b : T) -> UInt raise Malformed {
   let s = text_from_utf8_slice(b)
   match num_parse_u32(s) {
     Some(v) => v
@@ -1404,23 +1371,23 @@ pub fn[T : ToByteArray] num_parse_i64_bytes(b : T) -> Int64 raise Malformed {
 }
 
 ///|
-pub fn base_to_u32(x : Int32) -> UInt32 {
+pub fn base_to_u32(x : Int) -> UInt {
   x.reinterpret_as_uint()
 }
 
 ///|
-pub fn base_to_u64(x : Int32) -> UInt64 {
+pub fn base_to_u64(x : Int) -> UInt64 {
   x.to_int64().reinterpret_as_uint64()
 }
 
 ///|
 pub trait BloodRotate {
-  fn blood_rotate_left(Self, Int32) -> Self
-  fn blood_rotate_right(Self, Int32) -> Self
+  blood_rotate_left(Self, Int) -> Self
+  blood_rotate_right(Self, Int) -> Self
 }
 
 ///|
-pub impl BloodRotate for UInt32 with fn blood_rotate_left(self, n) {
+pub impl BloodRotate for UInt with blood_rotate_left(self, n) {
   let s = n & 31
   if s == 0 {
     self
@@ -1430,7 +1397,7 @@ pub impl BloodRotate for UInt32 with fn blood_rotate_left(self, n) {
 }
 
 ///|
-pub impl BloodRotate for UInt32 with fn blood_rotate_right(self, n) {
+pub impl BloodRotate for UInt with blood_rotate_right(self, n) {
   let s = n & 31
   if s == 0 {
     self
@@ -1440,7 +1407,7 @@ pub impl BloodRotate for UInt32 with fn blood_rotate_right(self, n) {
 }
 
 ///|
-pub impl BloodRotate for UInt64 with fn blood_rotate_left(self, n) {
+pub impl BloodRotate for UInt64 with blood_rotate_left(self, n) {
   let s = n & 63
   if s == 0 {
     self
@@ -1450,7 +1417,7 @@ pub impl BloodRotate for UInt64 with fn blood_rotate_left(self, n) {
 }
 
 ///|
-pub impl BloodRotate for UInt64 with fn blood_rotate_right(self, n) {
+pub impl BloodRotate for UInt64 with blood_rotate_right(self, n) {
   let s = n & 63
   if s == 0 {
     self
@@ -1471,17 +1438,17 @@ pub fn[T : BloodRotate, N : BloodNum] rotate_right(x : T, n : N) -> T {
 
 ///|
 pub trait BloodRoundTiesEven {
-  fn blood_round_ties_even(Self) -> Self
+  blood_round_ties_even(Self) -> Self
 }
 
 ///|
-pub impl BloodRoundTiesEven for Double with fn blood_round_ties_even(self) {
+pub impl BloodRoundTiesEven for Double with blood_round_ties_even(self) {
   if !f64_is_finite(self) || self == 0.0 {
     return self
   }
   let r = self.round()
   let diff = (r - self).abs()
-  if diff == 0.5 && r % 2.0 != 0.0 {
+  if diff == 0.5 && (r % 2.0) != 0.0 {
     if r > self {
       r - 1.0
     } else {
@@ -1493,10 +1460,8 @@ pub impl BloodRoundTiesEven for Double with fn blood_round_ties_even(self) {
 }
 
 ///|
-pub impl BloodRoundTiesEven for Float with fn blood_round_ties_even(self) {
-  Float::from_double(
-    BloodRoundTiesEven::blood_round_ties_even(self.to_double()),
-  )
+pub impl BloodRoundTiesEven for Float with blood_round_ties_even(self) {
+  Float::from_double(BloodRoundTiesEven::blood_round_ties_even(self.to_double()))
 }
 
 ///|

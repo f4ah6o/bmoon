@@ -233,10 +233,7 @@ test "BigInt to binary64 rounds to nearest even across mantissa and exponent bou
 
 ///|
 test "p1_regression: u16 i16 i8 checked and wrapping runtime bounds" {
-  assert_eq(
-    try! @runtime.checked_add((65530 : UInt16), (5 : UInt16)),
-    (65535 : UInt16),
-  )
+  assert_eq(try! @runtime.checked_add((65530 : UInt16), (5 : UInt16)), (65535 : UInt16))
   let mut u16_ov = false
   try {
     let _ = @runtime.checked_add((65535 : UInt16), (1 : UInt16))

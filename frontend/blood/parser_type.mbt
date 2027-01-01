@@ -75,7 +75,7 @@ fn Parser::parse_type_params(self : Parser) -> Array[TypeParam] {
       let _ = self.advance()
       let _ = self.parse_type()
     }
-    params.push({ name, bounds, span: p_span, })
+    params.push({ name, bounds, span: p_span })
     self.skip_newlines()
     if self.peek_is_gt() {
       let _ = self.consume_gt()
@@ -83,10 +83,7 @@ fn Parser::parse_type_params(self : Parser) -> Array[TypeParam] {
     } else if self.peek().kind == Comma {
       let _ = self.advance()
     } else {
-      self.push_error(
-        "expected ',' or '>' in type parameters",
-        self.peek().span,
-      )
+      self.push_error("expected ',' or '>' in type parameters", self.peek().span)
       let _ = self.advance()
     }
   }
@@ -203,10 +200,7 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
             let _ = self.advance()
             break
           } else {
-            self.push_error(
-              "expected ',' or ')' in tuple type",
-              self.peek().span,
-            )
+            self.push_error("expected ',' or ')' in tuple type", self.peek().span)
             break
           }
         }
@@ -257,8 +251,7 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
             break
           }
           // Allow optional parameter name `x: T` or bare `T`
-          if self.peek().kind == Ident("mut") ||
-            self.peek().kind == Ident("move") {
+          if self.peek().kind == Ident("mut") || self.peek().kind == Ident("move") {
             let _ = self.advance()
           }
           let saved = self.pos
@@ -294,8 +287,7 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
       }
       let needs : Array[TypeExpr] = []
       let fails : Array[TypeExpr] = []
-      while self.peek().kind == Ident("needs") ||
-            self.peek().kind == Ident("fails") {
+      while self.peek().kind == Ident("needs") || self.peek().kind == Ident("fails") {
         let is_needs = self.peek().kind == Ident("needs")
         let _ = self.advance()
         let list = self.parse_type_set()
@@ -481,15 +473,7 @@ fn Parser::parse_param_list(self : Parser) -> Array[Param] {
     } else {
       None
     }
-    params.push({
-      name,
-      is_mut,
-      is_move,
-      is_self,
-      ty,
-      default_val,
-      span: p_span,
-    })
+    params.push({ name, is_mut, is_move, is_self, ty, default_val, span: p_span })
     self.skip_newlines()
     if self.peek().kind == Comma {
       let _ = self.advance()

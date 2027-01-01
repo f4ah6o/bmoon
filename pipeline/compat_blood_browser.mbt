@@ -62,10 +62,8 @@ fn rename_pat(
         rest,
       )
     }
-    PatTuple(ps) =>
-      PatTuple(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
-    PatArray(ps) =>
-      PatArray(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
+    PatTuple(ps) => PatTuple(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
+    PatArray(ps) => PatArray(ps.map(fn(x) { rename_pat(x, tmap, vmap, locals) }))
     PatRange(s, e, inc) =>
       PatRange(
         s.map(fn(x) { rename_expr(x, tmap, vmap, locals) }),
@@ -176,7 +174,7 @@ fn rename_expr(
         rename_expr(callee, tmap, vmap, locals),
         targs.map(fn(t) { rename_ty(t, tmap) }),
         args.map(fn(a) {
-          { ..a, value: rename_expr(a.value, tmap, vmap, locals), }
+          { ..a, value: rename_expr(a.value, tmap, vmap, locals) }
         }),
       )
     Field(recv, fname) => Field(rename_expr(recv, tmap, vmap, locals), fname)
@@ -275,7 +273,7 @@ fn rename_expr(
         c_locals[p.name] = true
       }
       Closure(
-        ps.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap), } }),
+        ps.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
         rename_ty(ret, tmap),
         rename_expr(body, tmap, vmap, c_locals),
       )
@@ -373,7 +371,7 @@ fn rename_block(
   vmap : Map[String, String],
   locals : Map[String, Bool],
 ) -> @ir.Block {
-  { stmts: b.stmts.map(fn(s) { rename_stmt(s, tmap, vmap, locals) }), }
+  { stmts: b.stmts.map(fn(s) { rename_stmt(s, tmap, vmap, locals) }) }
 }
 
 ///|
@@ -489,7 +487,9 @@ fn rename_ir_module(
           Some(nn) => nn
           None => e.name
         },
-        fields: e.fields.map(fn(fd) { { ..fd, ty: rename_ty(fd.ty, tmap), } }),
+        fields: e.fields.map(fn(fd) {
+          { ..fd, ty: rename_ty(fd.ty, tmap) }
+        }),
         tuple_fields: e.tuple_fields.map(fn(t) { rename_ty(t, tmap) }),
       }
     }),
@@ -530,7 +530,7 @@ fn rename_ir_module(
       collect_block_locals(t.body, t_locals)
       {
         ..t,
-        params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap), } }),
+        params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
         body: rename_block(t.body, tmap, vmap, t_locals),
       }
     }),
@@ -587,10 +587,7 @@ fn qualify_expr_for_mod(
         }),
       )
     Unary(op, x) =>
-      Unary(
-        op,
-        qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
-      )
+      Unary(op, qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Binary(op, a, b) =>
       Binary(
         op,
@@ -672,15 +669,11 @@ fn qualify_expr_for_mod(
         }),
       )
     TryResult(x) =>
-      TryResult(
-        qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
-      )
+      TryResult(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Raise(x) =>
       Raise(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Propagate(x) =>
-      Propagate(
-        qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals),
-      )
+      Propagate(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Assert(x) =>
       Assert(qualify_expr_for_mod(x, mod_name, tmap, vals, locals, used_vals))
     Range(s, e2, inc) =>
@@ -807,7 +800,7 @@ fn qualify_test_for_mod(
   collect_block_locals(t.body, locals)
   {
     ..t,
-    params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap), } }),
+    params: t.params.map(fn(p) { { ..p, ty: rename_ty(p.ty, tmap) } }),
     body: qualify_block_for_mod(t.body, mod_name, tmap, vals, locals, used_vals),
   }
 }

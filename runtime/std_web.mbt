@@ -1,32 +1,32 @@
 ///|
 /// Pure MoonBit stub types and shims for Blood `web.*` host interfaces.
 pub(all) struct WebCause {
-  mut epoch : UInt32
-  mut action : UInt32
+  mut epoch : UInt
+  mut action : UInt
   mut response : UInt64
 }
 
 ///|
 pub(all) struct WebSyncHook {
-  mut id : Int32
+  mut id : Int
 }
 
 ///|
 pub(all) struct WebHandle {
-  mut ix : UInt32
+  mut ix : UInt
 }
 
 ///|
 pub(all) struct WebUnwrap {
-  mut cls : UInt32
-  mut ix : UInt32
+  mut cls : UInt
+  mut ix : UInt
 }
 
 ///|
 pub(all) struct WebBridge[P] {
   mut programs : Array[P]
-  mut publishing_heap : UInt32
-  mut publishing_unit : UInt32
+  mut publishing_heap : UInt
+  mut publishing_unit : UInt
 }
 
 ///|
@@ -45,7 +45,7 @@ pub(all) struct WebOptions {
 ///|
 pub(all) struct WebScriptCache {
   mut enabled : Bool
-  mut trees : Array[UInt32]
+  mut trees : Array[UInt]
 }
 
 ///|
@@ -63,23 +63,23 @@ pub(all) struct WebTools {
 
 ///|
 pub(all) struct WebBindings {
-  mut realm : UInt32
+  mut realm : UInt
 }
 
 ///|
-pub impl BloodClone for WebBindings with fn blood_clone(self) {
-  { realm: self.realm, }
+pub impl BloodClone for WebBindings with blood_clone(self) {
+  { realm: self.realm }
 }
 
 ///|
 pub(all) struct WebIo {
-  mut waker : Int32?
+  mut waker : Int?
   mut seed : Array[Byte]
 }
 
 ///|
-pub impl BloodClone for WebIo with fn blood_clone(self) {
-  { waker: self.waker, seed: self.seed.copy(), }
+pub impl BloodClone for WebIo with blood_clone(self) {
+  { waker: self.waker, seed: self.seed.copy() }
 }
 
 ///|
@@ -104,11 +104,11 @@ pub fn[T : BloodNum] WebClock::add(
 
 ///|
 pub(open) trait WebDefault {
-  fn web_default() -> Self
+  web_default() -> Self
 }
 
 ///|
-pub impl WebDefault for Unit with fn web_default() {
+pub impl WebDefault for Unit with web_default() {
   ()
 }
 
@@ -119,20 +119,20 @@ pub(all) struct WebChanges {
 
 ///|
 pub(all) struct WebHost[P, S] {
-  mut id : Int32
+  mut id : Int
   mut html_api : WebHtmlApi[P]
   mut script_cache : S
   mut o : WebOptions
   mut cause : WebCause
   mut tools : WebTools
-  mut observation : UInt32
+  mut observation : UInt
   mut observe : Bool
   mut view : WebView
   mut bindings : WebBindings
-  mut slots : Array[UInt32]
-  mut dom : Array[UInt32]
+  mut slots : Array[UInt]
+  mut dom : Array[UInt]
   mut io : WebIo
-  mut events : Array[UInt32]
+  mut events : Array[UInt]
   mut clock : WebClock
   mut at : UInt64
   mut changes : WebChanges
@@ -143,7 +143,7 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
   {
     id: 0,
     html_api: {
-      bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U, },
+      bridge: { programs: [], publishing_heap: 0U, publishing_unit: 0U },
     },
     script_cache: WebDefault::web_default(),
     o: {
@@ -152,7 +152,7 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
       timings: false,
       random_seed: "",
     },
-    cause: { epoch: 0U, action: 0U, response: 0UL, },
+    cause: { epoch: 0U, action: 0U, response: 0UL },
     tools: {
       recording_coverage: false,
       coverage_epoch: 0UL,
@@ -161,15 +161,15 @@ pub fn[P, S : WebDefault] WebHost::offline() -> WebHost[P, S] {
     },
     observation: 0U,
     observe: false,
-    view: { debug_evals: false, },
-    bindings: { realm: 0U, },
+    view: { debug_evals: false },
+    bindings: { realm: 0U },
     slots: [],
     dom: [],
-    io: { waker: None, seed: [], },
+    io: { waker: None, seed: [] },
     events: [],
-    clock: { total: 0UL, },
+    clock: { total: 0UL },
     at: 0UL,
-    changes: { truncated: false, },
+    changes: { truncated: false },
   }
 }
 
@@ -248,11 +248,11 @@ pub fn html_encoding_name(label : String) -> String? {
 }
 
 ///|
-let w1252_80_9f : FixedArray[Int32] = [
-  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030,
-  0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C,
-  0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D,
-  0x017E, 0x0178,
+let w1252_80_9f : FixedArray[Int] = [
+  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6,
+  0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018,
+  0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161,
+  0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
 ]
 
 ///|
@@ -268,7 +268,7 @@ pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
     for i = 0; i < n; i = i + 1 {
       let b = bs[i].to_int()
       let cp = if b >= 0x80 && b <= 0x9F { w1252_80_9f[b - 0x80] } else { b }
-      sb.write_char(Int32::unsafe_to_char(cp))
+      sb.write_char(Int::unsafe_to_char(cp))
     }
     return sb.to_string()
   }
@@ -293,7 +293,7 @@ pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
           if lo >= 0xDC00 && lo <= 0xDFFF {
             i = i + 2
             let cp = 0x10000 + (((u - 0xD800) << 10) | (lo - 0xDC00))
-            sb.write_char(Int32::unsafe_to_char(cp))
+            sb.write_char(Int::unsafe_to_char(cp))
           } else {
             sb.write_char('\u{FFFD}')
           }
@@ -303,7 +303,7 @@ pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
       } else if u >= 0xDC00 && u <= 0xDFFF {
         sb.write_char('\u{FFFD}')
       } else {
-        sb.write_char(Int32::unsafe_to_char(u))
+        sb.write_char(Int::unsafe_to_char(u))
       }
     }
     if i < n {
@@ -317,7 +317,7 @@ pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
   while i < len {
     try {
       let dec = bytes_decode_utf8_at(bs, i)
-      sb.write_char(Int32::unsafe_to_char(dec.c.reinterpret_as_int()))
+      sb.write_char(Int::unsafe_to_char(dec.c.reinterpret_as_int()))
       i = i + dec.len
     } catch {
       _ => {
@@ -330,11 +330,11 @@ pub fn[B : ToByteArray] html_decode(bytes : B, label : String) -> String {
 }
 
 ///|
-pub let web_cls_dom_exception : UInt32 = 1U
+pub let web_cls_dom_exception : UInt = 1U
 
 ///|
 pub fn[R, V] web_unwrap(_rt : R, _v : V) -> WebUnwrap {
-  { cls: 0U, ix: 0U, }
+  { cls: 0U, ix: 0U }
 }
 
 ///|

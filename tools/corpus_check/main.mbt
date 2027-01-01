@@ -34,7 +34,7 @@ extern "js" fn js_write_file(path : String, content : String) -> Unit =
   #| }
 
 ///|
-extern "js" fn js_exit(code : Int32) -> Unit =
+extern "js" fn js_exit(code : Int) -> Unit =
   #| (code) => { if (globalThis.process) globalThis.process.exit(code); }
 
 ///|
@@ -163,7 +163,7 @@ fn is_valid_runtime_pkg_path(s : String) -> Bool {
 }
 
 ///|
-fn parse_nonneg_int(s : String) -> Int32? {
+fn parse_nonneg_int(s : String) -> Int? {
   if s.length() == 0 {
     return None
   }
@@ -236,7 +236,7 @@ fn main {
   let vfs_entries : Array[(String, String)] = []
   for path in file_paths {
     let src = js_read_file(path)
-    inputs.push({ path, content: src, })
+    inputs.push({ path, content: src })
     src_by_path[path] = src
     if !prod_mode {
       vfs_entries.push((rel_vfs_path(path, vfs_root, dir), src))
@@ -270,9 +270,7 @@ fn main {
         }
         None => ""
       }
-      println(
-        "PARSE_ERR \{d.file}:\{d.line}:\{d.col}: \{d.message} | \{line_text}",
-      )
+      println("PARSE_ERR \{d.file}:\{d.line}:\{d.col}: \{d.message} | \{line_text}")
       printed_errors = printed_errors + 1
     }
   }
@@ -297,19 +295,11 @@ fn main {
       "MODULE \{mr.name} structs=\{mr.structs} enums=\{mr.enums} fns=\{mr.fns} tests=\{mr.tests} emitted_tests=\{mr.emitted_tests} skipped_tests=\{mr.skipped_tests} gen_lines=\{mr.gen_lines} imports=[\{join_csv(mr.imports)}]",
     )
   }
-  let written_modules = if out_dir.length() > 0 {
-    st.written_modules
-  } else {
-    0
-  }
+  let written_modules = if out_dir.length() > 0 { st.written_modules } else { 0 }
   let emitted_tests = if out_dir.length() > 0 { st.emitted_tests } else { 0 }
   let skipped_count = if out_dir.length() > 0 { st.skipped_tests } else { 0 }
   let vfs_files = if out_dir.length() > 0 { st.vfs_files_written } else { 0 }
-  let prod_violations = if out_dir.length() > 0 {
-    st.prod_violations
-  } else {
-    0
-  }
+  let prod_violations = if out_dir.length() > 0 { st.prod_violations } else { 0 }
   if out_dir.length() > 0 {
     for sk in res.skipped_tests {
       println(

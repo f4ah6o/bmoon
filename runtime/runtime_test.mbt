@@ -13,10 +13,7 @@ test "runtime std.num and f64 shims" {
   assert_eq(@runtime.num_parse_f64_bytes(".5"), 0.5)
   assert_eq(@runtime.num_parse_f64_bytes("5."), 5.0)
   assert_eq(@runtime.num_parse_f64_bytes("+1.5"), 1.5)
-  assert_eq(
-    @runtime.f64_to_bits(@runtime.num_parse_f64_bytes("-0")),
-    0x8000_0000_0000_0000UL,
-  )
+  assert_eq(@runtime.f64_to_bits(@runtime.num_parse_f64_bytes("-0")), 0x8000_0000_0000_0000UL)
   assert_eq(@runtime.num_parse_f64_bytes("1e400"), @runtime.f64_infinity)
   assert_eq(@runtime.num_parse_f64_bytes("1e-400"), 0.0)
 }
@@ -48,9 +45,7 @@ test "runtime std.bytes and std.text shims" {
   assert_eq(u1.scheme, "https")
   assert_eq(u1.host, "example.org")
   assert_eq(u1.path, "/a.js")
-  let u2 = @runtime.url_resolve(
-    "https://example.org/dir/sub/a.js", "../b.js?x=1#h",
-  )
+  let u2 = @runtime.url_resolve("https://example.org/dir/sub/a.js", "../b.js?x=1#h")
   assert_eq(u2.text, "https://example.org/dir/b.js?x=1#h")
   assert_eq(
     @runtime.enc_hex_str(@runtime.crypto_sha256("abc")),
@@ -64,8 +59,8 @@ test "runtime std.bytes and std.text shims" {
 
 ///|
 test "runtime std.mem, std.slice, and std.time shims" {
-  let a : Ref[Int32] = { val: 1, }
-  let b : Ref[Int32] = { val: 2, }
+  let a : Ref[Int] = { val: 1 }
+  let b : Ref[Int] = { val: 2 }
   @runtime.mem_swap(a, b)
   assert_eq(a.val, 2)
   assert_eq(b.val, 1)
@@ -115,7 +110,10 @@ test "bytes_utf8_step distinguishes truncated prefixes from malformed bytes" {
     utf8_step_err_at([b'\xf0', b'\x9f', b'\x98', b'\x41'], 0UL),
     Some(3UL),
   )
-  assert_eq(utf8_step_err_at([b'\xf0', b'\x9f', b'\x98', b'\x80'], 0UL), None)
+  assert_eq(
+    utf8_step_err_at([b'\xf0', b'\x9f', b'\x98', b'\x80'], 0UL),
+    None,
+  )
   assert_eq(utf8_step_err_at([b'\xf0', b'\x80'], 0UL), Some(1UL))
   assert_eq(utf8_step_err_at([b'\xf4', b'\x90'], 0UL), Some(1UL))
   // Invalid lead byte does not wait for more bytes
@@ -136,7 +134,10 @@ fn from_utf8_err_at(bs : Array[Byte]) -> UInt64? {
 ///|
 test "text_from_utf8_slice validates strict UTF-8 and preserves lossy recovery" {
   assert_eq(@runtime.text_from_utf8_slice([b'a', b'b', b'c']), "abc")
-  assert_eq(@runtime.text_from_utf8_slice([b'\xe2', b'\x82', b'\xac']), "€")
+  assert_eq(
+    @runtime.text_from_utf8_slice([b'\xe2', b'\x82', b'\xac']),
+    "€",
+  )
   // Invalid byte 0xff
   assert_eq(from_utf8_err_at([b'a', b'\xff', b'b']), Some(1UL))
   // Overlong encodings
@@ -149,18 +150,9 @@ test "text_from_utf8_slice validates strict UTF-8 and preserves lossy recovery" 
   assert_eq(from_utf8_err_at([b'\xf0', b'\x9f', b'\x98']), Some(3UL))
   // Lossy decoding still succeeds without raising and emits U+FFFD
   assert_eq(@runtime.text_from_utf8_lossy([b'a', b'\xff', b'b']), "a\u{FFFD}b")
-  assert_eq(
-    @runtime.text_from_utf8_lossy([b'\xc0', b'\x80']),
-    "\u{FFFD}\u{FFFD}",
-  )
-  assert_eq(
-    @runtime.text_from_utf8_lossy([b'\xed', b'\xa0', b'\x80']),
-    "\u{FFFD}\u{FFFD}\u{FFFD}",
-  )
-  assert_eq(
-    @runtime.text_from_utf8_lossy([b'\xe2', b'\x82']),
-    "\u{FFFD}\u{FFFD}",
-  )
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xc0', b'\x80']), "\u{FFFD}\u{FFFD}")
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xed', b'\xa0', b'\x80']), "\u{FFFD}\u{FFFD}\u{FFFD}")
+  assert_eq(@runtime.text_from_utf8_lossy([b'\xe2', b'\x82']), "\u{FFFD}\u{FFFD}")
 }
 
 ///|
@@ -168,30 +160,32 @@ test "stage4c PR A runtime UTF-16, scalar, SIMD, and BigInt validation" {
   // utf16_utf8_to_utf16 validates UTF-8 and replaces invalid bytes with U+FFFD
   assert_eq(
     @runtime.utf16_utf8_to_utf16([b'\xf0', b'\x9f', b'\x98', b'\x80']),
-    [0xd83dU.to_uint16(), 0xde00U.to_uint16()],
+    [(0xd83dU).to_uint16(), (0xde00U).to_uint16()],
   )
-  assert_eq(@runtime.utf16_utf8_to_utf16([b'a', b'\xc0', b'\x80', b'b']), [
-    0x61U.to_uint16(),
-    0xfffdU.to_uint16(),
-    0xfffdU.to_uint16(),
-    0x62U.to_uint16(),
-  ])
-  assert_eq(@runtime.utf16_utf8_to_utf16([b'\xed', b'\xa0', b'\x80']), [
-    0xfffdU.to_uint16(),
-    0xfffdU.to_uint16(),
-    0xfffdU.to_uint16(),
-  ])
+  assert_eq(
+    @runtime.utf16_utf8_to_utf16([b'a', b'\xc0', b'\x80', b'b']),
+    [
+      (0x61U).to_uint16(),
+      (0xfffdU).to_uint16(),
+      (0xfffdU).to_uint16(),
+      (0x62U).to_uint16(),
+    ],
+  )
+  assert_eq(
+    @runtime.utf16_utf8_to_utf16([b'\xed', b'\xa0', b'\x80']),
+    [(0xfffdU).to_uint16(), (0xfffdU).to_uint16(), (0xfffdU).to_uint16()],
+  )
   // text_from_scalar replaces invalid scalars/surrogates with U+FFFD
   assert_eq(@runtime.text_from_scalar(0x41), "A")
   assert_eq(@runtime.text_from_scalar(0xd800), "\u{FFFD}")
   assert_eq(@runtime.text_from_scalar(-1), "\u{FFFD}")
   assert_eq(@runtime.text_from_scalar(0x110000), "\u{FFFD}")
   // simd_u16x16_load_slice zero-pads past end of slice
-  let v = @runtime.simd_u16x16_load_slice([1U.to_uint16(), 2U.to_uint16()], 0UL)
-  assert_eq(v.lanes[0], 1U.to_uint16())
-  assert_eq(v.lanes[1], 2U.to_uint16())
-  assert_eq(v.lanes[2], 0U.to_uint16())
-  assert_eq(v.lanes[15], 0U.to_uint16())
+  let v = @runtime.simd_u16x16_load_slice([(1U).to_uint16(), (2U).to_uint16()], 0UL)
+  assert_eq(v.lanes[0], (1U).to_uint16())
+  assert_eq(v.lanes[1], (2U).to_uint16())
+  assert_eq(v.lanes[2], (0U).to_uint16())
+  assert_eq(v.lanes[15], (0U).to_uint16())
   // bigint_to_str_radix handles valid bases cleanly
   let n = @runtime.bigint_from_u64(255UL)
   assert_eq(@runtime.bigint_to_str_radix(n, 2), "11111111")
@@ -204,7 +198,8 @@ test "stage4c PR A runtime UTF-16, scalar, SIMD, and BigInt validation" {
 test "fs_read_text reads registered virtual files and rejects unknown paths" {
   @runtime.fs_clear_registered()
   @runtime.fs_register_text(
-    "pkg/engine/js/runtime.blood", "pub linear struct Runtime {}",
+    "pkg/engine/js/runtime.blood",
+    "pub linear struct Runtime {}",
   )
   @runtime.fs_register_text("pkg/engine/js/empty.blood", "")
   assert_eq(

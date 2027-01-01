@@ -28,7 +28,7 @@ priv struct EmitCtx {
   cur_fn_has_errors : Bool
   error_has_payload : Map[String, Bool]
   in_try_catch : Bool
-  loop_defer_depth : Int32
+  loop_defer_depth : Int
   active_defers : Array[@ir.Expr]
   uses_runtime : Ref[Bool]
 }
@@ -59,7 +59,7 @@ pub(all) struct SkippedTest {
 pub(all) struct EmittedModule {
   code : String
   uses_runtime : Bool
-  emitted_tests : Int32
+  emitted_tests : Int
   skipped_tests : Array[SkippedTest]
 }
 
@@ -323,8 +323,7 @@ fn emit_type_with_imports(
       if name == "std.bigint.BigInt" && args.length() == 0 {
         return "BigInt"
       }
-      if (name == "Ordering" || name == "std.cmp.Ordering") &&
-        args.length() == 0 {
+      if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
         return "@runtime.Ordering"
       }
       if name == "simd" && args.length() == 2 {
@@ -335,9 +334,7 @@ fn emit_type_with_imports(
           _ => ()
         }
       }
-      let qname = escape_type_name(
-        rewrite_pkg_qualified(name, pkg_imports, Map([])),
-      )
+      let qname = escape_type_name(rewrite_pkg_qualified(name, pkg_imports, Map([])))
       if args.length() == 0 {
         qname
       } else {
@@ -562,7 +559,11 @@ fn is_eq_derivable_type(
       match type_aliases.get(q) {
         Some(target) =>
           is_eq_derivable_type(
-            target, unit_enums, plain_structs, type_aliases, pkg_imports,
+            target,
+            unit_enums,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
           )
         None => false
       }
@@ -596,13 +597,21 @@ fn is_general_eq_type(
     | Str => true
     Array(elem) | FixedArray(elem, _) | Option(elem) =>
       is_general_eq_type(
-        elem, unit_enums, eq_structs, type_aliases, pkg_imports,
+        elem,
+        unit_enums,
+        eq_structs,
+        type_aliases,
+        pkg_imports,
       )
     Tuple(elems) => {
       for el in elems {
         if !is_general_eq_type(
-            el, unit_enums, eq_structs, type_aliases, pkg_imports,
-          ) {
+          el,
+          unit_enums,
+          eq_structs,
+          type_aliases,
+          pkg_imports,
+        ) {
           return false
         }
       }
@@ -616,7 +625,11 @@ fn is_general_eq_type(
       match type_aliases.get(q) {
         Some(target) =>
           is_general_eq_type(
-            target, unit_enums, eq_structs, type_aliases, pkg_imports,
+            target,
+            unit_enums,
+            eq_structs,
+            type_aliases,
+            pkg_imports,
           )
         None => false
       }
@@ -651,7 +664,13 @@ fn is_general_eq_struct(
     }
   }
   for t in s.tuple_fields {
-    if !is_general_eq_type(t, unit_enums, eq_structs, type_aliases, pkg_imports) {
+    if !is_general_eq_type(
+      t,
+      unit_enums,
+      eq_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
       return false
     }
   }
@@ -675,7 +694,11 @@ fn is_show_derivable_enum(
       }
       if !is_tp &&
         !is_eq_derivable_type(
-          t, unit_enums, plain_structs, type_aliases, pkg_imports,
+          t,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
         ) {
         return false
       }
@@ -751,7 +774,10 @@ fn is_plain_struct_field_ref(
       match type_aliases.get(q) {
         Some(target) =>
           is_plain_struct_field_ref(
-            target, plain_structs, type_aliases, pkg_imports,
+            target,
+            plain_structs,
+            type_aliases,
+            pkg_imports,
           )
         None => false
       }
@@ -773,19 +799,23 @@ fn is_plain_eq_struct(
   }
   for f in s.fields {
     if !is_eq_derivable_type(
-        f.ty,
-        unit_enums,
-        plain_structs,
-        type_aliases,
-        pkg_imports,
-      ) {
+      f.ty,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
       return false
     }
   }
   for t in s.tuple_fields {
     if !is_eq_derivable_type(
-        t, unit_enums, plain_structs, type_aliases, pkg_imports,
-      ) {
+      t,
+      unit_enums,
+      plain_structs,
+      type_aliases,
+      pkg_imports,
+    ) {
       return false
     }
   }
@@ -838,7 +868,8 @@ fn qualify_ext_type_for_mod(
       )
     @ir.Option(elem) =>
       @ir.Option(qualify_ext_type_for_mod(elem, em_name, em_types))
-    @ir.Ref(elem) => @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.Ref(elem) =>
+      @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
     _ => ty
   }
 }
@@ -905,7 +936,7 @@ fn qualify_ext_expr(
         qualify_ext_expr(callee, em_name, em_syms, em_types),
         targs.map(fn(t) { qualify_ext_type_for_mod(t, em_name, em_types) }),
         args.map(fn(a) {
-          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types), }
+          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types) }
         }),
       )
     @ir.Index(a, b) =>
@@ -1014,7 +1045,11 @@ fn build_emit_ctx(
         !error_types.contains(s.name) &&
         s.fields.length() > 0 &&
         is_plain_eq_struct(
-          s, unit_enums, plain_structs, type_aliases, pkg_imports,
+          s,
+          unit_enums,
+          plain_structs,
+          type_aliases,
+          pkg_imports,
         ) {
         plain_structs[s.name] = true
         ps_changed = true
@@ -1082,11 +1117,7 @@ fn build_emit_ctx(
             module_var_types[c.name] = @ir.U8
           }
         Some(@ir.FloatLit(s)) =>
-          module_var_types[c.name] = if s.has_suffix("f32") {
-            @ir.F32
-          } else {
-            @ir.F64
-          }
+          module_var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
         Some(@ir.StringLit(_)) => module_var_types[c.name] = @ir.Str
         Some(@ir.BoolLit(_)) => module_var_types[c.name] = @ir.Bool
         _ => ()
@@ -1157,7 +1188,8 @@ fn build_emit_ctx(
           pt.push(qualify_ext_type_for_mod(p.ty, em.name, em_types))
           pd.push(
             match p.default_val {
-              Some(dv) => Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
+              Some(dv) =>
+                Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
               None => None
             },
           )
@@ -1236,7 +1268,7 @@ fn build_emit_ctx(
                   fn_vars[p.name] = p.ty
                 }
               }
-              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars, }
+              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
               for idx = 0; idx < f.params.length(); idx = idx + 1 {
                 let p = f.params[idx]
                 if idx < flags.length() &&
@@ -1537,7 +1569,7 @@ pub fn emit_module_with_ext_info(
       }
     }
   }
-  let ctx : EmitCtx = { ..ctx, immutable_plain_structs, }
+  let ctx : EmitCtx = { ..ctx, immutable_plain_structs }
   let buf = StringBuilder()
   buf.write_string("// Generated by bmoon from module: ")
   buf.write_string(m.name)
@@ -1606,8 +1638,7 @@ pub fn emit_module_with_ext_info(
           match fd.default_val {
             Some(_) => ()
             None =>
-              match
-                synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+              match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
                 Some(_) => ()
                 None => {
                   ok = false
@@ -1694,17 +1725,18 @@ pub fn emit_module_with_ext_info(
         buf.write_string(": self.")
         buf.write_string(fn_i)
         if is_plain_struct_field_ref(
-            s.fields[i].ty,
-            ctx.plain_structs,
-            ctx.type_aliases,
-            pkg_imports,
-          ) {
+          s.fields[i].ty,
+          ctx.plain_structs,
+          ctx.type_aliases,
+          pkg_imports,
+        ) {
           buf.write_string("._bmoon_copy()")
         }
       }
       buf.write_string(" }\n}\n")
     }
-    if !ctx.fn_param_types.contains(s.name + "::clone") && s.fields.length() > 0 {
+    if !ctx.fn_param_types.contains(s.name + "::clone") &&
+      s.fields.length() > 0 {
       let sname = escape_type_name(s.name)
       buf.write_string("\n///|\npub fn")
       emit_type_params(buf, s.type_params)
@@ -1735,11 +1767,11 @@ pub fn emit_module_with_ext_info(
           | @ir.Named("Set", _) => buf.write_string(".copy()")
           _ =>
             if is_plain_struct_field_ref(
-                fd.ty,
-                ctx.plain_structs,
-                ctx.type_aliases,
-                pkg_imports,
-              ) {
+              fd.ty,
+              ctx.plain_structs,
+              ctx.type_aliases,
+              pkg_imports,
+            ) {
               buf.write_string("._bmoon_copy()")
             }
         }
@@ -1785,12 +1817,12 @@ pub fn emit_module_with_ext_info(
     if is_unit_only_enum(e) {
       buf.write_string("#derive(Eq, Show, Hash)\n")
     } else if is_show_derivable_enum(
-        e,
-        unit_enums,
-        ctx.plain_structs,
-        ctx.type_aliases,
-        pkg_imports,
-      ) {
+      e,
+      unit_enums,
+      ctx.plain_structs,
+      ctx.type_aliases,
+      pkg_imports,
+    ) {
       buf.write_string("#derive(Eq, Show, Hash)\n")
     }
     buf.write_string("pub(all) ")
@@ -2033,9 +2065,7 @@ pub fn emit_module_with_ext_info(
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
       if block_uses_root_js(t.body) && !ctx.pkg_imports.contains("js") {
-        buf.write_string(
-          "// skipped integration test requiring root module 'js': ",
-        )
+        buf.write_string("// skipped integration test requiring root module 'js': ")
         buf.write_string(t.name)
         buf.write_char('\n')
         skipped_tests.push({
@@ -2066,7 +2096,7 @@ pub fn emit_module_with_ext_info(
           if p.ty != @ir.Infer {
             test_vars[p.name] = p.ty
           }
-          let test_ctx : EmitCtx = { ..ctx, var_types: test_vars, }
+          let test_ctx : EmitCtx = { ..ctx, var_types: test_vars }
           buf.write_string("test \"")
           buf.write_string(t.name)
           buf.write_string("\" {\n  let _bmoon_run = fn(")
@@ -2114,14 +2144,18 @@ pub fn emit_module_with_ext_info(
           buf.write_string(" [")
           buf.write_string(reason)
           buf.write_string("]\n")
-          skipped_tests.push({ module_name: m.name, name: t.name, reason, })
+          skipped_tests.push({
+            module_name: m.name,
+            name: t.name,
+            reason,
+          })
         }
       }
     }
   }
   let code = buf.to_string()
   let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
-  { code, uses_runtime, emitted_tests, skipped_tests, }
+  { code, uses_runtime, emitted_tests, skipped_tests }
 }
 
 ///|
@@ -2179,16 +2213,16 @@ pub fn emit_moon_pkg_with_deps_and_runtime(
 }
 
 ///|
-fn vfs_hex_digit(n : Int32) -> Char {
+fn vfs_hex_digit(n : Int) -> Char {
   if n < 10 {
-    Int32::unsafe_to_char(48 + n)
+    Int::unsafe_to_char(48 + n)
   } else {
-    Int32::unsafe_to_char(87 + n)
+    Int::unsafe_to_char(87 + n)
   }
 }
 
 ///|
-fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int32) -> Unit {
+fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int) -> Unit {
   sb.write_string("\\u{")
   if cp <= 0xff {
     sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))
