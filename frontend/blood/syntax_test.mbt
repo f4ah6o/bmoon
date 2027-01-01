@@ -639,6 +639,30 @@ test "an enclosing brace cannot turn a one-expression then block into fields" {
 }
 
 ///|
+test "shorthand struct patterns in match guards bind before the arrow" {
+  let src =
+    #|fn f(opt: Opt) -> u64 {
+    #|  match e {
+    #|    .A if opt is .Some { v } => v
+    #|    _ => 0
+    #|  }
+    #|}
+  let file = @blood.parse(src)
+  assert_eq(file.errors, [])
+  let (expr, errors) = @blood.parse_expr_str(
+    "match e { .A if opt is .Some { v } => v, _ => 0 }",
+  )
+  assert_eq(errors, [])
+  guard expr is Match(_, arms, _) else { fail("expected a match expression") }
+  assert_eq(arms.length(), 2)
+  guard arms[0].guard_expr
+    is Some(IsPattern(_, Variant(_, true, [], fields, false), _)) else {
+    fail("expected a shorthand struct pattern in the match guard")
+  }
+  assert_eq(fields.length(), 1)
+}
+
+///|
 test "arrow effects keep multiple callback arguments and closure result types" {
   let file = @blood.parse(
     "fn f(cb: (i32, u8) -> bool from { cb } needs { Log } fails { Bad }) {}",

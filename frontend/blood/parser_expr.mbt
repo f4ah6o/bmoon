@@ -566,7 +566,7 @@ fn Parser::brace_is_struct_pattern(self : Parser) -> Bool {
     return false
   }
   match self.tokens[after].kind {
-    AmpAmp | PipePipe | Pipe | QuestionQuestion | EqEq | BangEq => true
+    AmpAmp | PipePipe | Pipe | QuestionQuestion | EqEq | BangEq | FatArrow => true
     _ => false
   }
 }
