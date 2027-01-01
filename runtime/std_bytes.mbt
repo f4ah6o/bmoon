@@ -832,10 +832,9 @@ pub fn[B : ToByteArray] bytes_rfind_byte_u64(
   buf : B,
   target : Byte,
 ) -> UInt64? {
-  let bs = buf.to_byte_array()
-  let mut i = bs.length() - 1
+  let mut i = buf.blood_byte_len() - 1
   while i >= 0 {
-    if bs[i] == target {
+    if buf.blood_byte_at(i) == target {
       return Some(i.to_uint64())
     }
     i = i - 1
@@ -1673,17 +1672,12 @@ pub impl BloodLen for Utf8Decoded with blood_cap(self) {
 
 ///|
 pub fn[B : ToByteArray] bytes_utf8_step(b : B, i : UInt64) -> UInt64 raise Malformed {
-  bytes_utf8_step_arr(b.to_byte_array(), i)
-}
-
-///|
-fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
   let idx = i.to_int()
-  let n = b.length()
+  let n = b.blood_byte_len()
   if idx < 0 || idx >= n {
     raise Malformed(at=i)
   }
-  let b0 = b[idx].to_int()
+  let b0 = b.blood_byte_at(idx).to_int()
   if b0 < 0x80 {
     return 1UL
   }
@@ -1691,7 +1685,7 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
     if idx + 1 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b1 = b[idx + 1].to_int()
+    let b1 = b.blood_byte_at(idx + 1).to_int()
     if (b1 & 0xc0) != 0x80 {
       raise Malformed(at=(idx + 1).to_uint64())
     }
@@ -1701,7 +1695,7 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
     if idx + 1 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b1 = b[idx + 1].to_int()
+    let b1 = b.blood_byte_at(idx + 1).to_int()
     if (b1 & 0xc0) != 0x80 ||
       (b0 == 0xe0 && b1 < 0xa0) ||
       (b0 == 0xed && b1 >= 0xa0) {
@@ -1710,7 +1704,7 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
     if idx + 2 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b2 = b[idx + 2].to_int()
+    let b2 = b.blood_byte_at(idx + 2).to_int()
     if (b2 & 0xc0) != 0x80 {
       raise Malformed(at=(idx + 2).to_uint64())
     }
@@ -1720,7 +1714,7 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
     if idx + 1 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b1 = b[idx + 1].to_int()
+    let b1 = b.blood_byte_at(idx + 1).to_int()
     if (b1 & 0xc0) != 0x80 ||
       (b0 == 0xf0 && b1 < 0x90) ||
       (b0 == 0xf4 && b1 >= 0x90) {
@@ -1729,14 +1723,14 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
     if idx + 2 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b2 = b[idx + 2].to_int()
+    let b2 = b.blood_byte_at(idx + 2).to_int()
     if (b2 & 0xc0) != 0x80 {
       raise Malformed(at=(idx + 2).to_uint64())
     }
     if idx + 3 >= n {
       raise Malformed(at=n.to_uint64())
     }
-    let b3 = b[idx + 3].to_int()
+    let b3 = b.blood_byte_at(idx + 3).to_int()
     if (b3 & 0xc0) != 0x80 {
       raise Malformed(at=(idx + 3).to_uint64())
     }
@@ -1745,38 +1739,32 @@ fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
   raise Malformed(at=i)
 }
 
+
 ///|
 pub fn[B : ToByteArray] bytes_decode_utf8_at(
   b : B,
   i : UInt64,
 ) -> Utf8Decoded raise Malformed {
-  bytes_decode_utf8_at_arr(b.to_byte_array(), i)
-}
-
-///|
-fn bytes_decode_utf8_at_arr(
-  b : Array[Byte],
-  i : UInt64,
-) -> Utf8Decoded raise Malformed {
   let step = bytes_utf8_step(b, i)
   let idx = i.to_int()
-  let b0 = b[idx].to_int()
+  let b0 = b.blood_byte_at(idx).to_int()
   let cp = if step == 1UL {
     b0
   } else if step == 2UL {
-    ((b0 & 0x1f) << 6) | (b[idx + 1].to_int() & 0x3f)
+    ((b0 & 0x1f) << 6) | (b.blood_byte_at(idx + 1).to_int() & 0x3f)
   } else if step == 3UL {
     ((b0 & 0x0f) << 12) |
-    ((b[idx + 1].to_int() & 0x3f) << 6) |
-    (b[idx + 2].to_int() & 0x3f)
+    ((b.blood_byte_at(idx + 1).to_int() & 0x3f) << 6) |
+    (b.blood_byte_at(idx + 2).to_int() & 0x3f)
   } else {
     ((b0 & 0x07) << 18) |
-    ((b[idx + 1].to_int() & 0x3f) << 12) |
-    ((b[idx + 2].to_int() & 0x3f) << 6) |
-    (b[idx + 3].to_int() & 0x3f)
+    ((b.blood_byte_at(idx + 1).to_int() & 0x3f) << 12) |
+    ((b.blood_byte_at(idx + 2).to_int() & 0x3f) << 6) |
+    (b.blood_byte_at(idx + 3).to_int() & 0x3f)
   }
   { c: cp.reinterpret_as_uint(), len: step }
 }
+
 
 ///|
 pub fn[B : ToByteArray, T : BloodNum] bytes_load_u16_le(
@@ -1884,7 +1872,11 @@ pub fn[A : ToByteArray, B : ToByteArray] bytes_cmp(a : A, b : B) -> Ordering {
 
 ///|
 pub fn[B : ToByteArray] bytes_validate_utf8(b : B) -> Unit raise Malformed {
-  let _ = text_from_utf8_slice(b)
+  let n = b.blood_byte_len().to_uint64()
+  let mut i = 0UL
+  while i < n {
+    i = i + bytes_utf8_step(b, i)
+  }
 }
 
 ///|
@@ -2277,13 +2269,13 @@ pub fn[B : ToByteArray, S : BloodNum, E : BloodNum] bytes_find_byte_range(
   end_idx : E,
   target : Byte,
 ) -> UInt64 {
-  let bs = buf.to_byte_array()
   let s = start.blood_to_i32()
   let end = end_idx.blood_to_i32()
-  let hi = if end > bs.length() { bs.length() } else { end }
+  let n = buf.blood_byte_len()
+  let hi = if end > n { n } else { end }
   let lo = if s < 0 { 0 } else { s }
   for i = lo; i < hi; i = i + 1 {
-    if bs[i] == target {
+    if buf.blood_byte_at(i) == target {
       return i.to_uint64()
     }
   }
@@ -2741,12 +2733,11 @@ pub fn[T : Hash + Eq] set_insert(s : Set[T], x : T) -> Bool {
 
 ///|
 pub fn[T : ToByteArray] bytes_is_valid_utf8(b : T) -> Bool {
-  let bs = b.to_byte_array()
-  let n = bs.length().to_uint64()
+  let n = b.blood_byte_len().to_uint64()
   let mut i = 0UL
   try {
     while i < n {
-      let step = bytes_utf8_step(bs, i)
+      let step = bytes_utf8_step(b, i)
       i = i + step
     }
     true
