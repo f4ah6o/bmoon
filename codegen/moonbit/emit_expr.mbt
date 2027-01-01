@@ -3087,10 +3087,27 @@ fn infer_loop_var_type_expr(
           }
         }
       }
-      // Only free-function calls carry enough information for this guess: for
-      // method calls like `rt.get_own(this.ix(), k)` an unrelated numeric
-      // argument must not retype the variable (it may be a Key and not UInt).
-      if saw_self && other_ty != @ir.Infer && (callee is @ir.Var(_)) {
+      // Only free functions and `std.*` numeric helpers carry enough
+      // information for this guess: for method calls like
+      // `rt.get_own(this.ix(), k)` an unrelated numeric argument must not
+      // retype the variable (it may be a Key and not UInt).
+      let numeric_callee = match ir_expr_chain_parts(callee) {
+        Some(parts) => {
+          let dot = join_dot(parts)
+          callee is @ir.Var(_) ||
+          dot.has_prefix("std.num.") ||
+          dot.has_prefix("std.mem.") ||
+          dot.has_prefix("std.bytes.") ||
+          dot.has_prefix("std.simd.") ||
+          dot.has_prefix("std.u64.") ||
+          dot.has_prefix("std.i64.") ||
+          dot.has_prefix("std.u32.") ||
+          dot.has_prefix("std.text.") ||
+          dot.has_prefix("std.f64.")
+        }
+        None => false
+      }
+      if saw_self && other_ty != @ir.Infer && numeric_callee {
         match other_ty {
           U64 | I64 | U32 => return other_ty
           _ => ()
