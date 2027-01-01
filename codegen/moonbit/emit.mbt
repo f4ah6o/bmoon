@@ -808,7 +808,11 @@ fn is_structurally_derivable_type(
     | Char
     | Str
     | TypeParam(_) => true
-    Option(inner) | Array(inner) =>
+    Option(inner) | Array(inner) | Slice(inner) | FixedArray(inner, _) =>
+      is_structurally_derivable_type(
+        inner, enum_sets, struct_sets, type_aliases, pkg_imports,
+      )
+    Named("MutArrayView", [inner]) =>
       is_structurally_derivable_type(
         inner, enum_sets, struct_sets, type_aliases, pkg_imports,
       )

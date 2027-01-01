@@ -44,11 +44,20 @@ pub fn fnv1a(data : Array[Byte]) -> UInt64 {
 }
 
 ///|
-pub fn bytes_common_prefix_len(a : Array[Byte], b : Array[Byte]) -> UInt64 {
-  let n = if a.length() < b.length() { a.length() } else { b.length() }
+pub fn[A : ToByteArray, B : ToByteArray] bytes_common_prefix_len(
+  a : A,
+  b : B,
+) -> UInt64 {
+  let a_arr = a.to_byte_array()
+  let b_arr = b.to_byte_array()
+  let n = if a_arr.length() < b_arr.length() {
+    a_arr.length()
+  } else {
+    b_arr.length()
+  }
   let mut i = 0
   while i < n {
-    if a[i] != b[i] {
+    if a_arr[i] != b_arr[i] {
       return i.to_uint64()
     }
     i = i + 1
@@ -385,4 +394,22 @@ pub fn str_push_byte(s : String, b : Byte) -> String {
 ///|
 pub fn[T : BloodNum] text_append_scalar(s : String, cp : T) -> String {
   s + text_from_scalar(cp)
+}
+
+///|
+/// Fisher-Yates (Durstenfeld) shuffle using `Rng.below`, matching upstream
+/// `std.rand.Rng.shuffle` semantics.
+pub fn[T] Rng::shuffle(self : Rng, xs : Array[T]) -> Unit {
+  let mut i = xs.length().to_uint64()
+  while i > 1UL {
+    let j = self.below(i)
+    i = i - 1UL
+    if j != i {
+      let a = i.to_int()
+      let b = j.to_int()
+      let tmp = xs[a]
+      xs[a] = xs[b]
+      xs[b] = tmp
+    }
+  }
 }

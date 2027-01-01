@@ -420,6 +420,7 @@ fn emit_typed_int_lit(s : String, hint : @ir.TypeRef) -> String {
     U64 => s + "UL"
     I64 => s + "L"
     U32 => s + "U"
+    U16 => "(" + s + " : UInt16)"
     U8 => "(" + s + " : Byte)"
     _ => s
   }
@@ -1353,6 +1354,11 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "std.bytes.load_u16_be" => return @ir.U16
             "std.bytes.load_u32_be" => return @ir.U32
             "std.bytes.load_u64_be" => return @ir.U64
+            "std.rand.seeded" => return @ir.Named("Rng", [])
+            "std.tape.fresh_biased" | "std.tape.fresh" =>
+              return @ir.Named("Tape", [])
+            "std.rand.stream_bytes" => return @ir.Array(@ir.U8)
+            "std.rand.splitmix_mix" | "std.rand.splitmix_word" => return @ir.U64
             "std.bytes.cmp" => return @ir.Named("Ordering", [])
             "std.bytes.eq" => return @ir.Bool
             "Vec.try_pop" | "std.Vec.try_pop" =>
@@ -1464,6 +1470,46 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             _ => ()
           }
           match (recv, meth) {
+            (_, "pick") | (_, "uint_span") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Tape", _) | @ir.Named("std.Tape", _) => return @ir.U64
+                _ => ()
+              }
+            (_, "int_span") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Tape", _) | @ir.Named("std.Tape", _) => return @ir.I64
+                _ => ()
+              }
+            (_, "bool") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Tape", _) | @ir.Named("std.Tape", _) => return @ir.Bool
+                _ => ()
+              }
+            (_, "below") | (_, "next") | (_, "range_u64") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Rng", _) | @ir.Named("std.rand.Rng", _) => return @ir.U64
+                _ => ()
+              }
+            (_, "unit") | (_, "range_f64") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Rng", _) | @ir.Named("std.rand.Rng", _) => return @ir.F64
+                _ => ()
+              }
+            (_, "unit_f32") | (_, "range_f32") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Rng", _) | @ir.Named("std.rand.Rng", _) => return @ir.F32
+                _ => ()
+              }
+            (_, "range_i64") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Rng", _) | @ir.Named("std.rand.Rng", _) => return @ir.I64
+                _ => ()
+              }
+            (_, "range_i32") =>
+              match infer_expr_type(recv, ctx) {
+                @ir.Named("Rng", _) | @ir.Named("std.rand.Rng", _) => return @ir.I32
+                _ => ()
+              }
             (Field(Var("std"), "slice"), "new") =>
               if type_args.length() == 1 {
                 return @ir.Array(type_args[0])
@@ -1834,7 +1880,8 @@ fn emit_expr_with_hint_impl(
     }
     ArrayRepeat(val, len) => {
       let elem_hint = match hint {
-        @ir.FixedArray(e, _) | @ir.Array(e) => e
+        @ir.FixedArray(e, _) | @ir.Array(e) | @ir.Slice(e) => e
+        @ir.Named("MutArrayView", [e]) => e
         _ => @ir.Infer
       }
       buf.write_string("FixedArray::make((")
@@ -4582,6 +4629,12 @@ fn emit_stmt(
           let bound : Array[String] = []
           collect_pat_bound_vars(pat, bound)
           emit_indent(buf, indent)
+          let let_assert_else = fn(eb : @ir.Block) -> Bool {
+            match eb.stmts {
+              [@ir.ExprStmt(@ir.Assert(@ir.BoolLit(false)))] => true
+              _ => false
+            }
+          }(eb)
           if bound.length() == 0 {
             buf.write_string("match ")
             emit_operand_expr(buf, init, indent, ctx)
@@ -4590,10 +4643,14 @@ fn emit_stmt(
             emit_pattern(buf, pat, ctx)
             buf.write_string(" => ()\n")
             emit_indent(buf, indent + 1)
-            buf.write_string("_ => {\n")
-            emit_block_stmts(buf, eb, indent + 2, ctx)
-            emit_indent(buf, indent + 1)
-            buf.write_string("}\n")
+            if let_assert_else {
+              buf.write_string("_ => abort(\"let assert failed\")\n")
+            } else {
+              buf.write_string("_ => {\n")
+              emit_block_stmts(buf, eb, indent + 2, ctx)
+              emit_indent(buf, indent + 1)
+              buf.write_string("}\n")
+            }
             emit_indent(buf, indent)
             buf.write_string("}\n")
             return
@@ -4634,10 +4691,14 @@ fn emit_stmt(
           }
           buf.write_char('\n')
           emit_indent(buf, indent + 1)
-          buf.write_string("_ => {\n")
-          emit_block_stmts(buf, eb, indent + 2, ctx)
-          emit_indent(buf, indent + 1)
-          buf.write_string("}\n")
+          if let_assert_else {
+            buf.write_string("_ => abort(\"let assert failed\")\n")
+          } else {
+            buf.write_string("_ => {\n")
+            emit_block_stmts(buf, eb, indent + 2, ctx)
+            emit_indent(buf, indent + 1)
+            buf.write_string("}\n")
+          }
           emit_indent(buf, indent)
           buf.write_string("}\n")
           return
@@ -4669,6 +4730,14 @@ fn emit_stmt(
         Some(init) => {
           buf.write_string(" = ")
           match (ty, init) {
+            (_, @ir.BytesLit(_)) if ty == @ir.Infer => {
+              // A byte-string bound to an untyped local is a Blood `[u8]`
+              // slice; keep it an `Array[Byte]` so slicing/views work.
+              buf.write_string("@runtime.bytes_to_array(")
+              emit_expr(buf, init, indent, ctx)
+              buf.write_string(")\n")
+              return
+            }
             (@ir.Named("Set", _), @ir.ArrayLit(es)) if es.length() == 0 => {
               buf.write_string("Set::new()\n")
               return
@@ -7073,6 +7142,22 @@ fn emit_expr(
               } else {
                 @ir.Infer
               }
+              let load_ann : String = match dotted {
+                "std.bytes.load_u16_le" | "std.bytes.load_u16_be" => "(:"
+                "std.bytes.load_u32_le" | "std.bytes.load_u32_be" => "(:"
+                "std.bytes.load_u64_le" | "std.bytes.load_u64_be" => "(:"
+                _ => ""
+              }
+              let _ = load_ann
+              let load_ty : String = match dotted {
+                "std.bytes.load_u16_le" | "std.bytes.load_u16_be" => "UInt16"
+                "std.bytes.load_u32_le" | "std.bytes.load_u32_be" => "UInt"
+                "std.bytes.load_u64_le" | "std.bytes.load_u64_be" => "UInt64"
+                _ => ""
+              }
+              if load_ty.length() > 0 {
+                buf.write_char('(')
+              }
               buf.write_string(target)
               buf.write_char('(')
               for i = 0; i < args.length(); i = i + 1 {
@@ -7121,6 +7206,11 @@ fn emit_expr(
                 }
               }
               buf.write_char(')')
+              if load_ty.length() > 0 {
+                buf.write_string(" : ")
+                buf.write_string(load_ty)
+                buf.write_char(')')
+              }
               return
             }
             None => ()
@@ -7637,6 +7727,23 @@ fn emit_expr(
                 return
               }
               _ => ()
+            }
+            let recv_is_view = match recv {
+              @ir.Call(callee, _, _) =>
+                match ir_expr_chain_parts(callee) {
+                  Some(parts) => {
+                    let d = join_dot(parts)
+                    d.has_suffix("mut_view") || d.has_suffix("slice_mut")
+                  }
+                  None => false
+                }
+              @ir.Index(_, @ir.Range(_, _, _)) => true
+              _ => false
+            }
+            if recv_is_view {
+              emit_operand_expr(buf, recv, indent, ctx)
+              buf.write_string(".to_owned()")
+              return
             }
             emit_expr(buf, recv, indent, ctx)
             buf.write_string(".copy()")
