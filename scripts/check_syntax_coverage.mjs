@@ -1,6 +1,7 @@
 // Fixture × target coverage, independent of the fixed Phase 6 matrix.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +34,19 @@ function check(name) {
   if (run.status !== 0 || report.status !== 'PASS' || !results.every(Boolean)) {
     console.error(name, run.stdout);
     if (!referenceOK) {
-      spawnSync(resolve(binary), ["test", "--engine", "vm"], { cwd: dir, stdio: "inherit" });
+      // Repeat in an isolated package because the comparator only returns counts.
+      const cwd = mkdtempSync(resolve(tmpdir(), 'bmoon-syntax-'));
+      try {
+        writeFileSync(resolve(cwd, 'main.blood'), source);
+        writeFileSync(resolve(cwd, 'package.blood'), `Package {
+    name: "${name}"
+    version: "0.1.0"
+}
+`);
+        spawnSync(resolve(binary), ['test', '--engine', 'vm'], { cwd, stdio: 'inherit' });
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
     }
     process.exitCode = 1;
   }

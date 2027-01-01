@@ -181,3 +181,32 @@ test "resolve prelude Option, Result, and Ordering shorthands" {
   assert_eq(res.stats.shorthand_total, 4)
   assert_eq(res.stats.shorthand_resolved, 4)
 }
+
+///|
+test "mixed exit policies keep their registration order" {
+  let src =
+    #|namespace cleanup
+    #|fn work() {
+    #|    defer first()
+    #|    errdefer second()
+    #|    defer third()
+    #|    run()
+    #|}
+  let sf = @blood.parse(src)
+  assert_eq(sf.errors, [])
+  let res = @lower.lower_single(sf)
+  assert_eq(res.errors, [])
+  assert_eq(res.stats.defers_desugared, 3)
+  guard res.modules[0].functions[0].body is Some(block) else {
+    fail("expected work body")
+  }
+  guard block.stmts is [@ir.TryFinally(false, outer, [_])] else {
+    fail("first cleanup runs on all exits")
+  }
+  guard outer.stmts is [@ir.TryFinally(true, middle, [_])] else {
+    fail("second cleanup runs on failure")
+  }
+  guard middle.stmts is [@ir.TryFinally(false, _, [_])] else {
+    fail("third cleanup runs on all exits")
+  }
+}

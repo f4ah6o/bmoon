@@ -85,6 +85,19 @@ BLOOD_BIN=/path/to/blood-0.0.28 node scripts/run_blood_differential.mjs --seed 2
 node scripts/bmoon.mjs test --differential tests/fixtures/phase6/eval_order --blood-bin /path/to/blood-0.0.28 --json
 ```
 
+### Syntax and compiler coverage
+
+Run `BLOOD_BIN=/path/to/blood-0.0.28 node scripts/check_syntax_coverage.mjs`
+from the repository root. The two suites in `tests/fixtures/syntax` cover arrow
+callback types, trailing closures, condition blocks, and mixed `defer` and
+`errdefer` cleanup on normal and failing exits. Each suite counts once per
+target (8 combinations). A pass requires the pinned Blood VM and that target
+to execute and pass every declared test. Missing results fail the check.
+
+Run `moon test --enable-coverage` then `moon coverage report -f summary` for MoonBit source coverage. CI records the output
+in the check job summary. Neither measure estimates the percentage of the
+entire Blood grammar supported. The historical matrix below stays fixed.
+
 ### Language Compatibility Matrix
 
 Machine-readable and human-readable compatibility matrices live in:
@@ -122,4 +135,3 @@ node --test scripts/build_bench_site_test.mjs
 # Build static dashboard preview from benchmark results
 node scripts/build_bench_site.mjs --input /tmp/bvb-out/results.json --out /tmp/bvb-site
 ```
-

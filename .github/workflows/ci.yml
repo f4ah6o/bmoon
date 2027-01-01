@@ -41,7 +41,8 @@ jobs:
       - name: Measure compiler test coverage
         run: |
           set -eo pipefail
-          moon coverage analyze 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          moon test --enable-coverage
+          moon coverage report -f summary 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   stage1-corpus:
     name: stage1 blood-browser JS engine parse ratchet

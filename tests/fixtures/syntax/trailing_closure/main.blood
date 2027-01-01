@@ -1,4 +1,4 @@
-namespace syntax.closure
+namespace callbacks
 
 pub fn run(f: () -> i32) -> i32 {
   f()
@@ -25,7 +25,7 @@ test "zero argument trailing closures" {
 
 test "one and two argument function types" {
   let a = apply(41) { x => x + 1 }
-  let b = combine() { x, y => x + y }
+  let b = combine({ (x: i32, y: i32) -> i32 => x + y })
   assert a == 42
   assert b == 42
 }
