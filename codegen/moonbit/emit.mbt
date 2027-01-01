@@ -1868,23 +1868,6 @@ fn join_comma(xs : Array[String]) -> String {
 }
 
 ///|
-fn enum_needs_clone(e : @ir.EnumDef, ctx : EmitCtx) -> Bool {
-  for v in e.variants {
-    for t in v.tuple_fields {
-      if enum_type_needs_clone(t, ctx) {
-        return true
-      }
-    }
-    for f in v.record_fields {
-      if enum_type_needs_clone(f.ty, ctx) {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
 fn enum_type_needs_clone(ty : @ir.TypeRef, ctx : EmitCtx) -> Bool {
   match ty {
     @ir.Array(_) | @ir.FixedArray(_, _) => true
