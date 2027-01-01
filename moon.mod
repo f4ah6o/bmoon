@@ -1,6 +1,6 @@
 name = "f4ah6o/bmoon"
 
-version = "0.1.0"
+version = "0.1.2"
 
 readme = "README.md"
 

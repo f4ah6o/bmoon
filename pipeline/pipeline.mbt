@@ -111,7 +111,7 @@ fn emit_standalone_moon_mod(
     if dep_mod != module_name {
       buf.write_string("\nimport {\n  \"")
       buf.write_string(escape_moon_str(dep_mod))
-      buf.write_string("@0.1.0\",\n}\n")
+      buf.write_string("@0.1.2\",\n}\n")
     }
   }
   buf.to_string()
