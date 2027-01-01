@@ -387,7 +387,7 @@ export function evaluateMooncakesPair({ bmoonStats, mooncakesStats, verification
 }
 
 /**
- * Mandatory negative control: injects wrong answers into both JSON and RegExp
+ * Mandatory negative control: injects wrong answers into JSON, RegExp, and Date
  * outputs and verifies the comparator catches them and suppresses speed ratios.
  */
 export function runComparatorNegativeControl() {
@@ -563,15 +563,19 @@ function runPairAbba({
     verificationErrors.push(...finalVer.errors);
   }
   const uniqueErrors = [...new Set(verificationErrors)];
+  const oracleByDomain = {
+    json: 'Node.js JSON.parse (RFC 8259)',
+    regexp: 'Node.js RegExp.prototype.exec',
+    date: 'Node.js Date.parse / Date.prototype.toISOString',
+  };
+  const referenceOracle = oracleByDomain[domain];
+  if (!referenceOracle) {
+    throw new Error(`Unknown benchmark domain: ${domain}`);
+  }
   const verification = {
     verified: uniqueErrors.length === 0,
     errors: uniqueErrors,
-    reference_oracle:
-      domain === 'json'
-        ? 'Node.js JSON.parse (RFC 8259)'
-        : domain === 'regexp'
-          ? 'Node.js RegExp.prototype.exec'
-          : 'Node.js Date.parse / Date.prototype.toISOString',
+    reference_oracle: referenceOracle,
     checksum: lastBmoonParsed?.summary?.checksum || null,
   };
 
@@ -688,7 +692,7 @@ function main() {
     const genOutDir = path.join(workDir, 'generated');
     fs.mkdirSync(genOutDir, { recursive: true });
 
-    // 4. Regenerate js.regexp.data, js.json, js.regexp from pinned blood-browser using current bmoon
+    // 4. Regenerate js.regexp.data, js.json, js.regexp, js.num, js.date from pinned blood-browser using current bmoon
     console.log('Regenerating js.regexp.data, js.json, js.regexp, js.num, js.date from pinned blood-browser (blood-browser-js mode)...');
     const codegenRes = spawnSync('moon', ['run', 'tools/corpus_check', '--target', 'js'], {
       cwd: repoRoot,
@@ -815,8 +819,8 @@ function main() {
       bmoonApi: '@js_date.parse_in(Array[Byte], Zone::utc) / @js_date.iso_string',
       mooncakesPkg: 'moonbitlang/x/time',
       mooncakesVersion: MOONBIT_X_VERSION,
-      mooncakesApi: '@time.PlainDateTime::from_str(String) / PlainDateTime::to_string',
-      inputRepNote: 'Pre-allocated inputs in each library native type (Array[Byte] vs String); parse epoch milliseconds and canonical JS ISO-8601 millisecond format are checked against Node.js Date oracle.',
+      mooncakesApi: '@time.PlainDateTime::from_str(String) / PlainDateTime::to_string + canonical_iso millisecond adapter',
+      inputRepNote: 'Pre-allocated inputs in each library native type (Array[Byte] vs String); parse epoch milliseconds and canonical JS ISO-8601 millisecond format are checked against Node.js Date oracle. The mooncakes side pays a disclosed canonical_iso string-normalization adapter inside the timed loop; js_date.iso_string already emits that form.',
       sourceLinks: {
         blood_source: `https://github.com/context-dot-dev/blood-browser/blob/${BLOOD_BROWSER_PIN}/pkg/engine/js/date_parse.blood`,
         mooncakes_docs: 'https://mooncakes.io/docs/moonbitlang/x/time',

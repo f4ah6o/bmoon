@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   DATE_CORPUS,
   DEFERRED_CANDIDATES,
@@ -91,6 +94,16 @@ test('Date pair verification rejects wrong epoch or wrong format hash and suppre
 test('js_date is promoted out of DEFERRED_CANDIDATES', () => {
   assert.equal(DEFERRED_CANDIDATES.some((c) => c.bmoon_module === 'js_date'), false);
   assert.equal(DEFERRED_CANDIDATES.length, 0);
+});
+
+test('Date corpus in MoonBit matches the independent JS DATE_CORPUS definition', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const source = fs.readFileSync(path.join(repoRoot, 'bench', 'mooncakes', 'corpus_date', 'corpus.mbt'), 'utf8');
+  const pairs = [];
+  for (const m of source.matchAll(/\(\s*"([^"]+)",\s*"([^"]+)"\s*\)/g)) {
+    pairs.push([m[1], m[2]]);
+  }
+  assert.deepEqual(pairs, DATE_CORPUS);
 });
 
 test('parseBenchmarkOutput parses CASE and SUMMARY lines faithfully', () => {

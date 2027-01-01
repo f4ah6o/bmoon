@@ -1,7 +1,8 @@
 ///|
 /// Realistic ISO-8601 UTC date-time corpus (10 valid, 8 invalid).
-/// Valid inputs use millisecond precision so both implementations can format
-/// the same canonical JS ISO string (YYYY-MM-DDTHH:MM:SS.sssZ).
+/// Valid inputs mostly use millisecond precision; zero_millis omits the fraction
+/// and both sides normalize it to the canonical JS ISO string
+/// (YYYY-MM-DDTHH:MM:SS.sssZ).
 pub fn date_cases() -> Array[(String, String)] {
   [
     ("epoch_utc", "1970-01-01T00:00:00.001"),
