@@ -215,7 +215,7 @@ fn Parser::parse_while_stmt(
   let _ = self.advance() // consume `while`
   if self.peek().kind == Ident("let") {
     let _ = self.advance()
-    let pat = self.parse_pattern()
+    let pat = self.parse_pattern_unambiguous()
     if self.peek().kind == Eq {
       let _ = self.advance()
     } else {
@@ -354,7 +354,7 @@ fn Parser::parse_single_pattern(
           self.push_error("unclosed '(' in pattern", open_tok.span)
           break
         }
-        elems.push(self.parse_pattern())
+        elems.push(self.parse_pattern_unambiguous())
         self.skip_newlines()
         if self.peek().kind == Comma {
           let _ = self.advance()
@@ -381,7 +381,7 @@ fn Parser::parse_single_pattern(
           self.push_error("unclosed '[' in pattern", open_tok.span)
           break
         }
-        elems.push(self.parse_pattern())
+        elems.push(self.parse_pattern_unambiguous())
         self.skip_newlines()
         if self.peek().kind == Comma {
           let _ = self.advance()
@@ -483,7 +483,7 @@ fn Parser::parse_variant_pattern_tail(
         self.push_error("unclosed '(' in variant pattern", open_tok.span)
         break
       }
-      args.push(self.parse_pattern())
+      args.push(self.parse_pattern_unambiguous())
       self.skip_newlines()
       if self.peek().kind == Comma {
         let _ = self.advance()
@@ -535,7 +535,7 @@ fn Parser::parse_variant_pattern_tail(
       }
       let fpat = if self.peek().kind == Colon {
         let _ = self.advance()
-        self.parse_pattern()
+        self.parse_pattern_unambiguous()
       } else {
         Ident(fname, is_mut)
       }
@@ -615,8 +615,78 @@ fn Parser::brace_is_struct_pattern(self : Parser) -> Bool {
   if self.brace_followed_by_block(start) {
     return true
   }
-  self.brace_followed_by_continuation(end) &&
-    self.brace_is_shorthand_field_list(start, end)
+  let kind = self.brace_field_list_kind(start, end)
+  if kind == 2 {
+    return true
+  }
+  kind == 1 && self.brace_followed_by_continuation(end)
+}
+
+///|
+/// Returns 0 if the brace is not a field list, 1 for shorthand-only fields, and
+/// 2 when a field binds a sub-pattern or uses `..`.
+fn Parser::brace_field_list_kind(self : Parser, start : Int, end : Int) -> Int {
+  let mut idx = start + 1
+  let mut saw = false
+  let mut has_binding = false
+  let mut expect_field = true
+  while idx < end {
+    match self.tokens[idx].kind {
+      Newline => ()
+      Comma =>
+        if expect_field {
+          return 0
+        } else {
+          expect_field = true
+        }
+      DotDot | DotDotDot =>
+        if !expect_field {
+          return 0
+        } else {
+          saw = true
+          has_binding = true
+          expect_field = false
+        }
+      Ident("mut") =>
+        if !expect_field {
+          return 0
+        }
+      Ident(_) =>
+        if expect_field {
+          saw = true
+          expect_field = false
+          idx = idx + 1
+          if idx < end && self.tokens[idx].kind == Colon {
+            has_binding = true
+            let mut depth = 0
+            idx = idx + 1
+            while idx < end {
+              match self.tokens[idx].kind {
+                LParen | LBracket | LBrace => depth = depth + 1
+                RParen | RBracket | RBrace => if depth > 0 { depth = depth - 1 }
+                Comma => if depth == 0 { break }
+                _ => ()
+              }
+              idx = idx + 1
+            }
+            continue
+          }
+          continue
+        } else {
+          return 0
+        }
+      _ => return 0
+    }
+    idx = idx + 1
+  }
+  if !saw {
+    return 0
+  }
+  if has_binding {
+    2
+  } else {
+    1
+  }
 }
 
 ///|
@@ -662,6 +732,7 @@ fn Parser::brace_followed_by_continuation(self : Parser, end : Int) -> Bool {
     | QuestionQuestion
     | RParen
     | Comma
+    | Eq
     | FatArrow
     | EqEq
     | BangEq
@@ -679,41 +750,12 @@ fn Parser::brace_followed_by_continuation(self : Parser, end : Int) -> Bool {
     | Caret
     | Shl
     | Shr
-    | Ident("if") => true
+    | RBracket
+    | RBrace
+    | Ident("if")
+    | Ident("in") => true
     _ => false
   }
-}
-
-///|
-fn Parser::brace_is_shorthand_field_list(self : Parser, start : Int, end : Int) -> Bool {
-  let mut idx = start + 1
-  let mut saw = false
-  let mut expect_field = true
-  while idx < end {
-    match self.tokens[idx].kind {
-      Newline => ()
-      Comma =>
-        if expect_field {
-          return false
-        } else {
-          expect_field = true
-        }
-      Ident("mut") =>
-        if !expect_field {
-          return false
-        }
-      Ident(_) =>
-        if expect_field {
-          saw = true
-          expect_field = false
-        } else {
-          return false
-        }
-      _ => return false
-    }
-    idx = idx + 1
-  }
-  saw
 }
 
 ///|
@@ -1624,7 +1666,7 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
       self.skip_newlines()
       if self.peek().kind == Ident("for") {
         let _ = self.advance()
-        let pat = self.parse_pattern()
+        let pat = self.parse_pattern_unambiguous()
         if self.peek().kind == Ident("in") {
           let _ = self.advance()
         } else {
@@ -1949,7 +1991,7 @@ fn Parser::parse_if_expr(self : Parser, start_span : Span) -> Expr {
   let _ = self.advance() // consume `if`
   if self.peek().kind == Ident("let") {
     let _ = self.advance()
-    let pat = self.parse_pattern()
+    let pat = self.parse_pattern_unambiguous()
     if self.peek().kind == Eq {
       let _ = self.advance()
     } else {
@@ -2012,7 +2054,7 @@ fn Parser::parse_match_expr(self : Parser, start_span : Span) -> Expr {
       break
     }
     let arm_span = self.peek().span
-    let pat = self.parse_pattern()
+    let pat = self.parse_pattern_unambiguous()
     let guard_expr : Expr? = if self.peek().kind == Ident("if") {
       let _ = self.advance()
       Some(self.parse_expr(false))
@@ -2057,7 +2099,7 @@ fn Parser::parse_catch_clauses(self : Parser) -> Array[CatchClause] {
         None => ()
       }
     } else {
-      let pat = self.parse_pattern()
+      let pat = self.parse_pattern_unambiguous()
       let c_body = BlockExpr(self.parse_block())
       catches.push({ pat: Some(pat), body: c_body, span: c_span })
     }
@@ -2126,7 +2168,7 @@ fn Parser::parse_catch_brace_or_arms(
       break
     }
     let arm_span = self.peek().span
-    let pat = self.parse_pattern()
+    let pat = self.parse_pattern_unambiguous()
     self.skip_newlines()
     if self.peek().kind == FatArrow {
       let _ = self.advance()

@@ -530,4 +530,43 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
     "fn f(v: u64) -> u64 { while (match v { .Foo { a } => a, .Bar => 0 }) > 0 { 1 } }",
   )
   assert_eq(while_match.errors, [])
+  // if-let, while-let, and list comprehensions inside an outer condition stay unambiguous.
+  let (if_let_cond, errors) = @blood.parse_expr_str(
+    "if (if let .Foo { a } = v { a > 0 } else { false }) { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(if_let_cond is If(_, _, _, _))
+  let (closure_if_let, errors) = @blood.parse_expr_str(
+    "if xs.any(|x| if let .Foo { a } = x { a > 0 } else { false }) { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(closure_if_let is If(_, _, _, _))
+  let (list_comp_cond, errors) = @blood.parse_expr_str(
+    "if [a for .Foo { a } in xs].length() > 0 { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(list_comp_cond is If(_, _, _, _))
+  // Mixed, rest, and array-nested struct patterns remain patterns in compound conditions.
+  let (if_mixed, errors) = @blood.parse_expr_str(
+    "if opt is .Some { v, k: kk } && v > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard if_mixed
+    is If(Binary("&&", IsPattern(_, Variant(_, true, [], mixed_fields, false), _), _, _), _, Some(_), _) else {
+    fail("expected a mixed struct pattern in a compound condition")
+  }
+  assert_eq(mixed_fields.length(), 2)
+  let (if_rest, errors) = @blood.parse_expr_str(
+    "if opt is .Some { v, .. } && v > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard if_rest
+    is If(Binary("&&", IsPattern(_, Variant(_, true, [], _, true), _), _, _), _, Some(_), _) else {
+    fail("expected a rest struct pattern in a compound condition")
+  }
+  let (if_array, errors) = @blood.parse_expr_str(
+    "if xs is [ .Foo { a } ] && a > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  assert_true(if_array is If(Binary("&&", IsPattern(_, Array(_), _), _, _), _, Some(_), _))
 }
