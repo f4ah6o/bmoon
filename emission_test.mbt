@@ -605,6 +605,9 @@ test "coalesce keeps fallible compound expressions and nested patterns use field
     #|pub fn is_two(xs: [u64]) -> bool {
     #|  xs.get(1) is Some(v) && v == 2u64
     #|}
+    #|pub fn at_or(xs: Vec<u64>, i: u64, _g_recv: u64) -> u64 {
+    #|  xs.get(i) ?? _g_recv
+    #|}
   let (code, pe, le) = @bmoon.transpile_blood_single(source)
   assert_eq((pe, le), (0, 0))
   assert_true(code.contains("try {"))
@@ -612,6 +615,7 @@ test "coalesce keeps fallible compound expressions and nested patterns use field
   assert_true(code.contains("Outer::A(Inner::A(n))"))
   assert_true(code.contains("Outer::A(Inner::B)"))
   assert_true(code.contains("@runtime.slice_get_opt(xs, @runtime.to_i32(1))"))
+  assert_true(code.contains("__bmoon_g_recv"))
 }
 
 ///|

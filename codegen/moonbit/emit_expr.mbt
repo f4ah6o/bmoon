@@ -9639,12 +9639,16 @@ fn emit_expr(
                                 resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
                                 @ir.Array(_) => {
                                   let elem_ty = infer_expr_type(inner, ctx)
-                                  buf.write_string("{ let _g_recv = ")
+                                  buf.write_string(
+                                    "{ let __bmoon_g_recv = ",
+                                  )
                                   emit_expr(buf, recv, indent, ctx)
-                                  buf.write_string("; let _g_idx = @runtime.to_i32(")
+                                  buf.write_string(
+                                    "; let __bmoon_g_idx = @runtime.to_i32(",
+                                  )
                                   emit_expr(buf, args[0].value, indent, ctx)
                                   buf.write_string(
-                                    "); if _g_idx >= 0 && _g_idx < @runtime.len(_g_recv).to_int() { _g_recv[_g_idx] } else { ",
+                                    "); if __bmoon_g_idx >= 0 && __bmoon_g_idx < @runtime.len(__bmoon_g_recv).to_int() { __bmoon_g_recv[__bmoon_g_idx] } else { ",
                                   )
                                   emit_expr_with_hint(
                                     buf,
