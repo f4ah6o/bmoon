@@ -31,7 +31,6 @@ priv struct EmitCtx {
   cur_fn_returns_option : Bool
   cur_fn_ret_type : @ir.TypeRef
   cur_fn_has_errors : Bool
-  cur_fn_error_types : Array[String]
   error_has_payload : Map[String, Bool]
   in_try_catch : Bool
   loop_defer_depth : Int
@@ -1310,7 +1309,6 @@ fn build_emit_ctx(
     cur_fn_returns_option: false,
     cur_fn_ret_type: @ir.Infer,
     cur_fn_has_errors: false,
-    cur_fn_error_types: [],
     error_has_payload,
     in_try_catch: false,
     loop_defer_depth: 0,
@@ -2065,7 +2063,6 @@ pub fn emit_module_with_ext_info(
         cur_fn_returns_option,
         cur_fn_ret_type: meth.ret_type,
         cur_fn_has_errors,
-        cur_fn_error_types: meth.errors,
       }
       match meth.body {
         Some(blk) => emit_block_stmts(buf, blk, 1, fn_ctx)
@@ -2175,7 +2172,6 @@ pub fn emit_module_with_ext_info(
       cur_fn_returns_option,
       cur_fn_ret_type: f.ret_type,
       cur_fn_has_errors,
-      cur_fn_error_types: f.errors,
     }
     match f.body {
       Some(blk) => {

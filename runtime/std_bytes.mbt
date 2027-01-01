@@ -1353,7 +1353,6 @@ pub impl[T] BloodClone for Set[T] with blood_clone(self) {
   self.copy()
 }
 
-///|
 pub impl[T] BloodClone for T? with blood_clone(self) {
   self
 }
@@ -1491,7 +1490,17 @@ pub(all) struct Utf8Decoded {
 }
 
 ///|
-pub fn bytes_utf8_step(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
+pub impl BloodLen for Utf8Decoded with fn blood_len(self) {
+  self.len
+}
+
+///|
+pub fn[B : ToByteArray] bytes_utf8_step(b : B, i : UInt64) -> UInt64 raise Malformed {
+  bytes_utf8_step_arr(b.to_byte_array(), i)
+}
+
+///|
+fn bytes_utf8_step_arr(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
   let idx = i.to_int()
   let n = b.length()
   if idx < 0 || idx >= n {
@@ -1560,7 +1569,15 @@ pub fn bytes_utf8_step(b : Array[Byte], i : UInt64) -> UInt64 raise Malformed {
 }
 
 ///|
-pub fn bytes_decode_utf8_at(
+pub fn[B : ToByteArray] bytes_decode_utf8_at(
+  b : B,
+  i : UInt64,
+) -> Utf8Decoded raise Malformed {
+  bytes_decode_utf8_at_arr(b.to_byte_array(), i)
+}
+
+///|
+fn bytes_decode_utf8_at_arr(
   b : Array[Byte],
   i : UInt64,
 ) -> Utf8Decoded raise Malformed {
@@ -2272,16 +2289,15 @@ pub fn[T] slice_sort_unstable_by(arr : Array[T], cmp : (T, T) -> Ordering) -> Un
 }
 
 ///|
-pub fn[B : ByteMutBuf, S : ToByteArray, T : BloodNum] slice_copy_bytes(
+pub fn[B : ByteMutBuf, S : ToByteArray] slice_copy_bytes(
   dst : B,
-  start : T,
   src : S,
-) -> Unit {
+) -> UInt64 {
   let ss = src.to_byte_array()
-  let off = start.blood_to_i32()
   for i = 0; i < ss.length(); i = i + 1 {
-    dst.blood_set_byte(off + i, ss[i])
+    dst.blood_set_byte(i, ss[i])
   }
+  ss.length().to_uint64()
 }
 
 ///|
@@ -2290,7 +2306,7 @@ pub fn[B : ByteMutBuf, S : ToByteArray, T : BloodNum, U : BloodNum] slice_copy_b
   start : T,
   end : U,
   src : S,
-) -> Unit {
+) -> UInt64 {
   let ss = src.to_byte_array()
   let lo = start.blood_to_i32()
   let hi = end.blood_to_i32()
@@ -2298,6 +2314,7 @@ pub fn[B : ByteMutBuf, S : ToByteArray, T : BloodNum, U : BloodNum] slice_copy_b
   for i = 0; i < n; i = i + 1 {
     dst.blood_set_byte(lo + i, ss[i])
   }
+  n.to_uint64()
 }
 
 ///|
