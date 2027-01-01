@@ -1420,7 +1420,7 @@ fn collect_mutated_fields_block(
           None => ()
         }
       }
-      TryFinally(body, defers) => {
+      TryFinally(_, body, defers) => {
         collect_mutated_fields_block(body, out)
         for d in defers {
           collect_mutated_fields_expr(d, out)

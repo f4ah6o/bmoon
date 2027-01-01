@@ -8,7 +8,7 @@ pub(all) struct Block {
 #derive(Eq, Debug)
 pub(all) enum Stmt {
   Let(Pattern, Bool, TypeRef, Expr?, Block?)
-  TryFinally(Block, Array[Expr])
+  TryFinally(Bool, Block, Array[Expr]) // error-only, protected body, LIFO cleanups
   Assign(String, Expr, Expr)
   Return(Expr?)
   Break(String?, Expr?)

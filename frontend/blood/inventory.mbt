@@ -293,7 +293,7 @@ fn walk_block(
           None => ()
         }
       }
-      Defer(e, _) | ExprStmt(e, _, _) =>
+      Defer(e, _) | ErrDefer(e, _) | ExprStmt(e, _, _) =>
         walk_expr(e, stmt_count, expr_count, fn_count, seen, refs)
       Return(val, _) | Break(_, val, _) =>
         match val {

@@ -112,13 +112,13 @@ fn Parser::parse_stmt(self : Parser) -> Stmt {
       }
       Let(pat, is_mut, ty, init, else_block, start_span)
     }
-    Ident("defer") => {
-      let _ = self.advance()
+    Ident("defer") | Ident("errdefer") => {
+      let on_error = self.advance().kind == Ident("errdefer")
       let body = self.parse_expr(true)
       if self.peek().kind == Semi {
         let _ = self.advance()
       }
-      Defer(body, start_span)
+      if on_error { ErrDefer(body, start_span) } else { Defer(body, start_span) }
     }
     Ident("return") => {
       let _ = self.advance()
@@ -1138,7 +1138,8 @@ fn Parser::parse_trailing_closure(self : Parser) -> Expr {
       }
       let ty : TypeExpr? = if self.peek().kind == Colon {
         let _ = self.advance()
-        Some(self.parse_type())
+        // Without parentheses the next arrow introduces the closure result.
+        Some(self.parse_type_with_arrow(false))
       } else {
         None
       }
@@ -1299,10 +1300,23 @@ fn Parser::parse_postfix_tail(
         let q_tok = self.advance()
         expr = TryPostfix(expr, q_tok.span)
       }
-      LBrace =>
-        if allow_struct_lit && self.looks_like_trailing_closure() {
+      LBrace => {
+        // A condition's block belongs to the control expression even after a call.
+        if !allow_struct_lit {
+          break
+        }
+        let explicit = self.looks_like_trailing_closure()
+        let after_call = match expr {
+          Call(_, _, _, _) => true
+          _ => false
+        }
+        if explicit || after_call {
           let cl_span = self.peek().span
-          let cl = self.parse_trailing_closure()
+          let cl = if explicit {
+            self.parse_trailing_closure()
+          } else {
+            Closure([], None, BlockExpr(self.parse_block()), cl_span)
+          }
           let cl_arg : CallArg = { is_mut: false, is_move: false, label: None, value: cl, span: cl_span }
           expr = match expr {
             Call(callee, targs, args, cspan) => {
@@ -1312,7 +1326,7 @@ fn Parser::parse_postfix_tail(
             }
             _ => Call(expr, [], [cl_arg], cl_span)
           }
-        } else if allow_struct_lit && self.looks_like_struct_lit_body() {
+        } else if self.looks_like_struct_lit_body() {
           match expr_to_path(expr) {
             Some((path, shorthand)) =>
               if shorthand ||
@@ -1326,6 +1340,7 @@ fn Parser::parse_postfix_tail(
         } else {
           break
         }
+      }
       _ => break
     }
   }

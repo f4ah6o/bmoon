@@ -319,7 +319,7 @@ fn collect_mutated_vars_stmt(stmt : @blood.Stmt, out : Map[String, Bool]) -> Uni
         None => ()
       }
     }
-    Defer(e, _) => collect_mutated_vars_expr(e, out)
+    Defer(e, _) | ErrDefer(e, _) => collect_mutated_vars_expr(e, out)
     Return(e, _) | Break(_, e, _) =>
       match e {
         Some(x) => collect_mutated_vars_expr(x, out)
@@ -556,6 +556,14 @@ fn Lowerer::lower_block_from(
     let is_last = i == n - 1
     let hint = if is_last { expected_enum } else { None }
     match block.stmts[i] {
+      ErrDefer(action, _) => {
+        // Coalescing across a change in exit policy would reorder mixed cleanups.
+        self.stats.defers_desugared = self.stats.defers_desugared + 1
+        let cleanup = self.lower_expr(action, None)
+        let rest = self.lower_block_from(block, i + 1, mutated, expected_enum)
+        stmts.push(@ir.TryFinally(true, { stmts: rest }, [cleanup]))
+        break
+      }
       Defer(_, _) => {
         let defers : Array[@ir.Expr] = []
         let mut j = i
@@ -571,7 +579,7 @@ fn Lowerer::lower_block_from(
         }
         defers.rev_in_place()
         let rest = self.lower_block_from(block, j, mutated, expected_enum)
-        stmts.push(@ir.TryFinally({ stmts: rest }, defers))
+        stmts.push(@ir.TryFinally(false, { stmts: rest }, defers))
         break
       }
       other => stmts.push(self.lower_stmt(other, mutated, hint))
@@ -738,7 +746,7 @@ fn Lowerer::lower_stmt(
       }
       @ir.Let(ir_pat, computed_mut, ir_ty, ir_init, ir_else)
     }
-    Defer(e, _) => @ir.ExprStmt(self.lower_expr(e, None))
+    Defer(e, _) | ErrDefer(e, _) => @ir.ExprStmt(self.lower_expr(e, None))
     Return(e_opt, _) =>
       @ir.Return(
         match e_opt {

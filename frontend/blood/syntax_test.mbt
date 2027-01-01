@@ -438,3 +438,45 @@ test "parse_tokens matches parse including unknown tokens and synthetic eof" {
   assert_eq(bad_tokens.errors, bad_parse.errors)
   assert_true(bad_tokens.errors.length() > 0)
 }
+
+///|
+test "arrow types associate right and preserve a single tuple argument" {
+  let file = @blood.parse(
+    "fn apply(f: i32 -> u8 -> bool, g: ((i32, u8)) -> bool) {}",
+  )
+  assert_eq(file.errors, [])
+  guard file.items[0].kind is FnItem(decl) else { fail("expected apply") }
+  let i : @blood.TypeExpr = Named(["i32"], [])
+  let u : @blood.TypeExpr = Named(["u8"], [])
+  let b : @blood.TypeExpr = Named(["bool"], [])
+  assert_eq(
+    decl.params[0].ty,
+    Some(FnType([i], Some(FnType([u], Some(b), [], [])), [], [])),
+  )
+  assert_eq(decl.params[1].ty, Some(FnType([Tuple([i, u])], Some(b), [], [])))
+}
+
+///|
+test "an implicit trailing closure keeps existing call arguments and type arguments" {
+  let (expr, errors) = @blood.parse_expr_str("apply<i32>(1) { 42 }")
+  assert_eq(errors, [])
+  guard expr is Call(Ident("apply", _), [ty], [arg, callback], _) else {
+    fail("expected a call with two arguments")
+  }
+  assert_eq(ty, Named(["i32"], []))
+  guard arg.value is IntLit("1", _) else { fail("expected the original argument") }
+  guard callback.value is Closure([], None, BlockExpr(body), _) else {
+    fail("expected a zero-argument closure")
+  }
+  assert_eq(body.stmts.length(), 1)
+}
+
+///|
+test "a view prefix leaves the closure return arrow outside the parameter" {
+  let (expr, errors) = @blood.parse_expr_str("apply { x: view i32 -> i32 => x }")
+  assert_eq(errors, [])
+  guard expr is Call(_, _, [arg], _) else { fail("expected apply") }
+  guard arg.value is Closure([x], ret, _, _) else { fail("expected callback") }
+  assert_eq(x.ty, Some(Named(["i32"], [])))
+  assert_eq(ret, x.ty)
+}

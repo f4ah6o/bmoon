@@ -1,0 +1,36 @@
+namespace callbacks
+
+pub fn run(f: () -> i32) -> i32 {
+  f()
+}
+
+pub fn apply(x: i32, f: i32 -> i32) -> i32 {
+  f(x)
+}
+
+pub fn combine(f: (i32, i32) -> i32) -> i32 {
+  f(19, 23)
+}
+
+pub fn check() -> bool {
+  true
+}
+
+test "zero argument trailing closures" {
+  let n = run() { 42 }
+  let explicit = run({ => 42 })
+  assert n == 42
+  assert explicit == n
+}
+
+test "one and two argument function types" {
+  let a = apply(41) { x => x + 1 }
+  let b = combine({ (x: i32, y: i32) -> i32 => x + y })
+  assert a == 42
+  assert b == 42
+}
+
+test "a call in an if condition keeps its block" {
+  let n: i32 = if check() { 42 } else { 0 }
+  assert n == 42
+}
