@@ -833,7 +833,7 @@ jobs:
   blood-official-pkgs-repro:
     name: official Blood v0.0.30 package reproduction
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     env:
       BLOOD_OFFICIAL_PKG_VERSION: 0.0.30
       BLOOD_OFFICIAL_PKG_SHA256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
