@@ -62,6 +62,27 @@ the **native** count (1,849), not the four-target sum (7,396). `--mode check`
 requires a pinned source plus passing bmoon check/transpile; `--mode require`
 additionally requires every selected MoonBit target to type-check.
 
+## L1–L6 Attainment Ladder & CI Regression Gate
+
+Each unmodified official package (`pkg/cbor`, `pkg/toml`, `pkg/lz4`) is
+classified on a strict six-level attainment ladder so unexecuted tests or
+unverified parity are never promoted as PASS:
+
+| Level | Requirement | Current status (`cbor` / `toml` / `lz4`) |
+| --- | --- | --- |
+| `L1_PARSE` | `bmoon check --compat generic` PASS | PASS / PASS / PASS |
+| `L2_TRANSPILE` | `L1_PARSE` + `bmoon transpile --compat generic` PASS | PASS / PASS / PASS |
+| `L3_MOON_CHECK` | `L2_TRANSPILE` + `moon check --target <t>` 0 errors on all 4 targets | FAIL (397 / 1,297 / 155) |
+| `L4_MOON_TEST` | `L3_MOON_CHECK` + upstream `*_tests.blood` executed & PASS | `NOT_RUN` (`COLLECTED_NOT_RUN`) |
+| `L5_CROSS_TARGET_EXEC` | `L4_MOON_TEST` across `native`, `js`, `wasm`, `wasm-gc` | `NOT_RUN` |
+| `L6_OFFICIAL_PARITY` | `L5_CROSS_TARGET_EXEC` + differential parity vs pinned official Blood binary | `NOT_RUN` |
+
+CI enforces `docs/blood-official-pkgs-baseline.json` via `--baseline` so
+attained levels (`L2_TRANSPILE`), parsed/lowered production file & function
+counts (`28` files / `779` functions), upstream test inventory (`233` tests),
+and per-target `moon check` error ceilings (`397` / `1,297` / `155`) cannot
+regress.
+
 ## Baseline at bmoon `42e7322` (#61 follow-up)
 
 `bmoon check --compat generic` passes for all three production inputs. The

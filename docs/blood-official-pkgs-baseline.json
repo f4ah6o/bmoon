@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "pin": "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",
+  "ref": "v0.0.30",
+  "level_ladder": [
+    "L0_NONE",
+    "L1_PARSE",
+    "L2_TRANSPILE",
+    "L3_MOON_CHECK",
+    "L4_MOON_TEST",
+    "L5_CROSS_TARGET_EXEC",
+    "L6_OFFICIAL_PARITY"
+  ],
+  "packages": {
+    "cbor": {
+      "min_level": "L2_TRANSPILE",
+      "min_production_files": 7,
+      "min_production_functions": 275,
+      "min_upstream_tests": 48,
+      "max_moon_check_errors": {
+        "native": 397,
+        "js": 397,
+        "wasm": 397,
+        "wasm-gc": 397
+      }
+    },
+    "toml": {
+      "min_level": "L2_TRANSPILE",
+      "min_production_files": 17,
+      "min_production_functions": 440,
+      "min_upstream_tests": 81,
+      "max_moon_check_errors": {
+        "native": 1297,
+        "js": 1297,
+        "wasm": 1297,
+        "wasm-gc": 1297
+      }
+    },
+    "lz4": {
+      "min_level": "L2_TRANSPILE",
+      "min_production_files": 4,
+      "min_production_functions": 64,
+      "min_upstream_tests": 104,
+      "max_moon_check_errors": {
+        "native": 155,
+        "js": 155,
+        "wasm": 155,
+        "wasm-gc": 155
+      }
+    }
+  }
+}
