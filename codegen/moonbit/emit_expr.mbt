@@ -10850,7 +10850,8 @@ fn emit_expr(
       buf.write_char('}')
       match else_body {
         Some(eb) => {
-          buf.write_string(" else {\n")
+          // Blood `for ... { .. } else { .. }` is MoonBit's `nobreak` clause.
+          buf.write_string(" nobreak {\n")
           emit_block_stmts(buf, eb, indent + 1, ctx)
           emit_indent(buf, indent)
           buf.write_char('}')
