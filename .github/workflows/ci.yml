@@ -870,7 +870,7 @@ jobs:
       - name: Run reproduction helper tests
         run: node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs scripts/run_blood_official_pkgs_upstream_tests_test.mjs
 
-      - name: Re-measure production lane, enforce L1-L6 baseline ratchet, and collect upstream-test lane
+      - name: Re-measure production lane, run unmodified upstream *_tests.blood on all four targets, and enforce the baseline ratchet
         run: |
           set -euo pipefail
           node scripts/run_blood_official_pkgs.mjs \
@@ -879,16 +879,9 @@ jobs:
             --out-json /tmp/blood-official.json \
             --baseline docs/blood-official-pkgs-baseline.json \
             --blood-bin /tmp/blood-official-bin/blood \
+            --upstream-tests \
+            --test-timeout-ms 1200000 \
             --mode require | tee /tmp/blood-official-summary.log
-
-      - name: Run unmodified upstream *_tests.blood on all four targets (L4/L5)
-        run: |
-          set -euo pipefail
-          node scripts/run_blood_official_pkgs_upstream_tests.mjs \
-            --blood-src /tmp/blood-official \
-            --out-dir /tmp/blood-official-upstream-out \
-            --out-json /tmp/blood-official-upstream-tests.json \
-            --timeout-ms 900000 | tee /tmp/blood-official-upstream-tests.log
 
       - name: Release-build generated packages and run external consumer on all four targets
         run: |
@@ -905,9 +898,6 @@ jobs:
           path: |
             /tmp/blood-official.json
             /tmp/blood-official-summary.log
-            /tmp/blood-official-upstream-tests.json
-            /tmp/blood-official-upstream-tests.log
-            /tmp/blood-official-upstream-out/logs/
             /tmp/blood-official-exec.json
             /tmp/blood-official-exec.log
             /tmp/blood-official-out/logs/
