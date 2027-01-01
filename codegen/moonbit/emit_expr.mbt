@@ -1408,9 +1408,12 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
       @ir.Fn(ps, ret, [], [])
     }
     TryResult(inner) => {
-      let err_ty = match infer_error_from_expr(inner, ctx) {
-        Some(en) if ctx.error_types.contains(en) => @ir.Named(en, [])
-        _ => @ir.Named("Error", [])
+      let errs = error_list_expr(inner, ctx)
+      let err_ty = if errs.length() == 1 &&
+        ctx.error_types.contains(errs[0]) {
+        @ir.Named(errs[0], [])
+      } else {
+        @ir.Named("Error", [])
       }
       if !expr_can_raise(inner, ctx) {
         match infer_expr_type(inner, ctx) {
