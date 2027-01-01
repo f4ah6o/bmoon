@@ -1639,6 +1639,9 @@ fn emit_suberror_def(
   buf.write_string("\n///|\n")
   let has_eq = derive_names_contain(derives, "Eq")
   let has_show = derive_names_contain(derives, "Show")
+  if has_show {
+    buf.write_string("#warnings(\"-deprecated_syntax\")\n")
+  }
   if has_eq && has_show {
     buf.write_string("#derive(Eq, Show)\n")
   } else if has_eq {
@@ -2172,6 +2175,7 @@ pub fn emit_module_with_ext_info(
     if ctx.plain_structs.contains(s.name) {
       buf.write_string("#derive(Eq, Hash)\n")
       if derive_show_structs.contains(s.name) {
+        buf.write_string("#warnings(\"-deprecated_syntax\")\n")
         buf.write_string("#derive(Show)\n")
       }
     } else if eq_structs.contains(s.name) {
@@ -2182,11 +2186,13 @@ pub fn emit_module_with_ext_info(
       }
     } else if derive_eq_structs.contains(s.name) {
       if derive_show_structs.contains(s.name) {
+        buf.write_string("#warnings(\"-deprecated_syntax\")\n")
         buf.write_string("#derive(Eq, Show)\n")
       } else {
         buf.write_string("#derive(Eq)\n")
       }
     } else if derive_show_structs.contains(s.name) {
+      buf.write_string("#warnings(\"-deprecated_syntax\")\n")
       buf.write_string("#derive(Show)\n")
     }
     buf.write_string("pub(all) ")
@@ -2343,6 +2349,9 @@ pub fn emit_module_with_ext_info(
       buf.write_string("\n///|\n")
       let has_eq = derive_names_contain(e.derives, "Eq")
       let has_show = derive_names_contain(e.derives, "Show")
+      if has_show {
+        buf.write_string("#warnings(\"-deprecated_syntax\")\n")
+      }
       if has_eq && has_show {
         buf.write_string("#derive(Eq, Show)\n")
       } else if has_eq {
@@ -2399,11 +2408,13 @@ pub fn emit_module_with_ext_info(
       buf.write_string("#derive(Eq, Show, Hash)\n")
     } else if derive_eq_enums.contains(e.name) {
       if derive_show_enums.contains(e.name) {
+        buf.write_string("#warnings(\"-deprecated_syntax\")\n")
         buf.write_string("#derive(Eq, Show)\n")
       } else {
         buf.write_string("#derive(Eq)\n")
       }
     } else if derive_show_enums.contains(e.name) {
+      buf.write_string("#warnings(\"-deprecated_syntax\")\n")
       buf.write_string("#derive(Show)\n")
     }
     buf.write_string("pub(all) ")

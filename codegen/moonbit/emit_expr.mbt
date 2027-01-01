@@ -9680,17 +9680,28 @@ fn emit_expr(
             if matched_err.length() > 0 {
               let en = escape_type_name(matched_err)
               let fn_esc = escape_ident(name)
-              buf.write_string("(match ")
+              let mut field_count = 0
+              let prefix = matched_err + "."
+              ctx.error_field_types.each(fn(k, _v) {
+                if k.has_prefix(prefix) {
+                  field_count = field_count + 1
+                }
+              })
+              buf.write_string("(if ")
               emit_operand_expr(buf, recv, indent, ctx)
-              buf.write_string(" { ")
+              buf.write_string(" is ")
               buf.write_string(en)
               buf.write_string("::")
               buf.write_string(en)
               buf.write_char('(')
               buf.write_string(fn_esc)
-              buf.write_string("~, ..) => ")
+              buf.write_string("~")
+              if field_count != 1 {
+                buf.write_string(", ..")
+              }
+              buf.write_string(") { ")
               buf.write_string(fn_esc)
-              buf.write_string("; _ => abort(\"unexpected error\") })")
+              buf.write_string(" } else { abort(\"unexpected error\") })")
               return
             }
           }
