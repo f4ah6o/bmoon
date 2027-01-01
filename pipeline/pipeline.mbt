@@ -1,5 +1,5 @@
 ///|
-fn compare_str_lex(a : String, b : String) -> Int {
+fn compare_str_lex(a : String, b : String) -> Int32 {
   let la = a.length()
   let lb = b.length()
   let n = if la < lb { la } else { lb }
@@ -13,7 +13,13 @@ fn compare_str_lex(a : String, b : String) -> Int {
       return 1
     }
   }
-  if la < lb { -1 } else if la > lb { 1 } else { 0 }
+  if la < lb {
+    -1
+  } else if la > lb {
+    1
+  } else {
+    0
+  }
 }
 
 ///|
@@ -29,7 +35,11 @@ pub fn module_dir_name(mod_name : String) -> String {
     }
   }
   let s = buf.to_string()
-  if s.length() == 0 { "root" } else { s }
+  if s.length() == 0 {
+    "root"
+  } else {
+    s
+  }
 }
 
 ///|
@@ -42,7 +52,7 @@ fn is_known_runtime_ns(imp : String) -> Bool {
 }
 
 ///|
-fn count_lines(s : String) -> Int {
+fn count_lines(s : String) -> Int32 {
   let mut lines = 1
   for ch in s {
     if ch == '\n' {
@@ -113,7 +123,7 @@ fn emit_standalone_moon_work(runtime_dep_path : String) -> String {
 }
 
 ///|
-fn parse_tuple_idx_str(fname : String) -> Int? {
+fn parse_tuple_idx_str(fname : String) -> Int32? {
   if fname.length() == 0 {
     return None
   }
@@ -128,7 +138,7 @@ fn parse_tuple_idx_str(fname : String) -> Int? {
 }
 
 ///|
-fn unwrap_tuple_lhs_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
+fn unwrap_tuple_lhs_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int32])? {
   match e {
     Field(base, fname) =>
       match parse_tuple_idx_str(fname) {
@@ -150,7 +160,7 @@ fn unwrap_tuple_lhs_chain(e : @ir.Expr) -> (@ir.Expr, Array[Int])? {
 fn resolve_ir_alias_depth(
   ty : @ir.TypeRef,
   aliases : Map[String, @ir.TypeRef],
-  depth : Int,
+  depth : Int32,
 ) -> @ir.TypeRef {
   if depth >= 8 {
     return ty
@@ -238,7 +248,12 @@ fn validate_tuple_assigns_expr(
       )
       for arm in arms {
         validate_tuple_assigns_expr(
-          arm.body, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          arm.body,
+          mod_name,
+          var_types,
+          aliases,
+          tuple_structs,
+          diagnostics,
         )
       }
     }
@@ -248,17 +263,37 @@ fn validate_tuple_assigns_expr(
       )
       for arm in arms {
         validate_tuple_assigns_expr(
-          arm.body, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          arm.body,
+          mod_name,
+          var_types,
+          aliases,
+          tuple_structs,
+          diagnostics,
         )
       }
     }
-    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+    WhileExpr(_, c, blk) => {
       validate_tuple_assigns_expr(
         c, mod_name, var_types, aliases, tuple_structs, diagnostics,
       )
       validate_tuple_assigns_block(
         blk, mod_name, var_types, aliases, tuple_structs, diagnostics,
       )
+    }
+    ForExpr(_, _, c, blk, eb) => {
+      validate_tuple_assigns_expr(
+        c, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      validate_tuple_assigns_block(
+        blk, mod_name, var_types, aliases, tuple_structs, diagnostics,
+      )
+      match eb {
+        Some(eblk) =>
+          validate_tuple_assigns_block(
+            eblk, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          )
+        None => ()
+      }
     }
     Closure(params, _, body) => {
       let c_vars : Map[String, @ir.TypeRef] = Map([])
@@ -276,7 +311,12 @@ fn validate_tuple_assigns_expr(
       )
       for a in args {
         validate_tuple_assigns_expr(
-          a.value, mod_name, var_types, aliases, tuple_structs, diagnostics,
+          a.value,
+          mod_name,
+          var_types,
+          aliases,
+          tuple_structs,
+          diagnostics,
         )
       }
     }
@@ -481,7 +521,12 @@ fn validate_tuple_assigns(
           }
         }
         validate_tuple_assigns_block(
-          body, m.name, var_types, aliases, tuple_structs, diagnostics,
+          body,
+          m.name,
+          var_types,
+          aliases,
+          tuple_structs,
+          diagnostics,
         )
       }
       None => ()
@@ -495,7 +540,12 @@ fn validate_tuple_assigns(
       }
     }
     validate_tuple_assigns_block(
-      t.body, m.name, var_types, aliases, tuple_structs, diagnostics,
+      t.body,
+      m.name,
+      var_types,
+      aliases,
+      tuple_structs,
+      diagnostics,
     )
   }
 }
@@ -523,7 +573,7 @@ pub fn compile_project(
   let mut total_stmts = 0
   let mut total_exprs = 0
   let mut total_parse_errors = 0
-  let ext_counts : Map[String, Int] = Map([])
+  let ext_counts : Map[String, Int32] = Map([])
   let parsed_files : Array[(String, @blood.SourceFile)] = []
 
   // 2. Lex & Parse
@@ -668,7 +718,7 @@ pub fn compile_project(
         validate_tuple_assigns(m, diagnostics)
         let opt_mod = @ir.optimize_module(m)
         let emit_mod = if options.prod_mode {
-          { ..opt_mod, tests: [] }
+          { ..opt_mod, tests: [], }
         } else {
           opt_mod
         }
@@ -712,7 +762,10 @@ pub fn compile_project(
           imports: emit_mod.imports,
         })
         let emitted = @moonbit.emit_module_with_ext_info(
-          emit_mod, pkg_imports, all_renamed_consts, lowered.modules,
+          emit_mod,
+          pkg_imports,
+          all_renamed_consts,
+          lowered.modules,
         )
         let mbt_code = emitted.code
         let lines = count_lines(mbt_code)
@@ -733,8 +786,8 @@ pub fn compile_project(
           if pkg_content.contains(options.runtime_pkg) {
             any_uses_runtime = true
           }
-          files.push({ rel_path: dir_name + "/moon.pkg", content: pkg_content })
-          files.push({ rel_path: dir_name + "/module.mbt", content: mbt_code })
+          files.push({ rel_path: dir_name + "/moon.pkg", content: pkg_content, })
+          files.push({ rel_path: dir_name + "/module.mbt", content: mbt_code, })
           if !options.prod_mode &&
             mbt_code.contains("@runtime.fs_read_text") &&
             options.vfs_entries.length() > 0 {
@@ -795,11 +848,7 @@ pub fn compile_project(
               file: dir_name + "/module.mbt",
               line: 0,
               col: 0,
-              message: "skipped test '" +
-              sk.name +
-              "' (" +
-              sk.reason +
-              ")",
+              message: "skipped test '" + sk.name + "' (" + sk.reason + ")",
             })
           }
         }
@@ -900,7 +949,7 @@ pub fn compile_project(
               Some(used_vals) =>
                 merged_parse.functions.map(fn(f) {
                   if f.receiver == None && used_vals.contains(f.name) {
-                    { ..f, is_pub: true }
+                    { ..f, is_pub: true, }
                   } else {
                     f
                   }
@@ -911,7 +960,7 @@ pub fn compile_project(
               Some(used_vals) =>
                 merged_parse.consts.map(fn(c) {
                   if used_vals.contains(c.name) {
-                    { ..c, is_pub: true }
+                    { ..c, is_pub: true, }
                   } else {
                     c
                   }
@@ -1019,7 +1068,7 @@ pub fn compile_project(
             for t in hoisted_js_tests {
               all_js_tests.push(t)
             }
-            { ..merged_js, tests: all_js_tests }
+            { ..merged_js, tests: all_js_tests, }
           } else {
             merged_js
           }
@@ -1027,7 +1076,7 @@ pub fn compile_project(
           m
         }
         let emit_mod = if options.prod_mode {
-          { ..base_emit_mod, tests: [] }
+          { ..base_emit_mod, tests: [], }
         } else {
           base_emit_mod
         }
@@ -1065,7 +1114,10 @@ pub fn compile_project(
           imports: emit_mod.imports,
         })
         let emitted = @moonbit.emit_module_with_ext_info(
-          emit_mod, pkg_imports, all_renamed_consts, lowered.modules,
+          emit_mod,
+          pkg_imports,
+          all_renamed_consts,
+          lowered.modules,
         )
         let mbt_code = emitted.code
         let lines = count_lines(mbt_code)
@@ -1083,7 +1135,7 @@ pub fn compile_project(
               emitted.uses_runtime,
             ),
           })
-          files.push({ rel_path: dir_name + "/module.mbt", content: mbt_code })
+          files.push({ rel_path: dir_name + "/module.mbt", content: mbt_code, })
           if !options.prod_mode &&
             mbt_code.contains("@runtime.fs_read_text") &&
             options.vfs_entries.length() > 0 {
@@ -1103,7 +1155,10 @@ pub fn compile_project(
                 file: dir_name + "/module.mbt",
                 line: 0,
                 col: 0,
-                message: "module=" + m.name + " reason=emitted_tests=" + emitted.emitted_tests.to_string(),
+                message: "module=" +
+                m.name +
+                " reason=emitted_tests=" +
+                emitted.emitted_tests.to_string(),
               })
             }
             if mbt_code.contains("@runtime.fs_read_text") ||

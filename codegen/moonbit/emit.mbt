@@ -34,7 +34,7 @@ priv struct EmitCtx {
   cur_fn_has_errors : Bool
   error_has_payload : Map[String, Bool]
   in_try_catch : Bool
-  loop_defer_depth : Int
+  loop_defer_depth : Int32
   active_defers : Array[@ir.Expr]
   uses_runtime : Ref[Bool]
   pat_enum_hint : Ref[String]
@@ -67,7 +67,7 @@ pub(all) struct SkippedTest {
 pub(all) struct EmittedModule {
   code : String
   uses_runtime : Bool
-  emitted_tests : Int
+  emitted_tests : Int32
   skipped_tests : Array[SkippedTest]
 }
 
@@ -205,10 +205,26 @@ fn escape_ident(name : String) -> String {
 }
 
 ///|
+/// MoonBit type identifiers cannot contain `.`; nested Blood declarations such
+/// as `enum Model.HeaderKind` or `struct Draft.Note` keep their dotted path in
+/// the IR and are emitted with `_` between path segments.
 fn escape_type_name(name : String) -> String {
   match name {
     "Error" | "Unit" => name + "_"
-    _ => name
+    _ =>
+      if name.contains(".") {
+        let buf = StringBuilder()
+        for ch in name {
+          if ch == '.' {
+            buf.write_char('_')
+          } else {
+            buf.write_char(ch)
+          }
+        }
+        buf.to_string()
+      } else {
+        name
+      }
   }
 }
 
@@ -317,6 +333,12 @@ fn emit_type_with_imports(
       if name == "std.bytes.ByteSet" && args.length() == 0 {
         return "@runtime.ByteSet"
       }
+      if name == "std.rand.Rng" && args.length() == 0 {
+        return "@runtime.Rng"
+      }
+      if name == "std.Tape" && args.length() == 0 {
+        return "@runtime.Tape"
+      }
       if name == "std.text.Decoded" && args.length() == 0 {
         return "@runtime.Utf8Decoded"
       }
@@ -347,7 +369,8 @@ fn emit_type_with_imports(
       if name == "std.bigint.BigInt" && args.length() == 0 {
         return "BigInt"
       }
-      if (name == "Ordering" || name == "std.cmp.Ordering") && args.length() == 0 {
+      if (name == "Ordering" || name == "std.cmp.Ordering") &&
+        args.length() == 0 {
         return "@runtime.Ordering"
       }
       if name == "std.Ordering" && args.length() == 0 {
@@ -363,7 +386,9 @@ fn emit_type_with_imports(
           _ => ()
         }
       }
-      let qname = escape_type_name(rewrite_pkg_qualified(name, pkg_imports, Map([])))
+      let qname = escape_type_name(
+        rewrite_pkg_qualified(name, pkg_imports, Map([])),
+      )
       if args.length() == 0 {
         qname
       } else {
@@ -550,7 +575,11 @@ fn emit_func_sig(
     } else {
       buf.write_string(
         emit_type_with_imports(
-          if map_slice_params { param_api_type(p.ty) } else { p.ty },
+          if map_slice_params {
+            param_api_type(p.ty)
+          } else {
+            p.ty
+          },
           pkg_imports,
         ),
       )
@@ -647,11 +676,7 @@ fn is_eq_derivable_type(
       match type_aliases.get(q) {
         Some(target) =>
           is_eq_derivable_type(
-            target,
-            unit_enums,
-            plain_structs,
-            type_aliases,
-            pkg_imports,
+            target, unit_enums, plain_structs, type_aliases, pkg_imports,
           )
         None => false
       }
@@ -685,21 +710,13 @@ fn is_general_eq_type(
     | Str => true
     Array(elem) | FixedArray(elem, _) | Option(elem) =>
       is_general_eq_type(
-        elem,
-        unit_enums,
-        eq_structs,
-        type_aliases,
-        pkg_imports,
+        elem, unit_enums, eq_structs, type_aliases, pkg_imports,
       )
     Tuple(elems) => {
       for el in elems {
         if !is_general_eq_type(
-          el,
-          unit_enums,
-          eq_structs,
-          type_aliases,
-          pkg_imports,
-        ) {
+            el, unit_enums, eq_structs, type_aliases, pkg_imports,
+          ) {
           return false
         }
       }
@@ -713,11 +730,7 @@ fn is_general_eq_type(
       match type_aliases.get(q) {
         Some(target) =>
           is_general_eq_type(
-            target,
-            unit_enums,
-            eq_structs,
-            type_aliases,
-            pkg_imports,
+            target, unit_enums, eq_structs, type_aliases, pkg_imports,
           )
         None => false
       }
@@ -752,17 +765,89 @@ fn is_general_eq_struct(
     }
   }
   for t in s.tuple_fields {
-    if !is_general_eq_type(
-      t,
-      unit_enums,
-      eq_structs,
-      type_aliases,
-      pkg_imports,
-    ) {
+    if !is_general_eq_type(t, unit_enums, eq_structs, type_aliases, pkg_imports) {
       return false
     }
   }
   true
+}
+
+///|
+fn derive_names_contain(derives : Array[String], name : String) -> Bool {
+  for d in derives {
+    if d == name || d.has_suffix("." + name) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Structural derivability of Eq/Show for a type: primitives, Option/Array/
+/// Tuple of derivable types, and named enums/structs already in the sets.
+fn is_structurally_derivable_type(
+  ty : @ir.TypeRef,
+  enum_sets : Map[String, Bool],
+  struct_sets : Map[String, Bool],
+  type_aliases : Map[String, @ir.TypeRef],
+  pkg_imports : Map[String, String],
+) -> Bool {
+  match ty {
+    Unit
+    | Bool
+    | U8
+    | U16
+    | U32
+    | U64
+    | I8
+    | I16
+    | I32
+    | I64
+    | F32
+    | F64
+    | Char
+    | Str
+    | TypeParam(_) => true
+    Option(inner) | Array(inner) =>
+      is_structurally_derivable_type(
+        inner, enum_sets, struct_sets, type_aliases, pkg_imports,
+      )
+    Tuple(elems) => {
+      for e in elems {
+        if !is_structurally_derivable_type(
+            e, enum_sets, struct_sets, type_aliases, pkg_imports,
+          ) {
+          return false
+        }
+      }
+      true
+    }
+    Named(n, args) => {
+      let q = rewrite_pkg_qualified(n, pkg_imports, Map([]))
+      if enum_sets.contains(q) || struct_sets.contains(q) {
+        if args.length() == 0 {
+          return true
+        }
+        let mut ok = true
+        for a in args {
+          if !is_structurally_derivable_type(
+              a, enum_sets, struct_sets, type_aliases, pkg_imports,
+            ) {
+            ok = false
+          }
+        }
+        return ok
+      }
+      match type_aliases.get(q) {
+        Some(target) =>
+          is_structurally_derivable_type(
+            target, enum_sets, struct_sets, type_aliases, pkg_imports,
+          )
+        None => false
+      }
+    }
+    _ => false
+  }
 }
 
 ///|
@@ -780,12 +865,7 @@ fn is_show_derivable_enum(
         _ => false
       }
       if !is_tp &&
-        !is_show_derivable_type(
-          t,
-          unit_enums,
-          type_aliases,
-          pkg_imports,
-        ) {
+        !is_show_derivable_type(t, unit_enums, type_aliases, pkg_imports) {
         return false
       }
     }
@@ -796,12 +876,7 @@ fn is_show_derivable_enum(
         _ => false
       }
       if !is_tp &&
-        !is_show_derivable_type(
-          f.ty,
-          unit_enums,
-          type_aliases,
-          pkg_imports,
-        ) {
+        !is_show_derivable_type(f.ty, unit_enums, type_aliases, pkg_imports) {
         return false
       }
     }
@@ -868,7 +943,9 @@ fn synth_zero_default(
     Array(_) => Some("[]")
     Slice(elem) =>
       Some(
-        "([] : Array[" + emit_type_with_imports(elem, pkg_imports) + "]).mut_view()",
+        "([] : Array[" +
+        emit_type_with_imports(elem, pkg_imports) +
+        "]).mut_view()",
       )
     Option(_) => Some("None")
     Named("Map", _) => Some("Map::new()")
@@ -901,10 +978,7 @@ fn is_plain_struct_field_ref(
       match type_aliases.get(q) {
         Some(target) =>
           is_plain_struct_field_ref(
-            target,
-            plain_structs,
-            type_aliases,
-            pkg_imports,
+            target, plain_structs, type_aliases, pkg_imports,
           )
         None => false
       }
@@ -926,23 +1000,19 @@ fn is_plain_eq_struct(
   }
   for f in s.fields {
     if !is_eq_derivable_type(
-      f.ty,
-      unit_enums,
-      plain_structs,
-      type_aliases,
-      pkg_imports,
-    ) {
+        f.ty,
+        unit_enums,
+        plain_structs,
+        type_aliases,
+        pkg_imports,
+      ) {
       return false
     }
   }
   for t in s.tuple_fields {
     if !is_eq_derivable_type(
-      t,
-      unit_enums,
-      plain_structs,
-      type_aliases,
-      pkg_imports,
-    ) {
+        t, unit_enums, plain_structs, type_aliases, pkg_imports,
+      ) {
       return false
     }
   }
@@ -995,8 +1065,7 @@ fn qualify_ext_type_for_mod(
       )
     @ir.Option(elem) =>
       @ir.Option(qualify_ext_type_for_mod(elem, em_name, em_types))
-    @ir.Ref(elem) =>
-      @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
+    @ir.Ref(elem) => @ir.Ref(qualify_ext_type_for_mod(elem, em_name, em_types))
     _ => ty
   }
 }
@@ -1063,7 +1132,7 @@ fn qualify_ext_expr(
         qualify_ext_expr(callee, em_name, em_syms, em_types),
         targs.map(fn(t) { qualify_ext_type_for_mod(t, em_name, em_types) }),
         args.map(fn(a) {
-          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types) }
+          { ..a, value: qualify_ext_expr(a.value, em_name, em_syms, em_types), }
         }),
       )
     @ir.Index(a, b) =>
@@ -1192,11 +1261,7 @@ fn build_emit_ctx(
         !error_types.contains(s.name) &&
         s.fields.length() > 0 &&
         is_plain_eq_struct(
-          s,
-          unit_enums,
-          plain_structs,
-          type_aliases,
-          pkg_imports,
+          s, unit_enums, plain_structs, type_aliases, pkg_imports,
         ) {
         plain_structs[s.name] = true
         ps_changed = true
@@ -1290,10 +1355,14 @@ fn build_emit_ctx(
       match f.receiver {
         Some(r) => {
           for e in em.errors {
-            if e.name == r { can_wrap = false }
+            if e.name == r {
+              can_wrap = false
+            }
           }
           for e in em.enums {
-            if e.name == r { can_wrap = false }
+            if e.name == r {
+              can_wrap = false
+            }
           }
         }
         None => ()
@@ -1366,7 +1435,11 @@ fn build_emit_ctx(
             module_var_types[c.name] = @ir.U8
           }
         Some(@ir.FloatLit(s)) =>
-          module_var_types[c.name] = if s.has_suffix("f32") { @ir.F32 } else { @ir.F64 }
+          module_var_types[c.name] = if s.has_suffix("f32") {
+            @ir.F32
+          } else {
+            @ir.F64
+          }
         Some(@ir.StringLit(_)) => module_var_types[c.name] = @ir.Str
         Some(@ir.BoolLit(_)) => module_var_types[c.name] = @ir.Bool
         _ => ()
@@ -1437,8 +1510,7 @@ fn build_emit_ctx(
           pt.push(qualify_ext_type_for_mod(p.ty, em.name, em_types))
           pd.push(
             match p.default_val {
-              Some(dv) =>
-                Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
+              Some(dv) => Some(qualify_ext_expr(dv, em.name, em_syms, em_types))
               None => None
             },
           )
@@ -1526,7 +1598,7 @@ fn build_emit_ctx(
                   fn_vars[p.name] = p.ty
                 }
               }
-              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars }
+              let tmp_ctx : EmitCtx = { ..ctx, var_types: fn_vars, }
               for idx = 0; idx < f.params.length(); idx = idx + 1 {
                 let p = f.params[idx]
                 if idx < flags.length() &&
@@ -1556,10 +1628,20 @@ fn emit_suberror_def(
   is_pub : Bool,
   fields : Array[@ir.FieldDef],
   tuple_fields : Array[@ir.TypeRef],
+  derives : Array[String],
   pkg_imports : Map[String, String],
 ) -> Unit {
   let ename = escape_type_name(name)
   buf.write_string("\n///|\n")
+  let has_eq = derive_names_contain(derives, "Eq")
+  let has_show = derive_names_contain(derives, "Show")
+  if has_eq && has_show {
+    buf.write_string("#derive(Eq, Show)\n")
+  } else if has_eq {
+    buf.write_string("#derive(Eq)\n")
+  } else if has_show {
+    buf.write_string("#derive(Show)\n")
+  }
   if is_pub {
     buf.write_string("pub ")
   }
@@ -1644,9 +1726,17 @@ fn collect_mutated_fields_expr(e : @ir.Expr, out : Map[String, Bool]) -> Unit {
         collect_mutated_fields_expr(arm.body, out)
       }
     }
-    WhileExpr(_, c, blk) | ForExpr(_, _, c, blk) => {
+    WhileExpr(_, c, blk) => {
       collect_mutated_fields_expr(c, out)
       collect_mutated_fields_block(blk, out)
+    }
+    ForExpr(_, _, c, blk, eb) => {
+      collect_mutated_fields_expr(c, out)
+      collect_mutated_fields_block(blk, out)
+      match eb {
+        Some(b) => collect_mutated_fields_block(b, out)
+        None => ()
+      }
     }
     Closure(_, _, body) => collect_mutated_fields_expr(body, out)
     _ => ()
@@ -1827,7 +1917,7 @@ pub fn emit_module_with_ext_info(
       }
     }
   }
-  let ctx : EmitCtx = { ..ctx, immutable_plain_structs }
+  let ctx : EmitCtx = { ..ctx, immutable_plain_structs, }
   let buf = StringBuilder()
   buf.write_string("// Generated by bmoon from module: ")
   buf.write_string(m.name)
@@ -1840,6 +1930,7 @@ pub fn emit_module_with_ext_info(
       e.is_pub,
       e.fields,
       e.tuple_fields,
+      [],
       pkg_imports,
     )
   }
@@ -1882,6 +1973,101 @@ pub fn emit_module_with_ext_info(
       }
     }
   }
+  // Upstream `@derive(Eq, Show)` declarations: emit Eq/Show for enums and
+  // structs whose fields are structurally derivable (MoonBit derives the
+  // impls). Computed as a fixpoint so enums referencing each other work.
+  let derive_eq_enums : Map[String, Bool] = Map([])
+  let derive_show_enums : Map[String, Bool] = Map([])
+  let derive_eq_structs : Map[String, Bool] = Map([])
+  let derive_show_structs : Map[String, Bool] = Map([])
+  let mut d_changed = true
+  while d_changed {
+    d_changed = false
+    for e in m.enums {
+      if ctx.error_types.contains(e.name) {
+        continue
+      }
+      let want_eq = derive_names_contain(e.derives, "Eq") ||
+        is_unit_only_enum(e)
+      let want_show = derive_names_contain(e.derives, "Show") ||
+        is_unit_only_enum(e)
+      let mut fields_ok = true
+      for v in e.variants {
+        for t in v.tuple_fields {
+          if !is_structurally_derivable_type(
+              t,
+              derive_eq_enums,
+              derive_eq_structs,
+              ctx.type_aliases,
+              pkg_imports,
+            ) {
+            fields_ok = false
+          }
+        }
+        for f in v.record_fields {
+          if !is_structurally_derivable_type(
+              f.ty,
+              derive_eq_enums,
+              derive_eq_structs,
+              ctx.type_aliases,
+              pkg_imports,
+            ) {
+            fields_ok = false
+          }
+        }
+      }
+      if fields_ok {
+        if want_eq && !derive_eq_enums.contains(e.name) {
+          derive_eq_enums[e.name] = true
+          d_changed = true
+        }
+        if want_show && !derive_show_enums.contains(e.name) {
+          derive_show_enums[e.name] = true
+          d_changed = true
+        }
+      }
+    }
+    for st in m.structs {
+      if ctx.error_types.contains(st.name) {
+        continue
+      }
+      let want_eq = derive_names_contain(st.derives, "Eq")
+      let want_show = derive_names_contain(st.derives, "Show")
+      let mut fields_ok = true
+      for fd in st.fields {
+        if !is_structurally_derivable_type(
+            fd.ty,
+            derive_eq_enums,
+            derive_eq_structs,
+            ctx.type_aliases,
+            pkg_imports,
+          ) {
+          fields_ok = false
+        }
+      }
+      for t in st.tuple_fields {
+        if !is_structurally_derivable_type(
+            t,
+            derive_eq_enums,
+            derive_eq_structs,
+            ctx.type_aliases,
+            pkg_imports,
+          ) {
+          fields_ok = false
+        }
+      }
+      if fields_ok {
+        if want_eq && !derive_eq_structs.contains(st.name) {
+          derive_eq_structs[st.name] = true
+          d_changed = true
+        }
+        if want_show && !derive_show_structs.contains(st.name) {
+          derive_show_structs[st.name] = true
+          d_changed = true
+        }
+      }
+    }
+  }
   let defaultable_structs : Map[String, Bool] = Map([])
   let mut def_changed = true
   while def_changed {
@@ -1896,7 +2082,8 @@ pub fn emit_module_with_ext_info(
           match fd.default_val {
             Some(_) => ()
             None =>
-              match synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
+              match
+                synth_zero_default(fd.ty, defaultable_structs, pkg_imports) {
                 Some(_) => ()
                 None => {
                   ok = false
@@ -1921,6 +2108,7 @@ pub fn emit_module_with_ext_info(
         s.is_pub,
         s.fields,
         s.tuple_fields,
+        s.derives,
         pkg_imports,
       )
       continue
@@ -1928,12 +2116,23 @@ pub fn emit_module_with_ext_info(
     buf.write_string("\n///|\n")
     if ctx.plain_structs.contains(s.name) {
       buf.write_string("#derive(Eq, Hash)\n")
+      if derive_show_structs.contains(s.name) {
+        buf.write_string("#derive(Show)\n")
+      }
     } else if eq_structs.contains(s.name) {
       if s.type_params.length() > 0 {
         buf.write_string("#derive(Eq, Show)\n")
       } else {
         buf.write_string("#derive(Eq)\n")
       }
+    } else if derive_eq_structs.contains(s.name) {
+      if derive_show_structs.contains(s.name) {
+        buf.write_string("#derive(Eq, Show)\n")
+      } else {
+        buf.write_string("#derive(Eq)\n")
+      }
+    } else if derive_show_structs.contains(s.name) {
+      buf.write_string("#derive(Show)\n")
     }
     buf.write_string("pub(all) ")
     buf.write_string("struct ")
@@ -1983,18 +2182,17 @@ pub fn emit_module_with_ext_info(
         buf.write_string(": self.")
         buf.write_string(fn_i)
         if is_plain_struct_field_ref(
-          s.fields[i].ty,
-          ctx.plain_structs,
-          ctx.type_aliases,
-          pkg_imports,
-        ) {
+            s.fields[i].ty,
+            ctx.plain_structs,
+            ctx.type_aliases,
+            pkg_imports,
+          ) {
           buf.write_string("._bmoon_copy()")
         }
       }
       buf.write_string(" }\n}\n")
     }
-    if !ctx.fn_param_types.contains(s.name + "::clone") &&
-      s.fields.length() > 0 {
+    if !ctx.fn_param_types.contains(s.name + "::clone") && s.fields.length() > 0 {
       let sname = escape_type_name(s.name)
       buf.write_string("\n///|\npub fn")
       emit_type_params(buf, s.type_params)
@@ -2025,11 +2223,11 @@ pub fn emit_module_with_ext_info(
           | @ir.Named("Set", _) => buf.write_string(".copy()")
           _ =>
             if is_plain_struct_field_ref(
-              fd.ty,
-              ctx.plain_structs,
-              ctx.type_aliases,
-              pkg_imports,
-            ) {
+                fd.ty,
+                ctx.plain_structs,
+                ctx.type_aliases,
+                pkg_imports,
+              ) {
               buf.write_string("._bmoon_copy()")
             }
         }
@@ -2073,6 +2271,15 @@ pub fn emit_module_with_ext_info(
   for e in m.enums {
     if ctx.error_types.contains(e.name) {
       buf.write_string("\n///|\n")
+      let has_eq = derive_names_contain(e.derives, "Eq")
+      let has_show = derive_names_contain(e.derives, "Show")
+      if has_eq && has_show {
+        buf.write_string("#derive(Eq, Show)\n")
+      } else if has_eq {
+        buf.write_string("#derive(Eq)\n")
+      } else if has_show {
+        buf.write_string("#derive(Show)\n")
+      }
       buf.write_string("pub(all) suberror ")
       buf.write_string(escape_type_name(e.name))
       emit_type_params(buf, e.type_params)
@@ -2114,12 +2321,20 @@ pub fn emit_module_with_ext_info(
     if is_unit_only_enum(e) {
       buf.write_string("#derive(Eq, Show, Hash)\n")
     } else if is_show_derivable_enum(
-      e,
-      unit_enums,
-      ctx.type_aliases,
-      pkg_imports,
-    ) {
+        e,
+        unit_enums,
+        ctx.type_aliases,
+        pkg_imports,
+      ) {
       buf.write_string("#derive(Eq, Show, Hash)\n")
+    } else if derive_eq_enums.contains(e.name) {
+      if derive_show_enums.contains(e.name) {
+        buf.write_string("#derive(Eq, Show)\n")
+      } else {
+        buf.write_string("#derive(Eq)\n")
+      }
+    } else if derive_show_enums.contains(e.name) {
+      buf.write_string("#derive(Show)\n")
     }
     buf.write_string("pub(all) ")
     buf.write_string("enum ")
@@ -2417,7 +2632,9 @@ pub fn emit_module_with_ext_info(
     buf.write_string("\n///|\n")
     if t.params.length() == 0 {
       if block_uses_root_js(t.body) && !ctx.pkg_imports.contains("js") {
-        buf.write_string("// skipped integration test requiring root module 'js': ")
+        buf.write_string(
+          "// skipped integration test requiring root module 'js': ",
+        )
         buf.write_string(t.name)
         buf.write_char('\n')
         skipped_tests.push({
@@ -2448,7 +2665,7 @@ pub fn emit_module_with_ext_info(
           if p.ty != @ir.Infer {
             test_vars[p.name] = p.ty
           }
-          let test_ctx : EmitCtx = { ..ctx, var_types: test_vars }
+          let test_ctx : EmitCtx = { ..ctx, var_types: test_vars, }
           buf.write_string("test \"")
           buf.write_string(t.name)
           buf.write_string("\" {\n  let _bmoon_run = fn(")
@@ -2496,18 +2713,14 @@ pub fn emit_module_with_ext_info(
           buf.write_string(" [")
           buf.write_string(reason)
           buf.write_string("]\n")
-          skipped_tests.push({
-            module_name: m.name,
-            name: t.name,
-            reason,
-          })
+          skipped_tests.push({ module_name: m.name, name: t.name, reason, })
         }
       }
     }
   }
   let code = buf.to_string()
   let uses_runtime = ctx.uses_runtime.val || code.contains("@runtime.")
-  { code, uses_runtime, emitted_tests, skipped_tests }
+  { code, uses_runtime, emitted_tests, skipped_tests, }
 }
 
 ///|
@@ -2565,16 +2778,16 @@ pub fn emit_moon_pkg_with_deps_and_runtime(
 }
 
 ///|
-fn vfs_hex_digit(n : Int) -> Char {
+fn vfs_hex_digit(n : Int32) -> Char {
   if n < 10 {
-    Int::unsafe_to_char(48 + n)
+    Int32::unsafe_to_char(48 + n)
   } else {
-    Int::unsafe_to_char(87 + n)
+    Int32::unsafe_to_char(87 + n)
   }
 }
 
 ///|
-fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int) -> Unit {
+fn write_vfs_unicode_escape(sb : StringBuilder, cp : Int32) -> Unit {
   sb.write_string("\\u{")
   if cp <= 0xff {
     sb.write_char(vfs_hex_digit((cp >> 4) & 0xf))

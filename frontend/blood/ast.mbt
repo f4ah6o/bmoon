@@ -10,7 +10,8 @@ pub(all) enum Visibility {
 #derive(Eq, Debug)
 pub(all) struct Attribute {
   name : String
-  args_token_count : Int
+  args_token_count : Int32
+  arg_names : Array[String]
   span : Span
 }
 
@@ -162,7 +163,7 @@ pub(all) enum Expr {
   BreakExpr(String?, Expr?, Span)
   ContinueExpr(String?, Array[Expr], Span)
   WhileExpr(String?, Expr, Block, Span)
-  ForExpr(String?, Pattern, Expr, Block, Span)
+  ForExpr(String?, Pattern, Expr, Block, Block?, Span)
   LoopExpr(String?, Array[LoopBinding], Block, Span)
   RangeExpr(Expr?, Expr?, Bool, Span)
 }

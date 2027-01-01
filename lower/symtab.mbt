@@ -19,6 +19,7 @@ pub struct SymbolTable {
   structs_by_ns : Map[String, Map[String, Bool]]
   errors_by_ns : Map[String, Map[String, Bool]]
   fn_ref_params : Map[String, Array[Bool]]
+  fn_last_param_struct : Map[String, String]
   field_enum_hints : Map[String, String]
 }
 
@@ -50,6 +51,7 @@ fn SymbolTable::new() -> SymbolTable {
     structs_by_ns: Map([]),
     errors_by_ns: Map([]),
     fn_ref_params: Map([]),
+    fn_last_param_struct: Map([]),
     field_enum_hints: Map([]),
   }
   // Register Blood prelude built-in enums for shorthand `.Variant` resolution
@@ -85,9 +87,23 @@ fn is_primitive_type_name(name : String) -> Bool {
 fn type_expr_is_value_primitive(ty : @blood.TypeExpr?) -> Bool {
   match ty {
     Some(Named(parts, args)) =>
-      parts.length() == 1 && args.length() == 0 && is_primitive_type_name(parts[0])
+      parts.length() == 1 &&
+      args.length() == 0 &&
+      is_primitive_type_name(parts[0])
     Some(Ref(_, inner)) => type_expr_is_value_primitive(Some(inner))
     _ => false
+  }
+}
+
+///|
+fn SymbolTable::is_struct_name(
+  self : SymbolTable,
+  ns : String,
+  name : String,
+) -> Bool {
+  match self.structs_by_ns.get(ns) {
+    Some(m) => if m.contains(name) { true } else { false }
+    None => false
   }
 }
 
@@ -135,7 +151,10 @@ fn enum_hint_of_type_expr(ty : @blood.TypeExpr) -> String? {
   match ty {
     Named(parts, args) if parts.length() == 1 && args.length() == 0 => {
       let n = parts[0]
-      if is_primitive_type_name(n) || n == "Vec" || n == "Option" || n == "Result" {
+      if is_primitive_type_name(n) ||
+        n == "Vec" ||
+        n == "Option" ||
+        n == "Result" {
         None
       } else {
         Some(n)
@@ -157,7 +176,8 @@ fn SymbolTable::register_item(
       for v in e.variants {
         for rf in v.record_fields {
           match enum_hint_of_type_expr(rf.ty) {
-            Some(en) => self.field_enum_hints[e.name + "." + v.name + "." + rf.name] = en
+            Some(en) =>
+              self.field_enum_hints[e.name + "." + v.name + "." + rf.name] = en
             None => ()
           }
         }
@@ -199,6 +219,27 @@ fn SymbolTable::register_item(
       let key = if ns.length() > 0 { ns + "." + f.name } else { f.name }
       self.fn_ref_params[key] = flags
       self.fn_ref_params[f.name] = flags
+      // Blood: labels after positional arguments fill one struct parameter.
+      // Record the trailing parameter's struct type name when it is a
+      // user-declared struct (so `f(a, x: 1)` can become `f(a, S { x: 1 })`).
+      let params = if f.params.length() > 0 && f.params[0].is_self {
+        f.params[1:]
+      } else {
+        f.params
+      }
+      if params.length() > 0 {
+        let last = params[params.length() - 1]
+        match last.ty {
+          Some(Named(path, args)) if args.length() == 0 && path.length() == 1 => {
+            let pn = path[0]
+            if self.is_struct_name(ns, pn) {
+              self.fn_last_param_struct[key] = pn
+              self.fn_last_param_struct[f.name] = pn
+            }
+          }
+          _ => ()
+        }
+      }
     }
     ImplItem(imp) =>
       for m in imp.members {
@@ -245,10 +286,7 @@ pub fn SymbolTable::resolve_shorthand(
       match self.enums_by_ns.get(current_ns) {
         Some(m) =>
           match m.get(en) {
-            Some(vs) =>
-              if vs.contains(variant) {
-                return Some(en)
-              }
+            Some(vs) => if vs.contains(variant) { return Some(en) }
             None => ()
           }
         None => ()
