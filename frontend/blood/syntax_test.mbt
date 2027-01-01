@@ -617,6 +617,25 @@ test "generic Blood syntax used by official packages: typed for, is-struct patte
 test "an enclosing brace cannot turn a one-expression then block into fields" {
   let file = @blood.parse("fn f(x: T) { if x is .None { value } }")
   assert_eq(file.errors, [])
+  let src =
+    #|fn f(opt: Opt, u: ()) -> () {
+    #|  if opt is .None { u }
+    #|  while opt is .None { u }
+    #|  g(if opt is .None { u })
+    #|  if opt is .None { if opt is .None { u } }
+    #|}
+  let file2 = @blood.parse(src)
+  assert_eq(file2.errors, [])
+  let (if_block, errors) = @blood.parse_expr_str("if opt is .None { u }")
+  assert_eq(errors, [])
+  guard if_block
+    is If(IsPattern(_, Variant(_, true, [], fields, false), _), _, None, _) else {
+    fail("expected a variant condition with a then-block")
+  }
+  assert_eq(fields.length(), 0)
+  let (in_call, errors) = @blood.parse_expr_str("g(if opt is .None { u })")
+  assert_eq(errors, [])
+  guard in_call is Call(_, _, _, _) else { fail("expected a call expression") }
 }
 
 ///|
