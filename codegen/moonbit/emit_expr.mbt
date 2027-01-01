@@ -1022,6 +1022,23 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
     }
     Call(callee, type_args, args) => {
       match callee {
+        @ir.EnumCtor(en, vn) =>
+          match (en, vn) {
+            ("Option", "Some") | ("", "Some") =>
+              if args.length() == 1 {
+                return @ir.Option(infer_expr_type(args[0].value, ctx))
+              }
+            ("Option", "None") | ("", "None") => return @ir.Option(@ir.Infer)
+            _ => if en.length() > 0 { return @ir.Named(en, []) }
+          }
+        @ir.Var("Some") =>
+          if args.length() == 1 {
+            return @ir.Option(infer_expr_type(args[0].value, ctx))
+          }
+        @ir.Var("None") => return @ir.Option(@ir.Infer)
+        _ => ()
+      }
+      match callee {
         @ir.Field(recv, meth) =>
           match meth {
             "try_pop" =>
@@ -1304,8 +1321,7 @@ fn infer_expr_type(e : @ir.Expr, ctx : EmitCtx) -> @ir.TypeRef {
             "get" | "lookup" if args.length() == 1 =>
               match resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
                 @ir.Named("Map", [_, v]) => @ir.Option(v)
-                @ir.Array(elem) => @ir.Option(elem)
-                @ir.Infer => @ir.Option(@ir.Infer)
+                @ir.Array(elem) | @ir.Slice(elem) | @ir.FixedArray(elem, _) => elem
                 _ => @ir.Infer
               }
             "str" if args.length() == 1 => @ir.Array(@ir.U8)
@@ -2877,6 +2893,25 @@ fn emit_block_stmts_with_hint(
 }
 
 ///|
+fn context_field_type(
+  enum_key : String,
+  vname : String,
+  fname : String,
+  ctx : EmitCtx,
+) -> @ir.TypeRef {
+  match ctx.enum_variant_record_field_types.get(
+    enum_key + "::" + vname + "." + fname,
+  ) {
+    Some(ft) => ft
+    None =>
+      match ctx.error_field_types.get(vname + "." + fname) {
+        Some(ft) => ft
+        None => @ir.Infer
+      }
+  }
+}
+
+///|
 fn bind_pat_var_types_scoped(
   pat : @ir.Pattern,
   scrut_ty : @ir.TypeRef,
@@ -2948,10 +2983,30 @@ fn bind_pat_var_types_scoped(
       } else {
         None
       }
+      let rfield_names : Array[String]? = if enum_key.length() > 0 {
+        ctx.enum_variant_record_fields.get(enum_key + "::" + vname)
+      } else {
+        None
+      }
       for i = 0; i < args.length(); i = i + 1 {
         let aty = match vtys {
           Some(ts) => if i < ts.length() { ts[i] } else { @ir.Infer }
-          None => @ir.Infer
+          None =>
+            match rfield_names {
+              Some(rfs) =>
+                if i < rfs.length() {
+                  match
+                    ctx.enum_variant_record_field_types.get(
+                      enum_key + "::" + vname + "." + rfs[i],
+                    ) {
+                    Some(ft) => ft
+                    None => @ir.Infer
+                  }
+                } else {
+                  @ir.Infer
+                }
+              None => @ir.Infer
+            }
         }
         bind_pat_var_types_scoped(args[i], aty, ctx, undo)
       }
@@ -2978,7 +3033,10 @@ fn bind_pat_var_types_scoped(
                     }
                 }
             }
-          other => bind_pat_var_types_scoped(other, @ir.Infer, ctx, undo)
+          other => {
+            let fty = context_field_type(enum_key, vname, fpair.0, ctx)
+            bind_pat_var_types_scoped(other, fty, ctx, undo)
+          }
         }
       }
     }
@@ -3693,6 +3751,10 @@ fn emit_block_stmts_impl(
         if t != @ir.Infer && !ctx.var_types.contains(name) {
           scoped_var_set(ctx.var_types, pre_undo, name, t)
         }
+      }
+      Let(pat, _, ty, Some(init), Some(_)) => {
+        let t = if ty != @ir.Infer { ty } else { infer_expr_type(init, ctx) }
+        bind_pat_var_types_scoped(pat, t, ctx, pre_undo)
       }
       _ => ()
     }
@@ -8842,12 +8904,27 @@ fn emit_expr(
             }
           }
         })
-        if match_count.val == 0 && ctx.expr_enum_hint.val.length() > 0 {
-          match ctx.enum_variants.get(ctx.expr_enum_hint.val) {
+        let hint = ctx.expr_enum_hint.val
+        if hint.length() > 0 {
+          match ctx.enum_variants.get(hint) {
             Some(vs) =>
               if vs.contains(variant) {
-                found_en.val = ctx.expr_enum_hint.val
-                match_count.val = 1
+                match ctx.enum_variant_record_fields.get(hint + "::" + variant) {
+                  Some(rfs) =>
+                    if rfs.length() == fields.length() {
+                      let mut all_ok = true
+                      for f in fields {
+                        if !rfs.contains(f.0) {
+                          all_ok = false
+                        }
+                      }
+                      if all_ok {
+                        found_en.val = hint
+                        match_count.val = 1
+                      }
+                    }
+                  None => ()
+                }
               }
             None => ()
           }
@@ -9284,7 +9361,29 @@ fn emit_expr(
                       return
                     }
                   }
-                _ => ()
+                _ =>
+                  if (match arms[0].pat {
+                      None | Some(@ir.PatWildcard) => true
+                      _ => false
+                    }) &&
+                    !expr_can_raise(inner, ctx) &&
+                    (match inner {
+                      @ir.Call(callee, _, _) =>
+                        match callee {
+                          @ir.Field(recv, "get") =>
+                            match
+                              resolve_alias_type(infer_expr_type(recv, ctx), ctx) {
+                              @ir.Array(_) | @ir.Slice(_) | @ir.FixedArray(_, _) =>
+                                true
+                              _ => false
+                            }
+                          _ => false
+                        }
+                      _ => true
+                    }) {
+                    emit_expr(buf, inner, indent, ctx)
+                    return
+                  }
               }
             _ => ()
           }

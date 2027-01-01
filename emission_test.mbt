@@ -536,3 +536,47 @@ test "enum-typed receivers and slice-function values resolve to view signatures"
   assert_true(code.contains("e.first([1, 2].mut_view())"))
   assert_true(code.contains("apply__bmoon_view(bump__bmoon_view, [1, 2].mut_view())"))
 }
+
+///|
+test "TOML residual patterns: let-else bindings, Option ctors, leading-dot and record variants" {
+  let source =
+    #|namespace tomlfix
+    #|enum Child { Table { id: u64 }, Array { id: u64 } }
+    #|enum Selected { Open { child: Child }, Closed }
+    #|enum Value { Float { v: f64 }, Table { entries: Vec<Entry> } }
+    #|struct Entry { pub key: str, pub value: Value }
+    #|enum PathSeg { Key { name: str }, Index { index: i64 } }
+    #|enum SeekSeg { Key { name: str, index: i64 }, Index { index: i64 } }
+    #|fn find_cnt(xs: Vec<u64>) -> Option<u64> {
+    #|  if xs.len > 0 { Option::Some(xs[0]) } else { Option::None }
+    #|}
+    #|pub fn total(xs: Vec<u64>) -> u64 { find_cnt(xs) ?? 0u64 }
+    #|pub fn nested(sel: Selected) -> u64 {
+    #|  match sel {
+    #|    Selected::Open(child) => match child { Table(t) => t, Array(a) => a },
+    #|    Closed => 0u64,
+    #|  }
+    #|}
+    #|pub fn get_float(v: Value, i: u64) -> Option<f64> {
+    #|  let .Table(entries) = v else { return Option::None }
+    #|  let .Some(i) = Option::Some(i) else { return Option::None }
+    #|  if entries[i].value is .Float(n) { Option::Some(n) } else { Option::None }
+    #|}
+    #|pub fn plan(segs: Vec<PathSeg>) -> Vec<SeekSeg> {
+    #|  let out: Vec<SeekSeg> = []
+    #|  for seg in segs {
+    #|    match seg {
+    #|      PathSeg::Key(name) => out.push(SeekSeg::Key { name, index: 0i64 }),
+    #|      PathSeg::Index(index) => out.push(.Index { index }),
+    #|    }
+    #|  }
+    #|  out
+    #|}
+  let (code, pe, le) = @bmoon.transpile_blood_single(source)
+  assert_eq((pe, le), (0, 0))
+  assert_true(code.contains("match find_cnt(xs)"))
+  assert_true(code.contains("Child::Table(id=t)"))
+  assert_true(code.contains("Child::Array(id=a)"))
+  assert_true(code.contains("Value::Float(v=n)"))
+  assert_true(code.contains("SeekSeg::Index(index=index)"))
+}

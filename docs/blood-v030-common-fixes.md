@@ -10,10 +10,10 @@ production scope only (`package.blood` and `*_tests.blood` excluded). All runs u
 | --- | ---: | ---: | ---: | ---: |
 | cbor | 7 | 275 | 397 | 0 |
 | lz4 | 4 | 64 | 155 | 0 |
-| toml | 17 | 440 | 1,297 | 9 |
+| toml | 17 | 440 | 1,297 | 0 |
 
-The same counts hold on `js`, `wasm`, and `wasm-gc`. LZ4 and CBOR type-check on
-all four targets. TOML residual is tracked for PR⑤ and listed below.
+The same counts hold on `js`, `wasm`, and `wasm-gc`. All three packages type-check
+on all four targets.
 
 ## Generic defects fixed
 
@@ -52,19 +52,21 @@ all four targets. TOML residual is tracked for PR⑤ and listed below.
 
 ## Compatibility gates
 
-- `moon test --target all`: 144/144 native, wasm, wasm-gc; 148/148 js.
+- `moon test --target all`: 147/147 native, wasm, wasm-gc; 151/151 js.
 - `scripts/check_heme_compat.mjs`: PASS, unclassified diffs 0; runtime 11/11,
   engine 14/14, consumer 2/2.
 
-## TOML residual (PR⑤)
+## TOML residual fixes (PR⑤)
 
-The remaining 9 TOML errors are concentrated in:
-- ambiguous `Applied`/`Table`/`Array`/`Bool`/`Float` patterns without enough
-  expected-type information (`OpStep`, `Child`, `Value`, `ScalarToken`);
-- Option/`??` inference on `UInt64?` values;
-- expression-position `is` pattern bindings (`i`, `index`);
-- `plan_segments` for-loop expression / `.Index { index }` shorthand;
-- unused-`mut` diagnostics from conservative mutation analysis.
+The TOML residual was eliminated with generic fixes:
+- pattern enum hints propagated through `match`, `is`, and nested `&&` chains;
+- `Vec`/`buf` `get`/`set` lowered to direct indexing;
+- alpha-renaming extended through `&&` pattern bindings so inlined `__bmoon_opt_*`
+  temporaries keep the bound variable name;
+- let-else pattern bindings registered as scoped variable types;
+- `Option::Some`/`None` constructor type inference in `??` lowering;
+- leading-dot enum literals prefer the expected enum hint when multiple enums
+  share a variant name.
 
 Reproduction:
 
