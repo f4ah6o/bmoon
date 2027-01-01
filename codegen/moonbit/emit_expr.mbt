@@ -412,8 +412,11 @@ fn has_int_suffix(s : String) -> Bool {
 ///|
 fn emit_typed_int_lit(s : String, hint : @ir.TypeRef) -> String {
   if hint == @ir.U8 {
-    if s.has_suffix("u8") || s.has_suffix("i8") {
+    if s.has_suffix("u8") {
       return "(" + str_slice(s, 0, s.length() - 2) + " : Byte)"
+    }
+    if s.has_suffix("i8") {
+      return str_slice(s, 0, s.length() - 2)
     }
     return "(" + s + " : Byte)"
   }
@@ -2175,8 +2178,11 @@ fn emit_int_lit(s : String) -> String {
   if s.has_suffix("i32") || s.has_suffix("u16") || s.has_suffix("i16") {
     return str_slice(s, 0, s.length() - 3)
   }
-  if s.has_suffix("u8") || s.has_suffix("i8") {
+  if s.has_suffix("u8") {
     return "(" + str_slice(s, 0, s.length() - 2) + " : Byte)"
+  }
+  if s.has_suffix("i8") {
+    return str_slice(s, 0, s.length() - 2)
   }
   s
 }
