@@ -10,7 +10,7 @@
  *  1. js_json vs moonbitlang/core/json        -> MEASURED (independent RFC 8259 validation)
  *  2. js_big  vs moonbitlang/core/bigint      -> EXCLUDED (delegates internally to BigInt)
  *  3. js_regexp vs moonbitlang/regexp@0.3.7   -> MEASURED (independent regex search & capture)
- *  4. js_date vs moonbitlang/x/time@0.5.10    -> DEFERRED (2 independent pairs already achieved)
+ *  4. js_date vs moonbitlang/x/time@0.5.10    -> MEASURED (independent ISO-8601 parse & format)
  */
 
 import crypto from 'node:crypto';
@@ -49,24 +49,7 @@ export const EXCLUDED_CANDIDATES = [
   },
 ];
 
-export const DEFERRED_CANDIDATES = [
-  {
-    priority: 4,
-    id: 'js_date_vs_x_time',
-    bmoon_module: 'js_date',
-    mooncakes_package: `moonbitlang/x/time@${MOONBIT_X_VERSION}`,
-    status: 'DEFERRED',
-    independent: true,
-    reason:
-      'Independent ISO-8601/date candidate (js_date.parse / iso_string vs moonbitlang/x/time); deferred because 2 independent pairs were completed at higher priorities (#1 js_json, #3 js_regexp).',
-    source_links: {
-      blood_source: `https://github.com/context-dot-dev/blood-browser/tree/${BLOOD_BROWSER_PIN}/pkg/engine/js/date`,
-      mooncakes_docs: 'https://mooncakes.io/docs/moonbitlang/x/time',
-    },
-    speed_ratio_pct: null,
-    time_ratio_x: null,
-  },
-];
+export const DEFERRED_CANDIDATES = [];
 
 /**
  * Independent JSON corpus definition matching bench/mooncakes/corpus_json/corpus.mbt.
@@ -127,9 +110,43 @@ export const REGEXP_INPUTS = [
   ['hex_miss_2', 5, 'no hash color token in this stylesheet rule'],
 ];
 
+/**
+ * Independent ISO-8601 UTC date-time corpus matching bench/mooncakes/corpus_date/corpus.mbt.
+ * Inputs carry no timezone suffix; both implementations parse them as UTC and the
+ * Node.js oracle appends 'Z' before Date.parse for the same semantics.
+ */
+export const DATE_CORPUS = [
+  ['epoch_utc', '1970-01-01T00:00:00.001'],
+  ['unix_2024', '2024-01-01T00:00:00.250'],
+  ['leap_day', '2024-02-29T12:34:56.789'],
+  ['century_leap', '2000-02-29T00:00:00.123'],
+  ['non_leap_century', '2100-03-01T01:02:03.004'],
+  ['year_end', '1999-12-31T23:59:59.999'],
+  ['y2k', '2000-01-01T00:00:00.001'],
+  ['pre_epoch', '1969-12-31T23:59:59.999'],
+  ['far_future', '2099-12-31T23:59:59.123'],
+  ['zero_millis', '2026-06-15T08:30:00'],
+  ['invalid_month', '2024-13-01T00:00:00.001'],
+  ['invalid_day', '2024-01-00T00:00:00.001'],
+  ['invalid_hour', '2024-01-01T25:00:00.001'],
+  ['invalid_minute', '2024-01-01T00:60:00.001'],
+  ['invalid_second', '2024-01-01T00:00:60.001'],
+  ['invalid_separator', '2024/01/01T00:00:00.001'],
+  ['invalid_empty_time', '2024-01-01T'],
+  ['invalid_text', 'not-a-date'],
+];
+
 const FNV_OFFSET = 14695981039346656037n;
 const FNV_PRIME = 1099511628211n;
 const MASK_U64 = (1n << 64n) - 1n;
+
+export function fnv1a32(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul((h ^ s.charCodeAt(i)) >>> 0, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
 
 export function computeExpectedJsonAnswers(iters) {
   const cases = {};
@@ -199,6 +216,49 @@ export function computeExpectedRegexpAnswers(iters) {
       iters,
       match_count: matchPerIter * iters,
       miss_count: missPerIter * iters,
+      checksum: checksum.toString(),
+    },
+  };
+}
+
+export function computeExpectedDateAnswers(iters) {
+  const cases = {};
+  let validPerIter = 0;
+  let invalidPerIter = 0;
+  const rows = [];
+  for (const [name, text] of DATE_CORPUS) {
+    const t = Date.parse(`${text}Z`);
+    const ok = Number.isFinite(t);
+    if (ok) {
+      const fmtHash = fnv1a32(new Date(t).toISOString());
+      cases[name] = { VALID: 1, EPOCH_MS: t, FMT_HASH: fmtHash };
+      rows.push([1, t, fmtHash]);
+      validPerIter++;
+    } else {
+      cases[name] = { VALID: 0, EPOCH_MS: -1, FMT_HASH: 0 };
+      rows.push([0, -1, 0]);
+      invalidPerIter++;
+    }
+  }
+  let checksum = FNV_OFFSET;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < rows.length; i++) {
+      const [valid, epochMs, fmtHash] = rows[i];
+      const packed =
+        BigInt(i * 1000003 + valid * 7) +
+        BigInt(fmtHash) +
+        (BigInt(epochMs) & MASK_U64);
+      checksum = ((checksum ^ packed) * FNV_PRIME) & MASK_U64;
+    }
+  }
+  return {
+    cases,
+    summary: {
+      ops: iters * DATE_CORPUS.length,
+      cases: DATE_CORPUS.length,
+      iters,
+      valid_count: validPerIter * iters,
+      invalid_count: invalidPerIter * iters,
       checksum: checksum.toString(),
     },
   };
@@ -373,14 +433,40 @@ export function runComparatorNegativeControl() {
     throw new Error('Negative control failed: injected wrong RegExp answer was not caught or still received speed ratio');
   }
 
+  const expDate = computeExpectedDateAnswers(10);
+  const goodDate = { cases: structuredClone(expDate.cases), summary: { ...expDate.summary } };
+  const badDate = {
+    cases: {
+      ...structuredClone(expDate.cases),
+      leap_day: { VALID: 1, EPOCH_MS: expDate.cases.leap_day.EPOCH_MS + 1000, FMT_HASH: 42 },
+    },
+    summary: { ...expDate.summary, checksum: '5678' },
+  };
+  const vDateGood = verifyPairOutputs(goodDate, goodDate, expDate);
+  const vDateBad = verifyPairOutputs(goodDate, badDate, expDate);
+  const evalDateBad = evaluateMooncakesPair({
+    bmoonStats: { median: 7.0 },
+    mooncakesStats: { median: 11.0 },
+    verification: vDateBad,
+    opsPerBatch: 180,
+  });
+  if (!vDateGood.verified) {
+    throw new Error(`Negative control failed: valid Date pair rejected: ${vDateGood.errors.join('; ')}`);
+  }
+  if (vDateBad.verified || evalDateBad.speed_ratio_pct !== null || evalDateBad.time_ratio_x !== null) {
+    throw new Error('Negative control failed: injected wrong Date answer was not caught or still received speed ratio');
+  }
+
   return {
     status: 'PASS',
-    cases_tested: 4,
+    cases_tested: 6,
     details: [
       'json_identical=PASS',
       'json_injected_wrong_valid=CAUGHT_AND_UNRANKED',
       'regexp_identical=PASS',
       'regexp_injected_wrong_len=CAUGHT_AND_UNRANKED',
+      'date_identical=PASS',
+      'date_injected_wrong_epoch_and_format=CAUGHT_AND_UNRANKED',
     ],
   };
 }
@@ -480,7 +566,12 @@ function runPairAbba({
   const verification = {
     verified: uniqueErrors.length === 0,
     errors: uniqueErrors,
-    reference_oracle: domain === 'json' ? 'Node.js JSON.parse (RFC 8259)' : 'Node.js RegExp.prototype.exec',
+    reference_oracle:
+      domain === 'json'
+        ? 'Node.js JSON.parse (RFC 8259)'
+        : domain === 'regexp'
+          ? 'Node.js RegExp.prototype.exec'
+          : 'Node.js Date.parse / Date.prototype.toISOString',
     checksum: lastBmoonParsed?.summary?.checksum || null,
   };
 
@@ -598,7 +689,7 @@ function main() {
     fs.mkdirSync(genOutDir, { recursive: true });
 
     // 4. Regenerate js.regexp.data, js.json, js.regexp from pinned blood-browser using current bmoon
-    console.log('Regenerating js.regexp.data, js.json, js.regexp from pinned blood-browser (blood-browser-js mode)...');
+    console.log('Regenerating js.regexp.data, js.json, js.regexp, js.num, js.date from pinned blood-browser (blood-browser-js mode)...');
     const codegenRes = spawnSync('moon', ['run', 'tools/corpus_check', '--target', 'js'], {
       cwd: repoRoot,
       encoding: 'utf8',
@@ -611,17 +702,17 @@ function main() {
         BMOON_PKG_PREFIX: 'bench_mooncakes/generated',
         BMOON_RUNTIME_PKG: 'bench_mooncakes/runtime',
         BMOON_OUT_DIR: genOutDir,
-        BMOON_EMIT_MODULES: 'js.regexp.data,js.json,js.regexp',
+        BMOON_EMIT_MODULES: 'js.regexp.data,js.json,js.regexp,js.num,js.date',
       },
     });
     if (codegenRes.status !== 0) {
       throw new Error(`bmoon codegen failed (rc=${codegenRes.status}):\n${codegenRes.stdout.slice(-1500)}\n${codegenRes.stderr.slice(-1500)}`);
     }
-    if (!/PROD_MODE_AUDIT enabled=1 written_modules=3 emitted_tests=0 vfs_files=0 prod_violations=0/.test(codegenRes.stdout)) {
+    if (!/PROD_MODE_AUDIT enabled=1 written_modules=5 emitted_tests=0 vfs_files=0 prod_violations=0/.test(codegenRes.stdout)) {
       throw new Error(`PROD_MODE_AUDIT verification failed:\n${codegenRes.stdout.slice(-1500)}`);
     }
 
-    // 5. Update Mooncakes registry index (required on fresh CI runners) & build 4 separate Native release binaries
+    // 5. Update Mooncakes registry index (required on fresh CI runners) & build 6 separate Native release binaries
     console.log('Updating Mooncakes registry index (moon update)...');
     const updateRes = spawnSync('moon', ['update'], {
       cwd: workDir,
@@ -632,10 +723,21 @@ function main() {
       throw new Error(`moon update failed (rc=${updateRes.status}):\n${updateRes.stdout.slice(-1500)}\n${updateRes.stderr.slice(-1500)}`);
     }
 
-    console.log('Building 4 separate Native release binaries...');
+    console.log('Building 6 separate Native release binaries...');
     const buildRes = spawnSync(
       'moon',
-      ['build', '--target', 'native', '--release', 'bin_json_bmoon', 'bin_json_mooncakes', 'bin_regexp_bmoon', 'bin_regexp_mooncakes'],
+      [
+        'build',
+        '--target',
+        'native',
+        '--release',
+        'bin_json_bmoon',
+        'bin_json_mooncakes',
+        'bin_regexp_bmoon',
+        'bin_regexp_mooncakes',
+        'bin_date_bmoon',
+        'bin_date_mooncakes',
+      ],
       { cwd: workDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
     );
     if (buildRes.status !== 0) {
@@ -648,6 +750,7 @@ function main() {
     const blocks = isFull ? 10 : 3; // full = 20 samples/side, smoke = 6 samples/side
     const jsonIters = isFull ? 1500 : 300;
     const regexpIters = isFull ? 1500 : 300;
+    const dateIters = isFull ? 1500 : 300;
 
     // 6. Measure Pair 1: js_json vs moonbitlang/core/json
     console.log(`Running Pair 1 (js_json vs moonbitlang/core/json, mode=${opts.mode}, iters=${jsonIters}, blocks=${blocks})...`);
@@ -701,6 +804,33 @@ function main() {
       blocks,
     });
 
+    // 8. Measure Pair 3: js_date vs moonbitlang/x/time@0.5.10
+    console.log(`Running Pair 3 (js_date vs moonbitlang/x/time@${MOONBIT_X_VERSION}, mode=${opts.mode}, iters=${dateIters}, blocks=${blocks})...`);
+    const pairDate = runPairAbba({
+      id: 'js_date_vs_x_time',
+      priority: 4,
+      domain: 'date',
+      workloadLabel: 'ISO-8601 Parse & Format (18 cases: 10 valid, 8 invalid)',
+      bmoonModule: 'js_date',
+      bmoonApi: '@js_date.parse_in(Array[Byte], Zone::utc) / @js_date.iso_string',
+      mooncakesPkg: 'moonbitlang/x/time',
+      mooncakesVersion: MOONBIT_X_VERSION,
+      mooncakesApi: '@time.PlainDateTime::from_str(String) / PlainDateTime::to_string',
+      inputRepNote: 'Pre-allocated inputs in each library native type (Array[Byte] vs String); parse epoch milliseconds and canonical JS ISO-8601 millisecond format are checked against Node.js Date oracle.',
+      sourceLinks: {
+        blood_source: `https://github.com/context-dot-dev/blood-browser/blob/${BLOOD_BROWSER_PIN}/pkg/engine/js/date_parse.blood`,
+        mooncakes_docs: 'https://mooncakes.io/docs/moonbitlang/x/time',
+        mooncakes_source: 'https://github.com/moonbitlang/x/blob/v0.5.10/time/plain_date_time.mbt',
+      },
+      binBmoon: binPath('bin_date_bmoon'),
+      binMooncakes: binPath('bin_date_mooncakes'),
+      iters: dateIters,
+      expected: computeExpectedDateAnswers(dateIters),
+      corpusFilePath: path.join(workDir, 'corpus_date', 'corpus.mbt'),
+      warmup,
+      blocks,
+    });
+
     const result = {
       schema_version: 1,
       dataset: 'mooncakes_practical_comparison',
@@ -718,9 +848,10 @@ function main() {
       package_lock: {
         'moonbitlang/core/json': 'stdlib (bundled with moon toolchain)',
         'moonbitlang/regexp': MOONBIT_REGEXP_VERSION,
+        'moonbitlang/x/time': MOONBIT_X_VERSION,
       },
       // Strictly pairwise per-domain only — NO composite or overall Mooncakes score.
-      pairs: [pairJson, pairRegexp],
+      pairs: [pairJson, pairRegexp, pairDate],
       excluded_candidates: EXCLUDED_CANDIDATES,
       deferred_candidates: DEFERRED_CANDIDATES,
     };

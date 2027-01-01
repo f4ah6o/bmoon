@@ -348,6 +348,10 @@ const state = {
   publishStatus: null,
 };
 
+export function setMooncakesData(mc) {
+  state.mooncakes = mc;
+}
+
 function t(key, ...args) {
   const dict = I18N[state.lang] || I18N.en;
   const val = dict[key] ?? I18N.en[key] ?? key;
@@ -724,7 +728,7 @@ function renderOfficialBloodView(run) {
   }
 }
 
-function renderMooncakesView() {
+export function renderMooncakesView() {
   const strip = document.getElementById('mooncakes-summary-strip');
   const container = document.getElementById('mooncakes-content');
   container.replaceChildren();
@@ -1302,11 +1306,13 @@ async function init() {
   renderAll();
 }
 
-init().catch((err) => {
-  const badge = document.getElementById('status-badge');
-  badge.className = 'badge fail';
-  badge.textContent = 'LOAD ERROR';
-  const errBanner = document.getElementById('error-banner');
-  errBanner.textContent = String(err.message || err);
-  errBanner.classList.remove('hidden');
-});
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  init().catch((err) => {
+    const badge = document.getElementById('status-badge');
+    badge.className = 'badge fail';
+    badge.textContent = 'LOAD ERROR';
+    const errBanner = document.getElementById('error-banner');
+    errBanner.textContent = String(err.message || err);
+    errBanner.classList.remove('hidden');
+  });
+}

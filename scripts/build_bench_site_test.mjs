@@ -460,3 +460,96 @@ test('bloodFailed preserves existing latest.json without inserting a phantom dup
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Pair 3 date comparison publishes through the site builder and renders in the Mooncakes dashboard view', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-site-pair3-'));
+  try {
+    const bloodPath = path.join(tmp, 'blood.json');
+    const mcPath = path.join(tmp, 'mc.json');
+    const sha = 'eeee5555eeee5555eeee5555eeee5555eeee5555';
+    fs.writeFileSync(bloodPath, JSON.stringify(makeSampleResult(sha, '2026-12-31T10:00:00.000Z')));
+    fs.writeFileSync(mcPath, JSON.stringify({
+      schema_version: 1,
+      timestamp_utc: '2026-12-31T10:00:00.000Z',
+      generator_sha: sha,
+      pairs: [
+        { id: 'js_json_vs_core_json', domain: 'json', verified: true, status: 'PASS', speed_ratio_pct: 86.2, bmoon_module: 'js_json', mooncakes_package: 'moonbitlang/core/json', cases: [] },
+        { id: 'js_regexp_vs_mooncakes_regexp', domain: 'regexp', verified: true, status: 'PASS', speed_ratio_pct: 104.5, bmoon_module: 'js_regexp', mooncakes_package: 'moonbitlang/regexp', cases: [] },
+        {
+          id: 'js_date_vs_x_time',
+          domain: 'date',
+          status: 'PASS',
+          verified: true,
+          bmoon_module: 'js_date',
+          mooncakes_package: 'moonbitlang/x/time',
+          mooncakes_version: '0.5.10',
+          workload_label: 'ISO-8601 Parse & Format (18 cases: 10 valid, 8 invalid)',
+          binary_sizes_bytes: { bmoon: 409600, mooncakes: 512000 },
+          peak_rss_mib: { bmoon: 12.5, mooncakes: 13.25 },
+          cases: [{
+            name: 'ISO-8601 Parse & Format (18 cases: 10 valid, 8 invalid)',
+            verified: true,
+            batch_ops: 5400,
+            mooncakes_median_ms: 11.0,
+            bmoon_median_ms: 10.0,
+            mooncakes_ns_per_op: 2037.0,
+            bmoon_ns_per_op: 1851.9,
+            speed_ratio_pct: 110.0,
+            time_ratio_x: 0.91,
+            samples_per_side: 6,
+          }],
+        },
+      ],
+      excluded_candidates: [],
+      deferred_candidates: [],
+    }));
+    const outDir = path.join(tmp, 'out');
+    buildBenchSite({ inputPath: bloodPath, mooncakesInputPath: mcPath, outDir, runId: 'run-pair3' });
+    const latest = JSON.parse(fs.readFileSync(path.join(outDir, 'data', 'mooncakes', 'latest.json'), 'utf8'));
+    assert.equal(latest.pairs.length, 3);
+    assert.equal(latest.pairs[2].id, 'js_date_vs_x_time');
+    assert.equal(latest.pairs[2].verified, true);
+    assert.equal(latest.deferred_candidates.length, 0);
+
+    class FakeNode {
+      constructor(tag) {
+        this.tag = tag;
+        this.attrs = {};
+        this.children = [];
+        this._text = '';
+      }
+      setAttribute(k, v) { this.attrs[k] = String(v); }
+      append(...nodes) { this.children.push(...nodes); }
+      replaceChildren(...nodes) { this.children = [...nodes]; this._text = ''; }
+      set textContent(v) { this._text = String(v); this.children = []; }
+      get textContent() {
+        return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join(' ');
+      }
+    }
+    const nodes = {
+      'mooncakes-summary-strip': new FakeNode('div'),
+      'mooncakes-content': new FakeNode('div'),
+    };
+    globalThis.document = {
+      createElement: (tag) => new FakeNode(tag),
+      createElementNS: (_ns, tag) => new FakeNode(tag),
+      getElementById: (id) => nodes[id],
+    };
+    try {
+      const app = await import(`../bench/site/app.js?pair3-test=${Date.now()}`);
+      app.setMooncakesData(latest);
+      app.renderMooncakesView();
+    } finally {
+      delete globalThis.document;
+    }
+    const text = nodes['mooncakes-content'].textContent;
+    assert.match(nodes['mooncakes-summary-strip'].textContent, /3 independent pairwise comparison\(s\)/);
+    assert.ok(text.includes('js_date_vs_x_time: js_date vs moonbitlang/x/time'));
+    assert.ok(text.includes('ISO-8601 Parse & Format (18 cases: 10 valid, 8 invalid)'));
+    assert.ok(text.includes('110.0%'));
+    assert.ok(text.includes('Mooncakes 11.000 ms'));
+    assert.ok(text.includes('PASS'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

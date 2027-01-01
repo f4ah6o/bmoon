@@ -1,0 +1,8 @@
+import {
+  "bench_mooncakes/corpus_date",
+  "moonbitlang/x/time",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+
+pkgtype(kind: "executable")
