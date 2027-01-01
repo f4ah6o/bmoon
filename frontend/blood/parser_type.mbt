@@ -336,7 +336,36 @@ fn Parser::parse_type_with_arrow(self : Parser, allow_arrow : Bool) -> TypeExpr 
       Some(elems) => elems
       None => [ty]
     }
-    FnType(params, Some(self.parse_type()), [], [])
+    let ret = self.parse_type()
+    let needs : Array[TypeExpr] = []
+    let fails : Array[TypeExpr] = []
+    while true {
+      let saved = self.pos
+      self.skip_newlines()
+      match self.peek().kind {
+        Ident("from") => {
+          let _ = self.advance()
+          let _ = self.parse_type_set()
+        }
+        Ident("needs") => {
+          let _ = self.advance()
+          for t in self.parse_type_set() {
+            needs.push(t)
+          }
+        }
+        Ident("fails") => {
+          let _ = self.advance()
+          for t in self.parse_type_set() {
+            fails.push(t)
+          }
+        }
+        _ => {
+          self.pos = saved
+          break
+        }
+      }
+    }
+    FnType(params, Some(ret), needs, fails)
   } else {
     ty
   }

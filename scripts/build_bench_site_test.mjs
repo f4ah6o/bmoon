@@ -501,7 +501,17 @@ test('Pair 3 date comparison publishes through the site builder and renders in t
         },
       ],
       excluded_candidates: [],
-      deferred_candidates: [],
+      deferred_candidates: [
+        {
+          id: 'blood_pkg_cbor_vs_moonjson_cbor',
+          bmoon_module: 'blood/pkg/cbor',
+          mooncakes_package: 'moonbitstack/moonjson/cbor',
+          status: 'DEFERRED',
+          reason: 'generated MoonBit fails moon check with 391 errors',
+          speed_ratio_pct: null,
+          time_ratio_x: null,
+        },
+      ],
     }));
     const outDir = path.join(tmp, 'out');
     buildBenchSite({ inputPath: bloodPath, mooncakesInputPath: mcPath, outDir, runId: 'run-pair3' });
@@ -509,7 +519,8 @@ test('Pair 3 date comparison publishes through the site builder and renders in t
     assert.equal(latest.pairs.length, 3);
     assert.equal(latest.pairs[2].id, 'js_date_vs_x_time');
     assert.equal(latest.pairs[2].verified, true);
-    assert.equal(latest.deferred_candidates.length, 0);
+    assert.equal(latest.deferred_candidates.length, 1);
+    assert.equal(latest.deferred_candidates[0].id, 'blood_pkg_cbor_vs_moonjson_cbor');
 
     class FakeNode {
       constructor(tag) {
@@ -544,11 +555,15 @@ test('Pair 3 date comparison publishes through the site builder and renders in t
     }
     const text = nodes['mooncakes-content'].textContent;
     assert.match(nodes['mooncakes-summary-strip'].textContent, /3 independent pairwise comparison\(s\)/);
+    assert.match(nodes['mooncakes-summary-strip'].textContent, /1 candidate\(s\) excluded or deferred/);
     assert.ok(text.includes('js_date_vs_x_time: js_date vs moonbitlang/x/time'));
     assert.ok(text.includes('ISO-8601 Parse & Format (18 cases: 10 valid, 8 invalid)'));
     assert.ok(text.includes('110.0%'));
     assert.ok(text.includes('Mooncakes 11.000 ms'));
     assert.ok(text.includes('PASS'));
+    assert.ok(text.includes('blood/pkg/cbor vs moonbitstack/moonjson/cbor'));
+    assert.ok(text.includes('DEFERRED'));
+    assert.ok(text.includes('generated MoonBit fails moon check with 391 errors'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

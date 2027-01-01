@@ -480,3 +480,198 @@ test "a view prefix leaves the closure return arrow outside the parameter" {
   assert_eq(x.ty, Some(Named(["i32"], [])))
   assert_eq(ret, x.ty)
 }
+
+///|
+test "generic Blood syntax used by official packages: typed for, is-struct patterns, continuations, function types" {
+  let src =
+    #|pub fn scan(opt: Option<u64>, cb: Event -> () from { cb }) -> u64 {
+    #|  let mut n = 0
+    #|  for i: u64 in 0..n { n = n + i }
+    #|  if opt is .Some { v: k } { n = n + k }
+    #|  if opt is .None { n = n + 1 }
+    #|  if opt is .Keep | .Json { n = n + 2 }
+    #|  let d = std.bytes.load_u64_le(data, 0)
+    #|      ^ std.bytes.load_u64_le(data, 1)
+    #|  let f: u8 = 1u8
+    #|      | 2u8
+    #|  if opt is
+    #|      .Some(v)
+    #|      && v > 0 {
+    #|    n = n + v
+    #|  }
+    #|  n
+    #|}
+  let file = @blood.parse(src)
+  assert_eq(file.errors, [])
+  guard file.items is [item] else { fail("expected one function item") }
+  guard item.kind is FnItem(decl) else { fail("expected a function item") }
+  guard decl.params is [opt, cb] else { fail("expected two function parameters") }
+  assert_eq(opt.ty, Some(Named(["Option"], [Named(["u64"], [])])))
+  guard cb.ty is Some(FnType([Named(["Event"], [])], Some(Unit), [], [])) else {
+    fail("expected Event -> () to parse as a function type")
+  }
+  let (for_expr, errors) = @blood.parse_expr_str("for i: u64 in 0..n { i }")
+  assert_eq(errors, [])
+  guard for_expr is ForExpr(_, Ident("i", _), RangeExpr(_, _, false, _), _, _) else {
+    fail("expected a typed for loop with an identifier pattern")
+  }
+  let (xor_expr, errors) = @blood.parse_expr_str("a\n ^ b")
+  assert_eq(errors, [])
+  guard xor_expr is Binary("^", Ident("a", _), Ident("b", _), _) else {
+    fail("expected a leading ^ continuation")
+  }
+  let (or_expr, errors) = @blood.parse_expr_str("a\n | b")
+  assert_eq(errors, [])
+  guard or_expr is Binary("|", Ident("a", _), Ident("b", _), _) else {
+    fail("expected a leading | continuation")
+  }
+  let (is_nl, errors) = @blood.parse_expr_str("opt is\n .Some(v)")
+  assert_eq(errors, [])
+  guard is_nl
+    is IsPattern(Ident("opt", _), Variant(["Some"], true, [Ident("v", false)], [], false), _) else {
+    fail("expected a newline-continued is pattern")
+  }
+  // A zero-field variant followed by a block is an if-body, not a struct pattern.
+  let (if_block, errors) = @blood.parse_expr_str(
+    "if focus is .Keep | .Json { d.selected = .Some(.Open(child)) }",
+  )
+  assert_eq(errors, [])
+  guard if_block is If(IsPattern(_, Or(_), _), _, None, _) else {
+    fail("expected an if with an or-pattern condition and a then-block")
+  }
+  // A variant with named fields binds them before its then-block.
+  let (if_bind, errors) = @blood.parse_expr_str(
+    "if b is .Unsigned { v: bv } { av == bv } else { false }",
+  )
+  assert_eq(errors, [])
+  guard if_bind
+    is If(IsPattern(_, Variant(_, true, [], _, false), _), _, Some(BlockExpr(_)), _) else {
+    fail("expected a struct-pattern binding in the if condition")
+  }
+  // Shorthand fields followed by a continuation operator are a struct pattern, not a then-block.
+  let (if_short, errors) = @blood.parse_expr_str(
+    "if opt is .Some { v } && v > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard if_short
+    is If(Binary("&&", IsPattern(_, Variant(_, true, [], fields, false), _), _, _), _, Some(_), _) else {
+    fail("expected a shorthand struct pattern in a compound condition")
+  }
+  assert_eq(fields.length(), 1)
+  assert_eq(fields[0].0, "v")
+  // Match/catch arm patterns nested in an if/while condition stay unambiguous.
+  let (match_if, errors) = @blood.parse_expr_str(
+    "if (match v { .Foo { a } => a, .Bar => 0 }) > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard match_if is If(Binary(">", Match(_, arms, _), _, _), _, Some(_), _) else {
+    fail("expected a match expression inside an if condition")
+  }
+  assert_eq(arms.length(), 2)
+  let while_match = @blood.parse(
+    "fn f(v: u64) -> u64 { while (match v { .Foo { a } => a, .Bar => 0 }) > 0 { 1 } }",
+  )
+  assert_eq(while_match.errors, [])
+  // if-let, while-let, and list comprehensions inside an outer condition stay unambiguous.
+  let (if_let_cond, errors) = @blood.parse_expr_str(
+    "if (if let .Foo { a } = v { a > 0 } else { false }) { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(if_let_cond is If(_, _, _, _))
+  let (closure_if_let, errors) = @blood.parse_expr_str(
+    "if xs.any(|x| if let .Foo { a } = x { a > 0 } else { false }) { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(closure_if_let is If(_, _, _, _))
+  let (list_comp_cond, errors) = @blood.parse_expr_str(
+    "if [a for .Foo { a } in xs].length() > 0 { true } else { false }",
+  )
+  assert_eq(errors, [])
+  assert_true(list_comp_cond is If(_, _, _, _))
+  // Mixed, rest, and array-nested struct patterns remain patterns in compound conditions.
+  let (if_mixed, errors) = @blood.parse_expr_str(
+    "if opt is .Some { v, k: kk } && v > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard if_mixed
+    is If(Binary("&&", IsPattern(_, Variant(_, true, [], mixed_fields, false), _), _, _), _, Some(_), _) else {
+    fail("expected a mixed struct pattern in a compound condition")
+  }
+  assert_eq(mixed_fields.length(), 2)
+  let (if_rest, errors) = @blood.parse_expr_str(
+    "if opt is .Some { v, .. } && v > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  guard if_rest
+    is If(Binary("&&", IsPattern(_, Variant(_, true, [], _, true), _), _, _), _, Some(_), _) else {
+    fail("expected a rest struct pattern in a compound condition")
+  }
+  let (if_array, errors) = @blood.parse_expr_str(
+    "if xs is [ .Foo { a } ] && a > 0 { 1 } else { 0 }",
+  )
+  assert_eq(errors, [])
+  assert_true(if_array is If(Binary("&&", IsPattern(_, Array(_), _), _, _), _, Some(_), _))
+}
+
+///|
+test "an enclosing brace cannot turn a one-expression then block into fields" {
+  let file = @blood.parse("fn f(x: T) { if x is .None { value } }")
+  assert_eq(file.errors, [])
+  let src =
+    #|fn f(opt: Opt, u: ()) -> () {
+    #|  if opt is .None { u }
+    #|  while opt is .None { u }
+    #|  g(if opt is .None { u })
+    #|  if opt is .None { if opt is .None { u } }
+    #|}
+  let file2 = @blood.parse(src)
+  assert_eq(file2.errors, [])
+  let (if_block, errors) = @blood.parse_expr_str("if opt is .None { u }")
+  assert_eq(errors, [])
+  guard if_block
+    is If(IsPattern(_, Variant(_, true, [], fields, false), _), _, None, _) else {
+    fail("expected a variant condition with a then-block")
+  }
+  assert_eq(fields.length(), 0)
+  let (in_call, errors) = @blood.parse_expr_str("g(if opt is .None { u })")
+  assert_eq(errors, [])
+  guard in_call is Call(_, _, _, _) else { fail("expected a call expression") }
+}
+
+///|
+test "shorthand struct patterns in match guards bind before the arrow" {
+  let src =
+    #|fn f(opt: Opt) -> u64 {
+    #|  match e {
+    #|    .A if opt is .Some { v } => v
+    #|    _ => 0
+    #|  }
+    #|}
+  let file = @blood.parse(src)
+  assert_eq(file.errors, [])
+  let (expr, errors) = @blood.parse_expr_str(
+    "match e { .A if opt is .Some { v } => v, _ => 0 }",
+  )
+  assert_eq(errors, [])
+  guard expr is Match(_, arms, _) else { fail("expected a match expression") }
+  assert_eq(arms.length(), 2)
+  guard arms[0].guard_expr
+    is Some(IsPattern(_, Variant(_, true, [], fields, false), _)) else {
+    fail("expected a shorthand struct pattern in the match guard")
+  }
+  assert_eq(fields.length(), 1)
+}
+
+///|
+test "arrow effects keep multiple callback arguments and closure result types" {
+  let file = @blood.parse(
+    "fn f(cb: (i32, u8) -> bool from { cb } needs { Log } fails { Bad }) {}",
+  )
+  assert_eq(file.errors, [])
+  guard file.items[0].kind is FnItem(decl) else { fail("expected f") }
+  guard decl.params[0].ty is Some(FnType([_, _], Some(_), [need], [err])) else {
+    fail("expected a two-argument callback with both effects")
+  }
+  assert_eq(need, Named(["Log"], []))
+  assert_eq(err, Named(["Bad"], []))
+}

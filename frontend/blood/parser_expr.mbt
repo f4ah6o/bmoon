@@ -234,7 +234,7 @@ fn Parser::parse_for_stmt(
   start_span : Span,
 ) -> Stmt {
   let _ = self.advance() // consume `for`
-  let pat = self.parse_pattern()
+  let pat = self.parse_for_pattern()
   if self.peek().kind == Ident("in") {
     let _ = self.advance()
   } else {
@@ -386,8 +386,8 @@ fn Parser::parse_single_pattern(
     Ident(_) => {
       let path = self.parse_dotted_path()
       if self.peek().kind == LParen ||
-        (allow_struct_pat && self.peek().kind == LBrace) {
-        self.parse_variant_pattern_tail(path, false, allow_struct_pat)
+        (self.peek().kind == LBrace && (allow_struct_pat || self.brace_is_struct_pattern())) {
+        self.parse_variant_pattern_tail(path, false, true)
       } else if self.peek().kind == DotDot || self.peek().kind == DotDotEq {
         let mut expr : Expr = Ident(path[0], tok.span)
         for i = 1; i < path.length(); i = i + 1 {
@@ -473,7 +473,7 @@ fn Parser::parse_variant_pattern_tail(
         break
       }
     }
-  } else if allow_struct_pat && self.peek().kind == LBrace {
+  } else if self.peek().kind == LBrace && (allow_struct_pat || self.brace_is_struct_pattern()) {
     let open_tok = self.advance()
     while true {
       self.skip_newlines()
@@ -531,6 +531,129 @@ fn Parser::parse_variant_pattern_tail(
     }
   }
   Variant(path, shorthand, args, fields, has_rest)
+}
+
+///|
+fn Parser::parse_for_pattern(self : Parser) -> Pattern {
+  let pat = self.parse_pattern()
+  // The current loop IR infers the binding type from its iterable.
+  if self.peek().kind == Colon {
+    let _ = self.advance()
+    let _ = self.parse_type()
+  }
+  pat
+}
+
+///|
+fn Parser::brace_is_struct_pattern(self : Parser) -> Bool {
+  // Only the outer pattern in a condition competes with the following body.
+  let end = self.brace_end_index(self.pos)
+  let mut after = end + 1
+  while after < self.tokens.length() && self.tokens[after].kind == Newline {
+    after = after + 1
+  }
+  if after >= self.tokens.length() {
+    return false
+  }
+  if self.tokens[after].kind == LBrace {
+    return true
+  }
+  let kind = self.brace_field_list_kind(self.pos, end)
+  if kind == 2 {
+    return true
+  }
+  if kind != 1 {
+    return false
+  }
+  match self.tokens[after].kind {
+    AmpAmp | PipePipe | Pipe | QuestionQuestion | EqEq | BangEq | FatArrow => true
+    _ => false
+  }
+}
+
+///|
+/// Returns 0 if the brace is not a field list, 1 for shorthand-only fields, and
+/// 2 when a field binds a sub-pattern or uses `..`.
+fn Parser::brace_field_list_kind(self : Parser, start : Int, end : Int) -> Int {
+  let mut idx = start + 1
+  let mut saw = false
+  let mut has_binding = false
+  let mut expect_field = true
+  while idx < end {
+    match self.tokens[idx].kind {
+      Newline => ()
+      Comma =>
+        if expect_field {
+          return 0
+        } else {
+          expect_field = true
+        }
+      DotDot | DotDotDot =>
+        if !expect_field {
+          return 0
+        } else {
+          saw = true
+          has_binding = true
+          expect_field = false
+        }
+      Ident("mut") =>
+        if !expect_field {
+          return 0
+        }
+      Ident(_) =>
+        if expect_field {
+          saw = true
+          expect_field = false
+          idx = idx + 1
+          if idx < end && self.tokens[idx].kind == Colon {
+            has_binding = true
+            let mut depth = 0
+            idx = idx + 1
+            while idx < end {
+              match self.tokens[idx].kind {
+                LParen | LBracket | LBrace => depth = depth + 1
+                RParen | RBracket | RBrace => if depth > 0 { depth = depth - 1 }
+                Comma => if depth == 0 { break }
+                _ => ()
+              }
+              idx = idx + 1
+            }
+            continue
+          }
+          continue
+        } else {
+          return 0
+        }
+      _ => return 0
+    }
+    idx = idx + 1
+  }
+  if !saw {
+    return 0
+  }
+  if has_binding {
+    2
+  } else {
+    1
+  }
+}
+
+///|
+fn Parser::brace_end_index(self : Parser, start : Int) -> Int {
+  let mut idx = start + 1
+  let mut depth = 1
+  while idx < self.tokens.length() && depth > 0 {
+    match self.tokens[idx].kind {
+      LBrace => depth = depth + 1
+      RBrace => depth = depth - 1
+      Eof => depth = 0
+      _ => ()
+    }
+    if depth > 0 {
+      idx = idx + 1
+    }
+  }
+  idx
 }
 
 ///|
@@ -631,7 +754,8 @@ fn Parser::can_continue_across_newline(self : Parser) -> Bool {
     return false
   }
   match self.tokens[idx].kind {
-    QuestionQuestion | PipePipe | AmpAmp | Question | Plus => true
+    QuestionQuestion | PipePipe | AmpAmp | Question | Plus | Pipe | Caret => true
+    Ident("is") => true
     Dot =>
       // Only continue method chains like `\n .foo()`, never shorthand `.Variant`
       if idx + 1 < self.tokens.length() {
@@ -687,6 +811,9 @@ fn Parser::parse_binary_expr(
     if self.peek().kind == Dot || self.peek().kind == Question {
       // Continuation of postfix expression across newline (e.g. `foo\n .bar()`)
       left = self.parse_postfix_tail(left, allow_struct_lit)
+      continue
+    }
+    if skipped_nl && self.peek().kind == Ident("is") {
       continue
     }
     match binary_prec(self.peek().kind) {
@@ -1564,7 +1691,7 @@ fn Parser::parse_primary_expr(self : Parser, allow_struct_lit : Bool) -> Expr {
     }
     Ident("for") => {
       let _ = self.advance()
-      let pat = self.parse_pattern()
+      let pat = self.parse_for_pattern()
       if self.peek().kind == Ident("in") {
         let _ = self.advance()
       }
