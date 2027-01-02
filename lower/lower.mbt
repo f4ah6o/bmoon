@@ -1781,6 +1781,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
               name: t.name,
               params: ps,
               body: lowerer.lower_block(t.body, None),
+              budget_max_heap_allocs: extract_budget_max_heap_allocs(item.attrs),
             })
           }
           TraitItem(tr) => {

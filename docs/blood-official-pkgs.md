@@ -131,9 +131,11 @@ encode_deterministic preallocate consumed bytes on sequence slices`, `short ASCI
 runs the pinned official Blood v0.0.30 binary's own test runner
 (`blood test pkg/<pkg> --json`) for each package and compares the result names,
 count and pass/fail outcome with the bmoon lane output. The official names
-(after stripping the `<pkg>.` prefix) equal the bmoon ok names on every target
-and the count equals the declared count (48 / 81 / 104), with official
-`ok === true`, `failed === 0`, `skipped === 0`. The report records the binary
+(after stripping the `<pkg>.` prefix) equal the union of bmoon ok names and
+bmoon unverified names on every target and the count equals the declared count
+(48 / 81 / 104), with official `ok === true`, `failed === 0`, `skipped === 0`.
+Heap-metric tests that abort with `BM_UNVERIFIED_HEAP_METRIC` are counted as
+unverified and participate in the name set without being counted as bmoon ok. The report records the binary
 `--version`, SHA-256, target and compiler hash. When `--blood-bin` is passed
 to the reproduction runner (together with `--upstream-tests`) it automatically
 runs the parity lane and fills `official_parity` for every package (and
