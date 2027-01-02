@@ -934,7 +934,7 @@ export function renderMooncakesView() {
         tdVer,
         el('td', { class: 'num' }, r.verified ? fmtNum(r.bmoon_ms, 3) : '—'),
         el('td', { class: 'num' }, r.verified ? fmtNum(r.mooncakes_ms, 3) : '—'),
-        el('td', { class: 'num' }, r.verified ? fmtNum(r.speed_ratio_pct, 1, '%') : '—'),
+        el('td', { class: 'num', style: r.verified ? `color:${r.speed_ratio_pct >= 100 ? 'var(--ok)' : 'var(--c-blood)'};font-weight:600` : '' }, r.verified ? fmtNum(r.speed_ratio_pct, 1, '%') : '—'),
         el('td', { class: 'num' }, r.verified ? fmtNum(r.time_ratio_x, 2, '×') : '—'),
         el('td', { class: 'num' }, r.samples_per_side != null ? `${r.samples_per_side}/side` : '—'),
         el('td', {}, r.workload),
