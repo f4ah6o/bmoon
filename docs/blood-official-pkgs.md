@@ -180,5 +180,5 @@ Upstream-test inventory (separate lane, not part of the production totals):
 | **Total** | **13** | **233** | PASS |
 
 Paired ABBA timing against the pinned official Blood binary and speed ratios
-remain `NOT_RUN` / `null` until L4–L6 execution is implemented; they are not
+remain `NOT_RUN` / `null` until L6 parity/benchmark work lands; they are not
 claimed here.

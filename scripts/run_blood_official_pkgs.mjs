@@ -416,8 +416,12 @@ function parseArgs(argv) {
     else if (a === '--mode') opts.mode = val();
     else if (a === '--blood-bin') opts.bloodBin = val();
     else if (a === '--upstream-tests') opts.upstreamTests = true;
-    else if (a === '--test-timeout-ms') opts.testTimeoutMs = Number(val());
-    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>]'); process.exit(0); }
+    else if (a === '--test-timeout-ms') {
+      const ms = Number(val());
+      if (!Number.isFinite(ms) || ms <= 0) throw new Error('--test-timeout-ms must be a positive number');
+      opts.testTimeoutMs = ms;
+    }
+    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>] [--upstream-tests] [--test-timeout-ms <ms>]'); process.exit(0); }
     else throw new Error('unknown argument: ' + a);
   }
   if (!opts.bloodSrc) throw new Error('--blood-src or BLOOD_SRC is required');
