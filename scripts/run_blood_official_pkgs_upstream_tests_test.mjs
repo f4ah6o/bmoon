@@ -58,7 +58,7 @@ test('all ok and exact declared count passes', () => {
   const summary = parseMoonTestSummary(makeVerbose('demo/lz4_tests', 104));
   const ev = evaluateTargetResult({ declared: 104, verbose, summary, exitCode: 0, timedOut: false, transpileOk: true });
   assert.equal(ev.status, 'PASS');
-  assert.deepEqual(ev.counts, { declared: 104, executed: 104, ok: 104, failed: 0, skipped: 0 });
+  assert.deepEqual(ev.counts, { declared: 104, executed: 104, ok: 104, failed: 0, skipped: 0, unverified: 0 });
 });
 
 test('zero tests executed is FAIL', () => {
@@ -90,4 +90,35 @@ test('missing summary is FAIL', () => {
   const ev = evaluateTargetResult({ declared: 48, verbose: v, summary: null, exitCode: 0, timedOut: false, transpileOk: true });
   assert.equal(ev.status, 'FAIL');
   assert.ok(ev.reasons.includes('missing-total-tests-summary'));
+});
+
+test('heap-metric abort marker reclassifies a failing test as UNVERIFIED, not failed', () => {
+  const output = [
+    'BM_UNVERIFIED_HEAP_METRIC: std.perf.heap_allocs is not measurable on this target',
+    '[demo/cbor_tests] test t.mbt:1 ("heap allocs") failed: Error',
+    '[demo/cbor_tests] test t.mbt:2 ("plain") ok',
+  ].join('\n');
+  const v = parseMoonTestVerbose(output, 'demo/cbor_tests');
+  assert.deepEqual(v.unverified, ['heap allocs']);
+  assert.deepEqual(v.failed, []);
+  assert.deepEqual(v.ok, ['plain']);
+  const ev = evaluateTargetResult({ declared: 2, verbose: v, summary: { total: 2, passed: 1, failed: 1 }, exitCode: 1, timedOut: false, transpileOk: true });
+  assert.equal(ev.status, 'PASS');
+  assert.equal(ev.counts.unverified, 1);
+  assert.equal(ev.counts.ok, 1);
+  assert.equal(ev.counts.failed, 0);
+});
+
+test('a real failure alongside an unverified test still FAILS', () => {
+  const output = [
+    'BM_UNVERIFIED_HEAP_METRIC: x',
+    '[demo/cbor_tests] test t.mbt:1 ("heap allocs") failed: Error',
+    '[demo/cbor_tests] test t.mbt:2 ("real") failed: Error',
+  ].join('\n');
+  const v = parseMoonTestVerbose(output, 'demo/cbor_tests');
+  assert.deepEqual(v.unverified, ['heap allocs']);
+  assert.deepEqual(v.failed, ['real']);
+  const ev = evaluateTargetResult({ declared: 2, verbose: v, summary: { total: 2, passed: 0, failed: 2 }, exitCode: 1, timedOut: false, transpileOk: true });
+  assert.equal(ev.status, 'FAIL');
+  assert.ok(ev.reasons.includes('failed-tests:1'));
 });

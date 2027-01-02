@@ -19,6 +19,8 @@ export const BLOOD_OFFICIAL_PKG_PIN = 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309'
 export const BLOOD_OFFICIAL_PKG_REF = 'v0.0.30';
 export const PACKAGES = ['cbor', 'toml', 'lz4'];
 export const DEFAULT_TARGETS = ['native', 'js', 'wasm', 'wasm-gc'];
+/** L5_CROSS_TARGET_EXEC and above require all four targets, independent of the requested subset. */
+export const REQUIRED_CROSS_TARGETS = ['native', 'js', 'wasm', 'wasm-gc'];
 export const LEVEL_LADDER = [
   'L0_NONE',
   'L1_PARSE',
@@ -157,7 +159,9 @@ export function classifyAttainmentLevel(pkgRec, targets = DEFAULT_TARGETS) {
 
   const targetsPassed = Array.isArray(tests.targets_passed) ? tests.targets_passed : [];
   const l5Executed = l4Pass && Array.isArray(tests.targets_executed) && tests.targets_executed.length > 0;
-  const l5Pass = l5Executed && targets.every((t) => targetsPassed.includes(t));
+  // L5_CROSS_TARGET_EXEC is defined over the fixed four targets. Running with a
+  // narrower --targets subset (e.g. native only) can reach at most L4_MOON_TEST.
+  const l5Pass = l5Executed && REQUIRED_CROSS_TARGETS.every((t) => targetsPassed.includes(t));
 
   const l6Executed = l5Pass && (parity.status === 'PASS' || parity.status === 'FAIL');
   const l6Pass = l6Executed && parity.status === 'PASS';
@@ -459,7 +463,8 @@ function main() {
     for (const pkg of opts.packages) {
       const p = plan.packages[pkg];
       const parts = Object.entries(p.production.moon_check).map(([t, r]) => t + '=' + r.status + '(' + r.errors + ' errors)').join(' ');
-      console.log('OFFICIAL_PKG ' + pkg + ' level=' + p.attainment.level + ' blocking=' + (p.attainment.blocking_level || 'NONE') + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(' + p.upstream_tests.status + ')');
+      const unv = Object.entries(p.upstream_tests?.per_target || {}).map(([t, r]) => t + '=' + ((r.counts && r.counts.unverified) || 0)).join(' ');
+      console.log('OFFICIAL_PKG ' + pkg + ' level=' + p.attainment.level + ' blocking=' + (p.attainment.blocking_level || 'NONE') + ' files=' + p.production.files + ' functions=' + p.production.functions + ' check=' + p.production.bmoon_check.status + ' transpile=' + p.production.transpile.status + ' ' + parts + ' upstream_tests=' + p.upstream_tests.test_count + '(' + p.upstream_tests.status + ')' + (unv ? ' unverified=' + unv : ''));
     }
     console.log('OFFICIAL_TOTALS production_files=' + plan.totals.production_files + ' production_functions=' + plan.totals.production_functions + ' production_errors_sum_across_targets=' + plan.totals.production_errors_sum_across_targets + ' production_warnings_sum_across_targets=' + plan.totals.production_warnings_sum_across_targets + ' upstream_test_files=' + plan.totals.test_files + ' upstream_tests=' + plan.totals.tests);
     for (const target of opts.targets) {

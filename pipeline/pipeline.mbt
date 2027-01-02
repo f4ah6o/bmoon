@@ -551,6 +551,309 @@ fn validate_tuple_assigns(
 }
 
 ///|
+/// Chain of Var/Field names for a dotted callee expression, e.g.
+/// Field(Field(Var("std"), "json"), "decode") -> ["std", "json", "decode"].
+fn ir_expr_chain_parts(e : @ir.Expr) -> Array[String]? {
+  match e {
+    Var(name) => Some([name])
+    Field(recv, name) =>
+      match ir_expr_chain_parts(recv) {
+        Some(parts) => {
+          parts.push(name)
+          Some(parts)
+        }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn is_std_json_value_type(t : @ir.TypeRef) -> Bool {
+  match t {
+    Named(name, args) => name == "std.json.Value" && args.length() == 0
+    _ => false
+  }
+}
+
+///|
+fn json_decode_type_name(t : @ir.TypeRef) -> String {
+  match t {
+    Named(name, args) =>
+      if args.length() == 0 {
+        name
+      } else {
+        let parts : Array[String] = []
+        for a in args {
+          parts.push(json_decode_type_name(a))
+        }
+        name + "<" + parts.join(", ") + ">"
+      }
+    Str => "str"
+    Bool => "bool"
+    U8 => "u8"
+    U16 => "u16"
+    U32 => "u32"
+    U64 => "u64"
+    I8 => "i8"
+    I16 => "i16"
+    I32 => "i32"
+    I64 => "i64"
+    F32 => "f32"
+    F64 => "f64"
+    Char => "char"
+    Unit => "Unit"
+    Array(x) => "Array<" + json_decode_type_name(x) + ">"
+    Slice(x) => "[" + json_decode_type_name(x) + "]"
+    Option(x) => json_decode_type_name(x) + "?"
+    Ref(x) => "Ref<" + json_decode_type_name(x) + ">"
+    Tuple(xs) => {
+      let ps : Array[String] = []
+      for x in xs {
+        ps.push(json_decode_type_name(x))
+      }
+      "(" + ps.join(", ") + ")"
+    }
+    _ => "<type>"
+  }
+}
+
+///|
+fn validate_json_decode_expr(
+  e : @ir.Expr,
+  mod_name : String,
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  match e {
+    Call(callee, targs, args) => {
+      match ir_expr_chain_parts(callee) {
+        Some(parts) =>
+          if parts.length() == 3 &&
+            parts[0] == "std" &&
+            parts[1] == "json" &&
+            parts[2] == "decode" &&
+            !(targs.length() == 1 && is_std_json_value_type(targs[0])) {
+            diagnostics.push({
+              code: "BM2006",
+              severity: Error,
+              stage: "validate",
+              file: mod_name,
+              line: 0,
+              col: 0,
+              message: "std.json.decode<T> conversion is not supported: only std.json.decode<std.json.Value> is implemented (requested " +
+              (
+                if targs.length() == 0 {
+                  "<inferred>"
+                } else {
+                  json_decode_type_name(targs[0])
+                }
+              ) +
+              ")",
+            })
+          }
+        None => ()
+      }
+      validate_json_decode_expr(callee, mod_name, diagnostics)
+      for a in args {
+        validate_json_decode_expr(a.value, mod_name, diagnostics)
+      }
+    }
+    Unary(_, inner) | Cast(inner, _) | IsPattern(inner, _) => validate_json_decode_expr(inner, mod_name, diagnostics)
+    Binary(_, a, b) | Index(a, b) | ArrayRepeat(a, b) => {
+      validate_json_decode_expr(a, mod_name, diagnostics)
+      validate_json_decode_expr(b, mod_name, diagnostics)
+    }
+    Field(inner, _) | Propagate(inner) | Raise(inner) | Perform(inner) | Assert(inner) | TryResult(inner) => validate_json_decode_expr(inner, mod_name, diagnostics)
+    Resume(x) => {
+      match x {
+        Some(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    TupleExpr(es) | ArrayLit(es) => {
+      for x in es {
+        validate_json_decode_expr(x, mod_name, diagnostics)
+      }
+    }
+    StringInterp(parts) => {
+      for p in parts {
+        match p {
+          InterpExpr(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+          _ => ()
+        }
+      }
+    }
+    StructLit(_, fields, spread) => {
+      for f in fields {
+        match f.1 {
+          Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+          None => ()
+        }
+      }
+      match spread {
+        Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    BlockExpr(b) => validate_json_decode_block(b, mod_name, diagnostics)
+    If(c, tb, eb) => {
+      validate_json_decode_expr(c, mod_name, diagnostics)
+      validate_json_decode_block(tb, mod_name, diagnostics)
+      match eb {
+        Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    IfLet(_, c, tb, eb) => {
+      validate_json_decode_expr(c, mod_name, diagnostics)
+      validate_json_decode_block(tb, mod_name, diagnostics)
+      match eb {
+        Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    Match(s, arms) => {
+      validate_json_decode_expr(s, mod_name, diagnostics)
+      for arm in arms {
+        match arm.guard_expr {
+          Some(g) => validate_json_decode_expr(g, mod_name, diagnostics)
+          None => ()
+        }
+        validate_json_decode_expr(arm.body, mod_name, diagnostics)
+      }
+    }
+    TryCatch(body, arms) => {
+      validate_json_decode_block(body, mod_name, diagnostics)
+      for arm in arms {
+        validate_json_decode_expr(arm.body, mod_name, diagnostics)
+      }
+    }
+    WithContext(es, b) => {
+      for x in es {
+        validate_json_decode_expr(x, mod_name, diagnostics)
+      }
+      validate_json_decode_block(b, mod_name, diagnostics)
+    }
+    Closure(_, _, body) => validate_json_decode_expr(body, mod_name, diagnostics)
+    Range(a, b, _) => {
+      match a {
+        Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+        None => ()
+      }
+      match b {
+        Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    ReturnExpr(x) => {
+      match x {
+        Some(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    BreakExpr(_, x) => {
+      match x {
+        Some(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    ContinueExpr(_) => ()
+    WhileExpr(_, c, b) => {
+      validate_json_decode_expr(c, mod_name, diagnostics)
+      validate_json_decode_block(b, mod_name, diagnostics)
+    }
+    ForExpr(_, _, iter, b, eb) => {
+      validate_json_decode_expr(iter, mod_name, diagnostics)
+      validate_json_decode_block(b, mod_name, diagnostics)
+      match eb {
+        Some(x) => validate_json_decode_block(x, mod_name, diagnostics)
+        None => ()
+      }
+    }
+    LoopExpr(_, b) => validate_json_decode_block(b, mod_name, diagnostics)
+    _ => ()
+  }
+}
+
+///|
+fn validate_json_decode_block(
+  b : @ir.Block,
+  mod_name : String,
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  for s in b.stmts {
+    match s {
+      Let(_, _, _, init, else_blk) => {
+        match init {
+          Some(x) => validate_json_decode_expr(x, mod_name, diagnostics)
+          None => ()
+        }
+        match else_blk {
+          Some(eb) => validate_json_decode_block(eb, mod_name, diagnostics)
+          None => ()
+        }
+      }
+      TryFinally(_, body, cleanups) => {
+        validate_json_decode_block(body, mod_name, diagnostics)
+        for c in cleanups {
+          validate_json_decode_expr(c, mod_name, diagnostics)
+        }
+      }
+      Assign(_, a, b) => {
+        validate_json_decode_expr(a, mod_name, diagnostics)
+        validate_json_decode_expr(b, mod_name, diagnostics)
+      }
+      Return(x) => {
+        match x {
+          Some(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+          None => ()
+        }
+      }
+      Break(_, x) => {
+        match x {
+          Some(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+          None => ()
+        }
+      }
+      Continue(_) => ()
+      While(_, c, b2) => {
+        validate_json_decode_expr(c, mod_name, diagnostics)
+        validate_json_decode_block(b2, mod_name, diagnostics)
+      }
+      WhileLet(_, _, c, b2) => {
+        validate_json_decode_expr(c, mod_name, diagnostics)
+        validate_json_decode_block(b2, mod_name, diagnostics)
+      }
+      For(_, _, iter, b2) => {
+        validate_json_decode_expr(iter, mod_name, diagnostics)
+        validate_json_decode_block(b2, mod_name, diagnostics)
+      }
+      Loop(_, b2) => validate_json_decode_block(b2, mod_name, diagnostics)
+      ExprStmt(e) => validate_json_decode_expr(e, mod_name, diagnostics)
+    }
+  }
+}
+
+///|
+/// Validate std.json.decode<T>: only T = std.json.Value is supported by the
+/// runtime decoder; any other conversion (struct, enum, scalar) must surface as
+/// a diagnostic instead of being silently rewritten to a Unit-returning shim.
+fn validate_json_decode_types(
+  m : @ir.Module,
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  for f in m.functions {
+    match f.body {
+      Some(body) => validate_json_decode_block(body, m.name, diagnostics)
+      None => ()
+    }
+  }
+  for t in m.tests {
+    validate_json_decode_block(t.body, m.name, diagnostics)
+  }
+}
+
+///|
 /// Pure end-to-end compilation pipeline:
 ///   inputs -> sort -> lex/parse -> lower -> dep_graph + Tarjan SCC -> package plan -> emit.
 /// Performs zero filesystem or process I/O.
@@ -716,6 +1019,7 @@ pub fn compile_project(
 
       for m in lowered.modules {
         validate_tuple_assigns(m, diagnostics)
+        validate_json_decode_types(m, diagnostics)
         let opt_mod = @ir.optimize_module(m)
         let emit_mod = if options.prod_mode {
           { ..opt_mod, tests: [], }
@@ -1118,6 +1422,7 @@ pub fn compile_project(
           pkg_imports,
           all_renamed_consts,
           lowered.modules,
+          emit_unverified_wrapper=false,
         )
         let mbt_code = emitted.code
         let lines = count_lines(mbt_code)

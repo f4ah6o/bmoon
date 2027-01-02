@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   DECLARED_TEST_COUNT,
   evaluateOfficialParity,
+  runOfficialParityForPackage,
   normalizeBmoonName,
   parseOfficialBloodTestJson,
   stripPackagePrefix,
@@ -101,4 +105,34 @@ test('missing official output is FAIL', () => {
   const ev = evaluateOfficialParity({ pkg: 'cbor', declared: 2, official: null, lane: laneFor('cbor', ['a', 'b']) });
   assert.equal(ev.status, 'FAIL');
   assert.ok(ev.reasons.includes('official-json-unparsable'));
+});
+test('official process exiting nonzero FAILS even when the JSON payload claims success', () => {
+  const official = parseOfficialBloodTestJson(officialJson(['cbor.a', 'cbor.b']));
+  const ev = evaluateOfficialParity({ pkg: 'cbor', declared: 2, official, lane: laneFor('cbor', ['a', 'b']), processExitCode: 1 });
+  assert.equal(ev.status, 'FAIL');
+  assert.ok(ev.reasons.includes('official-process-exit-nonzero:1'));
+  assert.equal(ev.official.exit_code, 0);
+});
+
+test('runOfficialParityForPackage records process exit status and fails on nonzero exit', () => {
+  const names = ['a', 'b'];
+  const fakeRun = () => ({ status: 1, timed_out: false, stdout: officialJson(['cbor.a', 'cbor.b']), stderr: '' });
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-exit-'));
+  try {
+    fs.mkdirSync(path.join(source, 'pkg', 'cbor'), { recursive: true });
+    const res = runOfficialParityForPackage({
+      bloodSrc: source,
+      bloodBin: process.execPath,
+      pkg: 'cbor',
+      lane: laneFor('cbor', names),
+      targets: ['native', 'js', 'wasm', 'wasm-gc'],
+      run: fakeRun,
+    });
+    assert.equal(res.status, 'FAIL');
+    assert.ok(res.reasons.includes('official-process-exit-nonzero:1'));
+    assert.equal(res.official.process_exit_code, 1);
+    assert.equal(res.official.exit_code, 0);
+  } finally {
+    fs.rmSync(source, { recursive: true, force: true });
+  }
 });

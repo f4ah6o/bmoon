@@ -124,7 +124,9 @@ jobs:
           node scripts/perf_exec_harness.mjs "${EXEC_MODE}" --out /tmp/perf-out/exec
 
       - name: Run benchmark site builder & Mooncakes comparator unit tests
-        run: node --test scripts/build_bench_site_test.mjs scripts/perf_mooncakes_test.mjs
+        run: |
+          node --test scripts/build_bench_site_test.mjs scripts/perf_mooncakes_test.mjs
+          node scripts/perf_mooncakes_mutation_test.mjs
 
       - name: Run Blood v0.0.28 vs bmoon multi-target benchmark
         if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'mooncakes' || inputs.mode == 'abba') && inputs.publish_pages != true) }}

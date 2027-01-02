@@ -59,7 +59,7 @@ Stage 0 の棚卸しで確認された `pkg/engine/js/` の主要機能ごとに
 | **エラー処理** | `fails { ... }`（674 箇所）、`?`、`??`、`try { ... } catch { ... }`（331 箇所）、式位置 `try expr` | MoonBit の `suberror` + `raise` / `try` / `catch` へ写像。複数エラー型の和集合はモジュール共通または関数別 `suberror` に統合。`??` は `try?` / `catch` のフォールバック式へ展開。式位置の `try expr` は `Result[T, E]` を返す `try?` へ変換。 |
 | **エフェクト・サービス** | `needs { ... }`（34 箇所）、`provide`（7）、`effect`（12）、`handler`（38）、`perform`（3）、`resume`（4）、`with`（259） | 1) `needs { ... }` / `provide` は明示的コンテキスト引数（ハンドラ構造体またはトレイトオブジェクト）として関数シグネチャへ引き回す。2) `effect` / `perform` / `resume` は `pkg/engine/js` 内での出現数が極めて限定的なため、まず継続が tail-resumptive か否かを分類し、tail-resumptive はクロージャ／コールバック呼び出しへ、非 tail-resumptive が必要な場合のみステートマシン変換を導入する。 |
 | **制御構文・リソース** | `for i in 0..n`、`while`、`loop`、`match`、`defer`（224 箇所） | `defer` はスコープの正常終了・`return`・`break`・`continue`・`raise` 全出口で逆順実行されるよう `try { ... } finally` 相当（`try` / `catch` で再送出）へ脱糖。 |
-| **数値演算・属性** | `@overflow`（105 箇所）、`@inline`（249）、`@derive`（118）、`@cold`（14）、`@repr`（3）、`@budget`（3） | `@overflow` はラップ／飽和演算ヘルパへ変換（Wasm / 数値演算の厳密性維持）。`@derive` は MoonBit の `#derive(...)` へ対応付け。最適化ヒント系（`@inline`, `@cold`, `@budget`）は安全に無視またはコメント保持。 |
+| **数値演算・属性** | `@overflow`（105 箇所）、`@inline`（249）、`@derive`（118）、`@cold`（14）、`@repr`（3）、`@budget`（3） | `@overflow` はラップ／飽和演算ヘルパへ変換（Wasm / 数値演算の厳密性維持）。`@derive` は MoonBit の `#derive(...)` へ対応付け。最適化ヒント系（`@inline`, `@cold`）は無視またはコメント保持。`@budget(max_heap_allocs: N)` は generic 互換モードで関数・テスト宣言の先頭に `@runtime.perf_budget_unverified(name, N)` ガードを出力し、計測不能なテストを UNVERIFIED として明示集計する（blood-browser 互換モードの生成物は従来と同一）。 |
 | **リテラル** | 文字列補間 `"$x"` / `"${expr}"`、バイト列 `b"..."`、文字 `'a'` | 文字列補間は `StringBuilder` または MoonBit の `"\{expr}"` へ変換。`b"..."` は `Bytes` / `FixedArray[Byte]` リテラルへ変換。 |
 
 ---

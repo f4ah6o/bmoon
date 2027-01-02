@@ -107,17 +107,35 @@ number of tests (cbor 48, toml 81, lz4 104 = 233), with failed 0 and skipped 0:
 
 | Package | Declared | native | js | wasm | wasm-gc |
 | --- | ---: | --- | --- | --- | --- |
-| `pkg/cbor` | 48 | PASS 48/48 | PASS 48/48 | PASS 48/48 | PASS 48/48 |
+| `pkg/cbor` | 48 | PASS 45/48 + 3 unverified | PASS 45/48 + 3 unverified | PASS 45/48 + 3 unverified | PASS 45/48 + 3 unverified |
 | `pkg/toml` | 81 | PASS 81/81 | PASS 81/81 | PASS 81/81 | PASS 81/81 |
-| `pkg/lz4` | 104 | PASS 104/104 | PASS 104/104 | PASS 104/104 | PASS 104/104 |
+| `pkg/lz4` | 104 | PASS 75/104 + 29 unverified | PASS 75/104 + 29 unverified | PASS 75/104 + 29 unverified | PASS 75/104 + 29 unverified |
+
+**Unverified heap-metric assertions.** The bmoon runtime is Pure MoonBit with no
+heap-accounting provider on any target, so `std.perf.heap_allocs()` / `std.perf.heap_bytes()
+return a sentinel and mark a per-test `BM_UNVERIFIED_HEAP_METRIC` flag (they never
+fabricate a constant pass). The same applies to Blood `@budget(max_heap_allocs: N)`
+functions: the transpiler now lowers the attribute to a runtime guard instead of
+dropping it. At the end of each generated test the `perf_unverified_check()` guard fails
+the test with the marker; the upstream-test lane classifies those tests as **UNVERIFIED**
+(counted separately, in `tests.unverified`, not as passed and not as failed).
+Consequently cbor reports 45 passed + 3 unverified and lz4 reports 75 passed + 29
+unverified on each target (the norms are 48 and 104 declared); toml has no heap-metric
+assertions and passes 81/81. Named unverified tests: cbor `zero heap allocations verified
+by @budget on validate, pull Decoder, for_each, and float16`, `Doc.encode and
+encode_deterministic preallocate consumed bytes on sequence slices`, `short ASCII text of
+9 to 16 bytes validates at EOF and single-entry maps stay untracked`; lz4 tests calling
+`@budget(max_heap_allocs: N)` helpers (one_shot_*, frame header/size, xxh32).
 
 `L6_OFFICIAL_PARITY` is PASS: `scripts/run_blood_official_pkgs_parity.mjs`
 runs the pinned official Blood v0.0.30 binary's own test runner
 (`blood test pkg/<pkg> --json`) for each package and compares the result names,
 count and pass/fail outcome with the bmoon lane output. The official names
-(after stripping the `<pkg>.` prefix) equal the bmoon ok names on every target
-and the count equals the declared count (48 / 81 / 104), with official
-`ok === true`, `failed === 0`, `skipped === 0`. The report records the binary
+(after stripping the `<pkg>.` prefix) equal the union of bmoon ok names and
+bmoon unverified names on every target and the count equals the declared count
+(48 / 81 / 104), with official `ok === true`, `failed === 0`, `skipped === 0`.
+Heap-metric tests that abort with `BM_UNVERIFIED_HEAP_METRIC` are counted as
+unverified and participate in the name set without being counted as bmoon ok. The report records the binary
 `--version`, SHA-256, target and compiler hash. When `--blood-bin` is passed
 to the reproduction runner (together with `--upstream-tests`) it automatically
 runs the parity lane and fills `official_parity` for every package (and

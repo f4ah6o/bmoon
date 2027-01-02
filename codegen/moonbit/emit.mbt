@@ -1916,6 +1916,7 @@ pub fn emit_module_with_ext_info(
   pkg_imports : Map[String, String],
   pkg_renamed_consts : Map[String, String],
   ext_mods : Array[@ir.Module],
+  emit_unverified_wrapper? : Bool = true,
 ) -> EmittedModule {
   let ctx = build_emit_ctx(m, pkg_imports, pkg_renamed_consts, ext_mods)
   let mutated_fields : Map[String, Bool] = Map([])
@@ -2721,6 +2722,19 @@ pub fn emit_module_with_ext_info(
       cur_fn_ret_type: f.ret_type,
       cur_fn_has_errors,
     }
+    if emit_unverified_wrapper {
+      match f.budget_max_heap_allocs {
+        Some(n) => {
+          ctx.uses_runtime.val = true
+          buf.write_string("  @runtime.perf_budget_unverified(\"")
+          buf.write_string(f.name)
+          buf.write_string("\", ")
+          buf.write_string(n.to_string())
+          buf.write_string(")\n")
+        }
+        None => ()
+      }
+    }
     match f.body {
       Some(blk) => {
         for idx = 0; idx < f.params.length(); idx = idx + 1 {
@@ -2776,7 +2790,25 @@ pub fn emit_module_with_ext_info(
         buf.write_string("test \"")
         buf.write_string(t.name)
         buf.write_string("\" {\n")
+        if emit_unverified_wrapper {
+          buf.write_string("  @runtime.perf_unverified_reset()\n")
+        }
+        if emit_unverified_wrapper {
+          match t.budget_max_heap_allocs {
+            Some(n) => {
+              buf.write_string("  @runtime.perf_budget_unverified(\"")
+              buf.write_string(sanitize_mbt_str_lit(t.name))
+              buf.write_string("\", ")
+              buf.write_string(n.to_string())
+              buf.write_string(")\n")
+            }
+            None => ()
+          }
+        }
         emit_unit_block_stmts(buf, t.body, 1, ctx)
+        if emit_unverified_wrapper {
+          buf.write_string("  @runtime.perf_unverified_check()\n")
+        }
         buf.write_string("}\n")
         emitted_tests = emitted_tests + 1
       }
@@ -2798,7 +2830,21 @@ pub fn emit_module_with_ext_info(
           let test_ctx : EmitCtx = { ..ctx, var_types: test_vars, }
           buf.write_string("test \"")
           buf.write_string(t.name)
-          buf.write_string("\" {\n  let _bmoon_run = fn(")
+          buf.write_string("\" {\n")
+          if emit_unverified_wrapper {
+            buf.write_string("  @runtime.perf_unverified_reset()\n")
+            match t.budget_max_heap_allocs {
+              Some(n) => {
+                buf.write_string("  @runtime.perf_budget_unverified(\"")
+                buf.write_string(sanitize_mbt_str_lit(t.name))
+                buf.write_string("\", ")
+                buf.write_string(n.to_string())
+                buf.write_string(")\n")
+              }
+              None => ()
+            }
+          }
+          buf.write_string("  let _bmoon_run = fn(")
           buf.write_string(pname)
           buf.write_string(" : ")
           buf.write_string(pty_str)
@@ -2821,7 +2867,7 @@ pub fn emit_module_with_ext_info(
             buf.write_string(seeds[i])
           }
           buf.write_string(
-            "]\n  for _bmoon_seed in _bmoon_seeds {\n    _bmoon_run(_bmoon_seed)\n  }\n}\n",
+            "]\n  for _bmoon_seed in _bmoon_seeds {\n    _bmoon_run(_bmoon_seed)\n  }\n" + (if emit_unverified_wrapper { "  @runtime.perf_unverified_check()\n" } else { "" }) + "}\n",
           )
           emitted_tests = emitted_tests + 1
         }

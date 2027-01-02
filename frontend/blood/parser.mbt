@@ -151,12 +151,26 @@ fn Parser::parse_attributes(self : Parser) -> Array[Attribute] {
     }
     let mut args_count = 0
     let arg_names : Array[String] = []
+    let arg_values : Array[String] = []
     if self.peek().kind == LParen {
       let start_args = self.pos
       args_count = self.consume_balanced(LParen, RParen, "attribute arguments")
       for k = start_args; k < self.pos; k = k + 1 {
         match self.tokens[k].kind {
-          Ident(n) => arg_names.push(n)
+          Ident(n) => {
+            arg_names.push(n)
+            let mut value_text = ""
+            if k + 1 < self.pos && self.tokens[k + 1].kind == Colon && k + 2 < self.pos {
+              match self.tokens[k + 2].kind {
+                IntLit(s) => value_text = s
+                FloatLit(s) => value_text = s
+                Ident(s) => value_text = s
+                StringLit(s) => value_text = s
+                _ => ()
+              }
+            }
+            arg_values.push(value_text)
+          }
           _ => ()
         }
       }
@@ -165,6 +179,7 @@ fn Parser::parse_attributes(self : Parser) -> Array[Attribute] {
       name,
       args_token_count: args_count,
       arg_names,
+      arg_values,
       span: at_tok.span,
     })
   }

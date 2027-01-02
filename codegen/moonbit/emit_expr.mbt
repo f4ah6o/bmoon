@@ -296,7 +296,6 @@ fn rewrite_std_callee(path : String) -> String? {
     "std.num.parse_f64_bytes" => Some("@runtime.num_parse_f64_bytes")
     "std.num.parse_f64" => Some("@runtime.num_parse_f64_bytes")
     "std.num.parse_u64_radix" => Some("@runtime.num_parse_u64_radix_bytes")
-    "std.json.decode" => Some("@runtime.json_decode_ok")
     "std.mem.swap" => Some("@runtime.mem_swap")
     "std.mem.replace" => Some("@runtime.mem_replace")
     "std.u64.saturating_add" => Some("@runtime.saturating_add")
@@ -7276,6 +7275,15 @@ fn emit_expr(
       match ir_expr_chain_parts(callee) {
         Some(parts) => {
           let dotted = join_dot(parts)
+          if dotted == "std.json.decode" && args.length() == 1 {
+            // Only std.json.decode<std.json.Value> is supported (validated in the
+            // pipeline); decode to the real runtime JsonValue tree.
+            ctx.uses_runtime.val = true
+            buf.write_string("@runtime.json_decode_value(")
+            emit_expr(buf, args[0].value, indent, ctx)
+            buf.write_char(')')
+            return
+          }
           if dotted == "std.mem.size_of" && args.length() == 0 {
             let sz = if type_args.length() == 1 {
               blood_type_size_align(type_args[0], ctx).0

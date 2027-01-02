@@ -2032,7 +2032,42 @@ pub fn perf_rss_bytes() -> UInt64 {
 
 ///|
 pub fn perf_heap_bytes() -> UInt64 {
+  perf_mark_unverified("std.perf.heap_bytes")
+  // Keep the previous synthetic 64 MiB value for callers that use heap_bytes as a
+  // deterministic clock/heuristic (the blood-browser JS engine does); tests in
+  // generic-compat packages are still reported UNVERIFIED through the flag.
   67_108_864UL
+}
+
+///|
+/// Last heap-metric assertion touched during the current MoonBit test, if any.
+/// Empty string means nothing unverified happened in this test.
+let perf_unverified_metric : Ref[String] = Ref("")
+
+///|
+fn perf_mark_unverified(metric : String) -> Unit {
+  if perf_unverified_metric.val.length() == 0 {
+    perf_unverified_metric.val = metric
+  }
+}
+
+///|
+/// Called at the start of every generated MoonBit test to clear the unverified flag.
+pub fn perf_unverified_reset() -> Unit {
+  perf_unverified_metric.val = ""
+}
+
+///|
+/// Called at the end of every generated MoonBit test. When the test touched a
+/// heap metric that this runtime cannot measure, fail the test with an explicit
+/// BM_UNVERIFIED_HEAP_METRIC marker instead of letting fixed-placeholder
+/// arithmetic count as a pass. The upstream-test lane reclassifies such failures
+/// as UNVERIFIED (reported separately, not passed).
+pub fn perf_unverified_check() -> Unit raise {
+  if perf_unverified_metric.val.length() > 0 {
+    let metric = perf_unverified_metric.val
+    fail("BM_UNVERIFIED_HEAP_METRIC: " + metric + " is not measurable on this target (bmoon runtime has no heap accounting provider); the assertion is unverified, not passed")
+  }
 }
 
 ///|
@@ -3322,7 +3357,18 @@ pub fn test_fail_msg(label : String) -> Unit {
 
 ///|
 pub fn perf_heap_allocs() -> UInt64 {
+  perf_mark_unverified("std.perf.heap_allocs")
   0UL
+}
+
+///|
+/// Guard emitted for functions annotated `@budget(max_heap_allocs: N)` in
+/// upstream test sources. The transpiler cannot measure heap allocations in
+/// the runtime, so the budget is not silently ignored: calling a budgeted
+/// function aborts with the unverified marker and the test lane reports that
+/// test as UNVERIFIED instead of PASS.
+pub fn perf_budget_unverified(name : String, max_allocs : Int) -> Unit {
+  perf_mark_unverified("@budget(max_heap_allocs: " + max_allocs.to_string() + ") on " + name)
 }
 
 ///|
@@ -3763,60 +3809,353 @@ pub fn[A : ToByteArray] num_parse_u64_radix_bytes(
 }
 
 ///|
-/// Minimal JSON validity check used by `std.json.decode` call sites in the
-/// official package tests (`try std.json.decode<Value>(bytes) is .Ok(_)`).
-/// Caveat: this is a structural (bracket-balance plus basic token) check, not
-/// a full JSON validator; it exists for the upstream test shape that only
-/// inspects whether decoding fails.
-#warnings("-result_error_return")
-pub fn[A : ToByteArray] json_decode_ok(s : A) -> Result[Unit, Malformed] {
-  let arr = s.to_byte_array()
-  let n = arr.length()
-  let mut i = 0
-  // skip leading whitespace
-  let is_ws = fn(b : Byte) -> Bool {
-    b == (0x20 : Byte) || b == (0x09 : Byte) || b == (0x0a : Byte) || b == (0x0d : Byte)
+/// A decoded JSON value (RFC 8259). The official `std.json.decode<std.json.Value>` call
+/// sites expect a real parse: a malformed document must raise `Malformed`, never be
+/// accepted by a bracket-balance check.
+#derive(Eq, Debug)
+pub(all) enum JsonValue {
+  JsonNull
+  JsonBool(Bool)
+  JsonNumber(String)
+  JsonStr(String)
+  JsonList(Array[JsonValue])
+  JsonObject(Array[(String, JsonValue)])
+}
+
+///|
+priv struct JsonParser {
+  arr : Array[Byte]
+  mut pos : UInt64
+  n : UInt64
+}
+
+///|
+const JSON_MAX_DEPTH : UInt64 = 256UL
+
+///|
+fn JsonParser::fail(self : JsonParser) -> Unit raise Malformed {
+  raise Malformed(at=self.pos)
+}
+
+///|
+fn JsonParser::skip_ws(self : JsonParser) -> Unit {
+  while self.pos < self.n {
+    let b = self.arr[self.pos.to_int()].to_int()
+    if b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d {
+      self.pos = self.pos + 1UL
+    } else {
+      break
+    }
   }
-  while i < n && is_ws(arr[i]) {
-    i = i + 1
+}
+
+///|
+fn JsonParser::expect_lit(self : JsonParser, lit : String) -> Unit raise Malformed {
+  let lbs = bytes_of_str(lit)
+  for k = 0; k < lbs.length(); k = k + 1 {
+    if self.pos + k.to_uint64() >= self.n ||
+      self.arr[(self.pos + k.to_uint64()).to_int()] != lbs[k] {
+      self.fail()
+    }
   }
-  if i >= n {
-    return Err(Malformed(at=0UL))
+  self.pos = self.pos + lbs.length().to_uint64()
+}
+
+///|
+fn JsonParser::hex_digit(self : JsonParser, b : Int) -> Int raise Malformed {
+  if b >= 48 && b <= 57 {
+    b - 48
+  } else if b >= 97 && b <= 102 {
+    b - 87
+  } else if b >= 65 && b <= 70 {
+    b - 55
+  } else {
+    self.fail()
+    0
   }
-  let c = arr[i]
-  if c == (0x7b : Byte) || c == (0x5b : Byte) {
-    // object/array: do a balanced bracket check only
-    let open : Byte = c
-    let close : Byte = if c == 0x7b { (0x7d : Byte) } else { (0x5d : Byte) }
-    let mut depth = 0
-    let mut in_str = false
-    let mut esc = false
-    while i < n {
-      let b = arr[i]
-      if in_str {
-        if esc {
-          esc = false
-        } else if b == (0x5c : Byte) {
-          esc = true
-        } else if b == (0x22 : Byte) {
-          in_str = false
+}
+
+///|
+fn JsonParser::read_u16_hex(self : JsonParser) -> Int raise Malformed {
+  if self.pos + 4UL > self.n {
+    self.fail()
+  }
+  let mut v = 0
+  for k = 0; k < 4; k = k + 1 {
+    v = v * 16 + self.hex_digit(self.arr[(self.pos + k.to_uint64()).to_int()].to_int())
+  }
+  self.pos = self.pos + 4UL
+  v
+}
+
+///|
+fn JsonParser::parse_string(self : JsonParser) -> String raise Malformed {
+  // caller has ensured the next byte is '"'
+  self.pos = self.pos + 1UL
+  let out : Array[Byte] = []
+  while true {
+    if self.pos >= self.n {
+      self.fail()
+    }
+    let b = self.arr[self.pos.to_int()].to_int()
+    if b == 0x22 {
+      self.pos = self.pos + 1UL
+      return text_from_utf8_slice(out)
+    } else if b == 0x5c {
+      self.pos = self.pos + 1UL
+      if self.pos >= self.n {
+        self.fail()
+      }
+      let e = self.arr[self.pos.to_int()].to_int()
+      self.pos = self.pos + 1UL
+      let decoded = match e {
+        0x22 => 0x22
+        0x5c => 0x5c
+        0x2f => 0x2f
+        0x62 => 0x08
+        0x66 => 0x0c
+        0x6e => 0x0a
+        0x72 => 0x0d
+        0x74 => 0x09
+        0x75 => {
+          let hi = self.read_u16_hex()
+          if hi >= 0xd800 && hi <= 0xdbff {
+            // high surrogate must be followed by a low surrogate escape
+            if self.pos + 2UL > self.n ||
+              self.arr[self.pos.to_int()].to_int() != 0x5c ||
+              self.arr[(self.pos + 1UL).to_int()].to_int() != 0x75 {
+              self.fail()
+            }
+            self.pos = self.pos + 2UL
+            let lo = self.read_u16_hex()
+            if lo < 0xdc00 || lo > 0xdfff {
+              self.fail()
+            }
+            let cp = 0x10000 + ((hi - 0xd800) * 0x400 + (lo - 0xdc00))
+            let s = text_from_scalar(cp)
+            for x in bytes_of_str(s) {
+              out.push(x)
+            }
+            -1
+          } else if hi >= 0xdc00 && hi <= 0xdfff {
+            self.fail()
+            -1
+          } else {
+            let s = text_from_scalar(hi)
+            for x in bytes_of_str(s) {
+              out.push(x)
+            }
+            -1
+          }
         }
-      } else if b == (0x22 : Byte) {
-        in_str = true
-      } else if b == open {
-        depth = depth + 1
-      } else if b == close {
-        depth = depth - 1
-        if depth == 0 {
-          return Ok(())
+        _ => {
+          self.fail()
+          -1
         }
       }
-      i = i + 1
+      if decoded >= 0 {
+        out.push(decoded.to_byte())
+      }
+    } else if b < 0x20 {
+      self.fail()
+    } else if b < 0x80 {
+      out.push(b.to_byte())
+      self.pos = self.pos + 1UL
+    } else {
+      let step = bytes_utf8_step(self.arr, self.pos)
+      for k = 0; k < step.to_int(); k = k + 1 {
+        out.push(self.arr[(self.pos + k.to_uint64()).to_int()])
+      }
+      self.pos = self.pos + step
     }
-    return Err(Malformed(at=0UL))
   }
-  // other top-level scalars: accept non-empty
-  Ok(())
+  abort("unreachable")
+}
+
+///|
+fn JsonParser::parse_number(self : JsonParser) -> String raise Malformed {
+  let start = self.pos
+  if self.pos < self.n && self.arr[self.pos.to_int()].to_int() == 0x2d {
+    self.pos = self.pos + 1UL
+  }
+  if self.pos >= self.n {
+    self.fail()
+  }
+  let d0 = self.arr[self.pos.to_int()].to_int()
+  if d0 == 0x30 {
+    self.pos = self.pos + 1UL
+    if self.pos < self.n {
+      let nx = self.arr[self.pos.to_int()].to_int()
+      if nx >= 0x30 && nx <= 0x39 {
+        // leading zero like 01
+        self.fail()
+      }
+    }
+  } else if d0 >= 0x31 && d0 <= 0x39 {
+    self.pos = self.pos + 1UL
+    while self.pos < self.n &&
+      self.arr[self.pos.to_int()].to_int() >= 0x30 &&
+      self.arr[self.pos.to_int()].to_int() <= 0x39 {
+      self.pos = self.pos + 1UL
+    }
+  } else {
+    self.fail()
+  }
+  if self.pos < self.n && self.arr[self.pos.to_int()].to_int() == 0x2e {
+    self.pos = self.pos + 1UL
+    if self.pos >= self.n ||
+      self.arr[self.pos.to_int()].to_int() < 0x30 ||
+      self.arr[self.pos.to_int()].to_int() > 0x39 {
+      self.fail()
+    }
+    while self.pos < self.n &&
+      self.arr[self.pos.to_int()].to_int() >= 0x30 &&
+      self.arr[self.pos.to_int()].to_int() <= 0x39 {
+      self.pos = self.pos + 1UL
+    }
+  }
+  if self.pos < self.n {
+    let e = self.arr[self.pos.to_int()].to_int()
+    if e == 0x65 || e == 0x45 {
+      self.pos = self.pos + 1UL
+      if self.pos < self.n {
+        let sgn = self.arr[self.pos.to_int()].to_int()
+        if sgn == 0x2b || sgn == 0x2d {
+          self.pos = self.pos + 1UL
+        }
+      }
+      if self.pos >= self.n ||
+        self.arr[self.pos.to_int()].to_int() < 0x30 ||
+        self.arr[self.pos.to_int()].to_int() > 0x39 {
+        self.fail()
+      }
+      while self.pos < self.n &&
+        self.arr[self.pos.to_int()].to_int() >= 0x30 &&
+        self.arr[self.pos.to_int()].to_int() <= 0x39 {
+        self.pos = self.pos + 1UL
+      }
+    }
+  }
+  text_from_utf8_slice(arr_slice(self.arr, start.to_int(), self.pos.to_int()))
+}
+
+///|
+fn arr_slice(arr : Array[Byte], s : Int, e : Int) -> Array[Byte] {
+  let out : Array[Byte] = []
+  for i = s; i < e; i = i + 1 {
+    out.push(arr[i])
+  }
+  out
+}
+
+///|
+fn JsonParser::parse_value(self : JsonParser, depth : UInt64) -> JsonValue raise Malformed {
+  if depth > JSON_MAX_DEPTH {
+    self.fail()
+  }
+  self.skip_ws()
+  if self.pos >= self.n {
+    self.fail()
+  }
+  let b = self.arr[self.pos.to_int()].to_int()
+  if b == 0x7b {
+    // object
+    self.pos = self.pos + 1UL
+    self.skip_ws()
+    let entries : Array[(String, JsonValue)] = []
+    if self.pos < self.n && self.arr[self.pos.to_int()].to_int() == 0x7d {
+      self.pos = self.pos + 1UL
+      return JsonObject(entries)
+    }
+    while true {
+      self.skip_ws()
+      if self.pos >= self.n || self.arr[self.pos.to_int()].to_int() != 0x22 {
+        self.fail()
+      }
+      let key = self.parse_string()
+      self.skip_ws()
+      if self.pos >= self.n || self.arr[self.pos.to_int()].to_int() != 0x3a {
+        self.fail()
+      }
+      self.pos = self.pos + 1UL
+      let value = self.parse_value(depth + 1UL)
+      entries.push((key, value))
+      self.skip_ws()
+      if self.pos >= self.n {
+        self.fail()
+      }
+      let sep = self.arr[self.pos.to_int()].to_int()
+      if sep == 0x2c {
+        self.pos = self.pos + 1UL
+      } else if sep == 0x7d {
+        self.pos = self.pos + 1UL
+        return JsonObject(entries)
+      } else {
+        self.fail()
+      }
+    }
+    JsonObject(entries)
+  } else if b == 0x5b {
+    self.pos = self.pos + 1UL
+    self.skip_ws()
+    let items : Array[JsonValue] = []
+    if self.pos < self.n && self.arr[self.pos.to_int()].to_int() == 0x5d {
+      self.pos = self.pos + 1UL
+      return JsonList(items)
+    }
+    while true {
+      let value = self.parse_value(depth + 1UL)
+      items.push(value)
+      self.skip_ws()
+      if self.pos >= self.n {
+        self.fail()
+      }
+      let sep = self.arr[self.pos.to_int()].to_int()
+      if sep == 0x2c {
+        self.pos = self.pos + 1UL
+      } else if sep == 0x5d {
+        self.pos = self.pos + 1UL
+        return JsonList(items)
+      } else {
+        self.fail()
+      }
+    }
+    JsonList(items)
+  } else if b == 0x22 {
+    JsonStr(self.parse_string())
+  } else if b == 0x2d || (b >= 0x30 && b <= 0x39) {
+    JsonNumber(self.parse_number())
+  } else if b == 0x74 {
+    self.expect_lit("true")
+    JsonBool(true)
+  } else if b == 0x66 {
+    self.expect_lit("false")
+    JsonBool(false)
+  } else if b == 0x6e {
+    self.expect_lit("null")
+    JsonNull
+  } else {
+    self.fail()
+    JsonNull
+  }
+}
+
+///|
+/// Parse one complete RFC 8259 JSON document from bytes/text. Raises `Malformed` when the
+/// document is not valid JSON (including trailing garbage); returns the decoded value.
+pub fn[A : ToByteArray] json_decode_value(s : A) -> JsonValue raise Malformed {
+  let arr = s.to_byte_array()
+  let parser : JsonParser = { arr, pos: 0UL, n: arr.length().to_uint64() }
+  parser.skip_ws()
+  if parser.pos >= parser.n {
+    parser.fail()
+  }
+  let value = parser.parse_value(0UL)
+  parser.skip_ws()
+  if parser.pos < parser.n {
+    parser.fail()
+  }
+  value
 }
 
 ///|

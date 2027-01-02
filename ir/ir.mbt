@@ -120,6 +120,8 @@ pub(all) struct Func {
   effects : Array[String]
   errors : Array[String]
   body : Block?
+  ///| Blood `@budget(max_heap_allocs: N)` annotation on this function, when present.
+  budget_max_heap_allocs : Int?
 }
 
 ///|
@@ -128,6 +130,8 @@ pub(all) struct TestDef {
   name : String
   params : Array[Param]
   body : Block
+  ///| Blood `@budget(max_heap_allocs: N)` annotation on this test declaration, if present.
+  budget_max_heap_allocs : Int?
 }
 
 ///|

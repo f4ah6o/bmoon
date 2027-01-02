@@ -78,7 +78,7 @@ test('gate modes enforce pinned source and staged requirements', () => {
 });
 
 test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unexecuted tests', () => {
-  const targets = ['native', 'js'];
+  const targets = ['native', 'js', 'wasm', 'wasm-gc'];
   const l0 = classifyAttainmentLevel({
     production: { bmoon_check: { status: 'FAIL' }, transpile: { status: 'FAIL' }, moon_check: {} },
   }, targets);
@@ -95,7 +95,7 @@ test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unex
     production: {
       bmoon_check: { status: 'PASS' },
       transpile: { status: 'PASS' },
-      moon_check: { native: { status: 'FAIL', errors: 10 }, js: { status: 'FAIL', errors: 10 } },
+      moon_check: { native: { status: 'FAIL', errors: 10 }, js: { status: 'FAIL', errors: 10 }, wasm: { status: 'FAIL', errors: 10 }, 'wasm-gc': { status: 'FAIL', errors: 10 } },
     },
     upstream_tests: { status: 'COLLECTED_NOT_RUN' },
   }, targets);
@@ -108,7 +108,7 @@ test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unex
     production: {
       bmoon_check: { status: 'PASS' },
       transpile: { status: 'PASS' },
-      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 }, wasm: { status: 'PASS', errors: 0 }, 'wasm-gc': { status: 'PASS', errors: 0 } },
     },
     upstream_tests: { status: 'COLLECTED_NOT_RUN' },
   }, targets);
@@ -119,7 +119,7 @@ test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unex
     production: {
       bmoon_check: { status: 'PASS' },
       transpile: { status: 'PASS' },
-      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 }, wasm: { status: 'PASS', errors: 0 }, 'wasm-gc': { status: 'PASS', errors: 0 } },
     },
     upstream_tests: { status: 'PASS', targets_executed: ['native'], targets_passed: ['native'] },
   }, targets);
@@ -130,7 +130,7 @@ test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unex
     production: {
       bmoon_check: { status: 'PASS' },
       transpile: { status: 'PASS' },
-      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 }, wasm: { status: 'PASS', errors: 0 }, 'wasm-gc': { status: 'PASS', errors: 0 } },
     },
     upstream_tests: { status: 'PASS', targets_executed: targets, targets_passed: targets },
     official_parity: { status: 'NOT_RUN' },
@@ -142,13 +142,42 @@ test('classifyAttainmentLevel distinguishes L0 through L6 without promoting unex
     production: {
       bmoon_check: { status: 'PASS' },
       transpile: { status: 'PASS' },
-      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 } },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 }, wasm: { status: 'PASS', errors: 0 }, 'wasm-gc': { status: 'PASS', errors: 0 } },
     },
     upstream_tests: { status: 'PASS', targets_executed: targets, targets_passed: targets },
     official_parity: { status: 'PASS' },
   }, targets);
   assert.equal(l6.level, 'L6_OFFICIAL_PARITY');
   assert.equal(l6.blocking_level, null);
+});
+
+test('L5/L6 attainment requires all four targets even when only a subset is requested', () => {
+  const onlyNative = ['native'];
+  const rec = {
+    production: {
+      bmoon_check: { status: 'PASS' },
+      transpile: { status: 'PASS' },
+      moon_check: { native: { status: 'PASS', errors: 0 }, js: { status: 'PASS', errors: 0 }, wasm: { status: 'PASS', errors: 0 }, 'wasm-gc': { status: 'PASS', errors: 0 } },
+    },
+    upstream_tests: { status: 'PASS', targets_executed: ['native'], targets_passed: ['native'] },
+    official_parity: { status: 'PASS' },
+  };
+  const att = classifyAttainmentLevel(rec, onlyNative);
+  assert.equal(att.level, 'L4_MOON_TEST');
+  assert.notEqual(att.levels.L5_CROSS_TARGET_EXEC, 'PASS');
+  assert.notEqual(att.levels.L6_OFFICIAL_PARITY, 'PASS');
+  assert.equal(att.blocking_level, 'L5_CROSS_TARGET_EXEC');
+  const threeOfFour = classifyAttainmentLevel(
+    { ...rec, upstream_tests: { status: 'PASS', targets_executed: ['native', 'js', 'wasm'], targets_passed: ['native', 'js', 'wasm'] } },
+    ['native', 'js', 'wasm'],
+  );
+  assert.equal(threeOfFour.level, 'L4_MOON_TEST');
+  assert.equal(threeOfFour.levels.L5_CROSS_TARGET_EXEC, 'FAIL');
+  const withTwo = classifyAttainmentLevel(
+    { ...rec, upstream_tests: { status: 'PASS', targets_executed: ['native', 'js'], targets_passed: ['native', 'js'] } },
+    ['native', 'js', 'wasm', 'wasm-gc'],
+  );
+  assert.equal(withTwo.level, 'L4_MOON_TEST');
 });
 
 test('evaluateBaselineRatchet blocks level, error-count, and function regressions while allowing improvements', () => {
