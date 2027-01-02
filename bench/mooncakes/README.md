@@ -16,35 +16,26 @@ counterparts pinned in `scripts/perf_mooncakes.mjs`:
 
 | Blood package | Mooncakes counterpart | Status |
 | --- | --- | --- |
-| `pkg/cbor` | `moonbitstack/moonjson@0.6.1` (`src/cbor`) | `DEFERRED` |
-| `pkg/toml` | `moonbit-community/toml@0.5.2` | `DEFERRED` |
-| `pkg/lz4` | `gaato/lz4@0.1.1` | `DEFERRED` |
+| `pkg/cbor` | `moonbitstack/moonjson@0.6.1` (`src/cbor`) | `NOT_RUN` |
+| `pkg/toml` | `moonbit-community/toml@0.5.2` | `NOT_RUN` |
+| `pkg/lz4` | `gaato/lz4@0.1.1` | `NOT_RUN` |
 
 Production `.blood` files (excluding `package.blood` and `*_tests.blood`, matching the release
-benchmark build scope) were checked with:
-
-```sh
-node scripts/bmoon.mjs check <prod-dir> --compat generic --json
-```
-
-All three pass `bmoon check --compat generic` (cbor: 7 files / 275 fns / 0 errors; toml: 17 files /
+benchmark build scope) pass `bmoon check --compat generic` (cbor: 7 files / 275 fns / 0 errors; toml: 17 files /
 440 fns / 0 errors; lz4: 4 files / 64 fns / 0 errors). Source review found no `extern`, FFI,
 `unsafe`, or `moonbitlang/core` references in the Blood packages, and the Mooncakes counterparts are
-separate MoonBit implementations. However, the unmodified generated MoonBit modules fail
-`moon check --target native` against the bmoon runtime:
+separate MoonBit implementations. The unmodified generated MoonBit modules now pass
+`moon check --target <t>` on all four targets with 0 errors (28 production files / 779 functions),
+release-build on all four targets (12/12), pass the external consumer (4/4 targets), and pass the
+upstream `*_tests.blood` lane (233 tests) and official Blood v0.0.30 parity (L6_OFFICIAL_PARITY).
 
-| Package | Generated compile errors | Representative blockers |
-| --- | ---: | --- |
-| `pkg/cbor` | 391 | unbound Blood `std.*` namespaces (130), unsupported `buf[T]`/type spellings (82), missing buffer methods (47), type mismatches (35), error/result codegen |
-| `pkg/toml` | 1303 | unsupported `buf[T]`/type spellings (281), unbound `std.*` (230), named-field enum codegen (171), trait/impl mismatches (152), constructor/arity errors (107) |
-| `pkg/lz4` | 155 | abstract `Error` enum construction (52), unbound `std.simd`/`std.bytes` (44), type mismatches (23), missing buffer methods (10), type-spelling errors (8), mutability/error-closure codegen |
-
-Because separate Native binaries cannot be built, paired ABBA measurement, correctness
-verification, and speed-ratio publication are `NOT_RUN`/`BLOCKED`; no numbers are fabricated. The
-results JSON records each candidate in `deferred_candidates` with the pinned SHA, preflight
-evidence, correctness contract (CBOR RFC 8949 deterministic byte equality, TOML normalized output
-equality, LZ4 mutual encode/decode equality), and null `speed_ratio_pct` / `time_ratio_x`. The
+Paired ABBA measurement against the Mooncakes counterparts is `NOT_RUN` in this benchmark: the
+paired harness for the official packages and their counterpart APIs is not implemented yet, so
+`speed_ratio_pct` and `time_ratio_x` remain `null` and no numbers are fabricated. The results JSON
+records each candidate in `deferred_candidates` with the pinned SHA, preflight evidence (current
+compile/execution status), correctness contract (CBOR RFC 8949 deterministic byte equality, TOML
+normalized output equality, LZ4 mutual encode/decode equality), and `abba_status: NOT_RUN`. The
 official-package negative control feeds a wrong domain output record (CBOR `HEX`, TOML
 `NORM_HASH`, LZ4 `ROUNDTRIP_HASH`) through `verifyPairOutputs` / `evaluateMooncakesPair` and
-asserts the ratio is suppressed; full correctness verification remains `NOT_RUN` until binaries
-can be built. The dashboard renders these entries in the excluded/deferred candidates table.
+asserts the ratio is suppressed. The dashboard renders these entries in the excluded/deferred
+candidates table.

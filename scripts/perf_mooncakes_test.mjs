@@ -104,7 +104,7 @@ test('js_date is promoted out of DEFERRED_CANDIDATES', () => {
   );
 });
 
-test('official Blood packages are recorded as DEFERRED with source/check/compile evidence and null ratios', () => {
+test('official Blood packages are recorded as NOT_RUN with current L3-L6 evidence and null ratios', () => {
   assert.equal(DEFERRED_CANDIDATES.length, 3);
   const byModule = Object.fromEntries(DEFERRED_CANDIDATES.map((c) => [c.bmoon_module, c]));
   const cbor = byModule['blood/pkg/cbor'];
@@ -117,7 +117,7 @@ test('official Blood packages are recorded as DEFERRED with source/check/compile
   assert.equal(lz4.mooncakes_package, 'gaato/lz4');
   assert.equal(lz4.mooncakes_version, GAATO_LZ4_VERSION);
   for (const c of DEFERRED_CANDIDATES) {
-    assert.equal(c.status, 'DEFERRED');
+    assert.equal(c.status, 'NOT_RUN');
     assert.equal(c.independent, true);
     assert.equal(c.compat_mode, 'generic');
     assert.equal(c.blood_official_sha, BLOOD_OFFICIAL_PKG_PIN);
@@ -125,10 +125,14 @@ test('official Blood packages are recorded as DEFERRED with source/check/compile
     assert.equal(c.time_ratio_x, null);
     assert.equal(c.preflight.bmoon_check.status, 'ok');
     assert.equal(c.preflight.bmoon_check.errors, 0);
-    assert.equal(c.preflight.generated_compile.status, 'error');
-    assert.ok(c.preflight.generated_compile.errors > 0);
-    const codeSum = Object.values(c.preflight.generated_compile.codes).reduce((a, b) => a + b, 0);
-    assert.equal(codeSum, c.preflight.generated_compile.errors);
+    assert.equal(c.preflight.generated_compile.status, 'ok');
+    assert.equal(c.preflight.generated_compile.errors, 0);
+    assert.deepEqual(c.preflight.generated_compile.codes, {});
+    assert.equal(c.preflight.cross_target_exec.release_builds, 'PASS (12/12)');
+    assert.equal(c.preflight.cross_target_exec.external_consumer, 'PASS (4/4 targets)');
+    assert.match(c.preflight.cross_target_exec.upstream_tests, /^PASS/);
+    assert.match(c.preflight.cross_target_exec.official_parity, /^PASS/);
+    assert.equal(c.preflight.cross_target_exec.attainment, 'L6_OFFICIAL_PARITY');
     assert.equal(c.preflight.abba_status, 'NOT_RUN');
     assert.match(c.reason, /no speed ratio is emitted/);
     assert.ok(c.preflight.correctness_contract.length > 20);
