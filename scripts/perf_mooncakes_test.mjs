@@ -352,3 +352,49 @@ test('js_big is explicitly excluded for internal delegation with null ratios', (
   assert.equal(big.speed_ratio_pct, null);
   assert.equal(big.time_ratio_x, null);
 });
+
+test('mutation kills: a single wrong per-case answer with the expected checksum unchanged is rejected', () => {
+  const cases = [
+    [computeExpectedJsonAnswers(3), 'api_user_profile', 'VALID', 0],
+    [computeExpectedRegexpAnswers(3), 'email_hit_1', 'LEN', 999],
+    [computeExpectedDateAnswers(3), 'epoch_utc', 'EPOCH_MS', 0],
+    [computeExpectedCborAnswers(3), 'ints_small', 'HEX', 'hex:83010204'],
+    [computeExpectedTomlAnswers(3), 'table', 'NORM_HASH', 0],
+    [computeExpectedLz4Answers(3), 'small', 'ROUNDTRIP_HASH', 0],
+  ];
+  for (const [exp, caseName, field, wrong] of cases) {
+    const good = { cases: structuredClone(exp.cases), summary: { ...exp.summary } };
+    const mutated = {
+      cases: { ...structuredClone(exp.cases), [caseName]: { ...exp.cases[caseName], [field]: wrong } },
+      summary: { ...exp.summary },
+    };
+    // The mutation must NOT change any summary field (including checksum): the
+    // per-case comparison alone has to catch it.
+    assert.deepEqual(mutated.summary, exp.summary);
+    assert.notEqual(mutated.cases[caseName][field], exp.cases[caseName][field]);
+    assert.equal(mutated.summary.checksum, exp.summary.checksum);
+
+    // both sides wrong identically: per-case comparison must still catch it
+    const bothWrong = verifyPairOutputs(mutated, mutated, exp);
+    assert.equal(bothWrong.verified, false, `${caseName}.${field} both sides`);
+    // one side wrong with matching checksum: per-case comparison must catch it
+    const oneSide = verifyPairOutputs(good, mutated, exp);
+    assert.equal(oneSide.verified, false, `${caseName}.${field} one side`);
+    const ev = evaluateMooncakesPair({ bmoonStats: { median: 5 }, mooncakesStats: { median: 9 }, verification: oneSide, opsPerBatch: exp.summary.ops });
+    assert.equal(ev.status, 'MISMATCH');
+    assert.equal(ev.speed_ratio_pct, null);
+    assert.equal(ev.time_ratio_x, null);
+  }
+});
+
+test('mutation kills: verifyPairOutputs per-case comparison is load-bearing', () => {
+  // A hand-written valid pair with a deliberately different per-case field but identical
+  // summary proves the per-field branch `got[k] !== expVal` is what rejects it.
+  const exp = computeExpectedCborAnswers(1);
+  const parsed = { cases: structuredClone(exp.cases), summary: { ...exp.summary } };
+  assert.equal(verifyPairOutputs(parsed, parsed, exp).verified, true);
+  parsed.cases.ints_small = { HEX: 'hex:83010204' };
+  const res = verifyPairOutputs(parsed, parsed, exp);
+  assert.equal(res.verified, false);
+  assert.ok(res.errors.some((e) => e.includes('ints_small') && e.includes('HEX')));
+});

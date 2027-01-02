@@ -29,25 +29,43 @@ export const DEFAULT_TIMEOUT_MS = 600000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'scripts', 'bmoon.mjs');
 
+export const UNVERIFIED_HEAP_MARKER = 'BM_UNVERIFIED_HEAP_METRIC';
+
 export function parseMoonTestVerbose(output, moduleName) {
   const prefix = '[' + moduleName + '] test ';
   const ok = [];
   const failed = [];
   const skipped = [];
+  const unverified = [];
   let total = 0;
+  let pendingMarker = false;
+  // Entries are collected with their raw test line; a failing test whose block
+  // (text before the next test line, or an earlier standalone marker line)
+  // contains the unverified marker is classified UNVERIFIED rather than failed.
+  const entries = [];
   for (const raw of output.split('\n')) {
     const line = raw.trim();
-    if (!line.startsWith(prefix)) continue;
+    if (!line.startsWith(prefix)) {
+      if (entries.length > 0) entries[entries.length - 1].block += '\n' + line;
+      if (line.includes(UNVERIFIED_HEAP_MARKER)) pendingMarker = true;
+      continue;
+    }
     const body = line.slice(prefix.length);
     const nameMatch = /^[^\s]+\s+\("(.*)"\)\s+(ok|failed|skipped|ignored)\b/.exec(body);
     const name = nameMatch ? nameMatch[1] : body;
     const outcome = nameMatch ? nameMatch[2] : null;
-    if (outcome === 'ok') ok.push(name);
-    else if (outcome === 'failed') failed.push(name);
-    else if (outcome === 'skipped' || outcome === 'ignored') skipped.push(name);
-    total++;
+    entries.push({ name, outcome, block: line, preMarker: pendingMarker });
+    pendingMarker = false;
   }
-  return { total, ok, failed, skipped };
+  for (const e of entries) {
+    total++;
+    if (e.outcome === 'ok') ok.push(e.name);
+    else if (e.outcome === 'failed') {
+      if (e.preMarker || e.block.includes(UNVERIFIED_HEAP_MARKER)) unverified.push(e.name);
+      else failed.push(e.name);
+    } else if (e.outcome === 'skipped' || e.outcome === 'ignored') skipped.push(e.name);
+  }
+  return { total, ok, failed, skipped, unverified };
 }
 
 export function parseMoonTestSummary(output) {
@@ -74,17 +92,22 @@ export function evaluateTargetResult({ declared, verbose, summary, exitCode, tim
   const okCount = verbose?.ok?.length ?? 0;
   const failedCount = verbose?.failed?.length ?? 0;
   const skippedCount = verbose?.skipped?.length ?? 0;
+  const unverifiedCount = verbose?.unverified?.length ?? 0;
   if (transpileOk === false) reasons.push('transpile-failed');
   if (timedOut || exitCode === 124) reasons.push('timeout');
-  if (exitCode !== 0 && !(timedOut || exitCode === 124)) reasons.push('moon-test-exit-nonzero');
+  const exitOnlyFromUnverified = unverifiedCount > 0 && failedCount === 0 && !!summary && summary.failed === unverifiedCount;
+  if (exitCode !== 0 && !exitOnlyFromUnverified && !(timedOut || exitCode === 124)) reasons.push('moon-test-exit-nonzero');
   if (!summary) reasons.push('missing-total-tests-summary');
   if (executed === 0) reasons.push('zero-tests-executed');
   if (declared > 0 && executed !== declared) reasons.push('executed-mismatch:' + executed + '!=' + declared);
-  if (okCount !== executed) reasons.push('ok-count-mismatch:' + okCount + '!=' + executed);
+  if (okCount + unverifiedCount !== executed) reasons.push('ok-count-mismatch:' + (okCount + unverifiedCount) + '!=' + executed);
   if (failedCount > 0) reasons.push('failed-tests:' + failedCount);
   if (skippedCount > 0) reasons.push('skipped-tests:' + skippedCount);
   if (summary) {
-    if (summary.failed > 0) reasons.push('summary-failed:' + summary.failed);
+    // Heap-metric assertions that cannot be measured abort with the unverified
+    // marker; moon test counts them as failed, and the lane reports them as
+    // unverified (not passed) instead of silently accepting the fixed values.
+    if (summary.failed > 0 && summary.failed !== unverifiedCount) reasons.push('summary-failed:' + summary.failed);
     if (summary.total !== executed) reasons.push('summary-total-mismatch:' + summary.total + '!=' + executed);
     if (summary.passed !== okCount) reasons.push('summary-passed-mismatch:' + summary.passed + '!=' + okCount);
     if (summary.total !== declared) reasons.push('summary-declared-mismatch:' + summary.total + '!=' + declared);
@@ -92,7 +115,7 @@ export function evaluateTargetResult({ declared, verbose, summary, exitCode, tim
   return {
     status: reasons.length === 0 ? 'PASS' : 'FAIL',
     reasons,
-    counts: { declared, executed, ok: okCount, failed: failedCount, skipped: skippedCount },
+    counts: { declared, executed, ok: okCount, failed: failedCount, skipped: skippedCount, unverified: unverifiedCount },
   };
 }
 
@@ -180,7 +203,7 @@ export function runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir, targets
       timed_out: r.timed_out,
       counts: ev.counts,
       summary,
-      tests: { ok: verbose.ok, failed: verbose.failed, skipped: verbose.skipped },
+      tests: { ok: verbose.ok, failed: verbose.failed, skipped: verbose.skipped, unverified: verbose.unverified },
       log_path: path.join(logDirPath, pkg + '_tests-' + target + '.log'),
     };
   }

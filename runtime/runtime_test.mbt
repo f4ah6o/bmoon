@@ -281,3 +281,37 @@ test "bytes_load helpers read MutArrayView slices in place" {
   assert_eq(@runtime.bytes_load_u32_le(v, 0), 0x44332211U)
   assert_eq(@runtime.bytes_load_u64_le(v, 0), 0x8877665544332211UL)
 }
+
+///|
+fn json_decode_err(s : String) -> Bool {
+  try {
+    ignore(@runtime.json_decode_value(s))
+    false
+  } catch {
+    @runtime.Malformed(_) => true
+  }
+}
+
+///|
+test "json_decode_value parses valid RFC 8259 values" {
+  assert_eq(@runtime.json_decode_value("null"), @runtime.JsonNull)
+  assert_eq(@runtime.json_decode_value(" true "), @runtime.JsonBool(true))
+  assert_eq(@runtime.json_decode_value("false"), @runtime.JsonBool(false))
+  assert_eq(@runtime.json_decode_value("{\"z\":1,\"a\":\"\\u007f\",\"m\":3}"), @runtime.JsonObject([("z", @runtime.JsonNumber("1")), ("a", @runtime.JsonStr("\u{7f}")), ("m", @runtime.JsonNumber("3"))]))
+  assert_eq(@runtime.json_decode_value("[1, 2.5, -3e+2, \"x\", null]"), @runtime.JsonList([@runtime.JsonNumber("1"), @runtime.JsonNumber("2.5"), @runtime.JsonNumber("-3e+2"), @runtime.JsonStr("x"), @runtime.JsonNull]))
+  assert_eq(@runtime.json_decode_value("{}"), @runtime.JsonObject([]))
+  assert_eq(@runtime.json_decode_value("[]"), @runtime.JsonList([]))
+  assert_eq(@runtime.json_decode_value("\"\\u00e9\""), @runtime.JsonStr("é"))
+}
+
+///|
+test "json_decode_value rejects malformed and trailing-garbage JSON" {
+  for bad in ["{invalid}", "[1,]", "garbage", "{}trailing", "", "   ", "{\"a\":1,}", "[1 2]", "01", "1.", ".5", "+1", "1e", "-", "\n", "\"unbalanced", "{\"a\":}", "tru", "nul", "[1,,2]", "{\"a\":1 \"b\":2}"] {
+    assert_true(json_decode_err(bad))
+  }
+  // lone surrogate escapes are invalid JSON
+  assert_true(json_decode_err("\"\\uD800\""))
+  assert_true(json_decode_err("\"\\uDC00\""))
+  // valid surrogate pair decodes to U+1F600
+  assert_eq(@runtime.json_decode_value("\"\\uD83D\\uDE00\""), @runtime.JsonStr("😀"))
+}

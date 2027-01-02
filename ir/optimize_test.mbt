@@ -419,6 +419,7 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
     type_param_bounds: [],
     params: [plain_param("a", I32), plain_param("b", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -442,6 +443,7 @@ test "optimize_module inlines pure helpers in loops and preserves semantics" {
     type_param_bounds: [],
     params: [plain_param("n", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -519,6 +521,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
       plain_param("op", Named("Op", [])),
     ],
     ret_type: Named("Pair", []),
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -565,6 +568,7 @@ test "optimize_module fuses match-over-if and applies SRA with exact equivalence
     type_param_bounds: [],
     params: [plain_param("seed", I32), plain_param("n", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -675,6 +679,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     type_param_bounds: [],
     params: [plain_param("n", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -713,6 +718,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     type_param_bounds: [],
     params: [plain_param("a", I32)],
     ret_type: Named("Pair", []),
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -742,6 +748,7 @@ test "optimize_module preserves escaping structs and recursive helpers" {
     type_param_bounds: [],
     params: [plain_param("n", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -791,6 +798,7 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
     type_param_bounds: [],
     params: [plain_param("x", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({ stmts: [ExprStmt(Binary("+", Var("x"), IntLit("1")))] }),
@@ -804,6 +812,7 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
     type_param_bounds: [],
     params: [plain_param("step", I32), plain_param("n", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({
@@ -847,6 +856,7 @@ test "optimize_module respects helper shadowing and reorder-safety guards" {
     type_param_bounds: [],
     params: [plain_param("x", I32)],
     ret_type: I32,
+    budget_max_heap_allocs: None,
     effects: [],
     errors: [],
     body: Some({

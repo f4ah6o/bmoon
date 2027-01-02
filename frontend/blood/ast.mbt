@@ -12,6 +12,8 @@ pub(all) struct Attribute {
   name : String
   args_token_count : Int32
   arg_names : Array[String]
+  ///| Literal value text for each `name: value` argument, aligned with `arg_names`.
+  arg_values : Array[String]
   span : Span
 }
 

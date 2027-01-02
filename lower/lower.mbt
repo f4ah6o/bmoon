@@ -197,6 +197,36 @@ fn extract_derives(attrs : Array[@blood.Attribute]) -> Array[String] {
 }
 
 ///|
+/// Blood `@budget(max_heap_allocs: N)` -> the heap-allocation budget, if declared.
+fn extract_budget_max_heap_allocs(attrs : Array[@blood.Attribute]) -> Int? {
+  for a in attrs {
+    if a.name == "budget" {
+      for i = 0; i < a.arg_names.length(); i = i + 1 {
+        if a.arg_names[i] == "max_heap_allocs" && i < a.arg_values.length() {
+          let text = a.arg_values[i]
+          if text.length() > 0 {
+            let mut v = 0
+            let mut ok = true
+            for k = 0; k < text.length(); k = k + 1 {
+              let c = text.code_unit_at(k).to_int()
+              if c >= 48 && c <= 57 {
+                v = v * 10 + (c - 48)
+              } else {
+                ok = false
+              }
+            }
+            if ok {
+              return Some(v)
+            }
+          }
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
 fn is_pub_vis(vis : @blood.Visibility) -> Bool {
   vis == @blood.Pub
 }
@@ -264,6 +294,7 @@ fn Lowerer::lower_fn_decl(
   self : Lowerer,
   vis : @blood.Visibility,
   f : @blood.FnDecl,
+  attrs : Array[@blood.Attribute],
 ) -> @ir.Func {
   self.stats.fns_count = self.stats.fns_count + 1
   let (receiver, short_name) = split_method_name(f.name)
@@ -328,6 +359,7 @@ fn Lowerer::lower_fn_decl(
     effects,
     errors,
     body,
+    budget_max_heap_allocs: extract_budget_max_heap_allocs(attrs),
   }
 }
 
@@ -1567,7 +1599,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
       let sf = pair.1
       for item in sf.items {
         match item.kind {
-          FnItem(f) => functions.push(lowerer.lower_fn_decl(item.vis, f))
+          FnItem(f) => functions.push(lowerer.lower_fn_decl(item.vis, f, item.attrs))
           StructItem(s) => {
             stats.structs_count = stats.structs_count + 1
             let tps : Array[String] = []
@@ -1640,7 +1672,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
             let meths : Array[@ir.Func] = []
             for m in s.members {
               match m.kind {
-                FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f))
+                FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f, m.attrs))
                 _ => ()
               }
             }
@@ -1706,7 +1738,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
                 let meths : Array[@ir.Func] = []
                 for m in imp.members {
                   match m.kind {
-                    FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f))
+                    FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f, m.attrs))
                     _ => ()
                   }
                 }
@@ -1721,7 +1753,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
                 for m in imp.members {
                   match m.kind {
                     FnItem(f) => {
-                      let ir_fn = lowerer.lower_fn_decl(m.vis, f)
+                      let ir_fn = lowerer.lower_fn_decl(m.vis, f, m.attrs)
                       functions.push({ ..ir_fn, receiver: Some(recv_name), })
                     }
                     _ => ()
@@ -1733,7 +1765,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
             for m in h.members {
               match m.kind {
                 FnItem(f) => {
-                  let ir_fn = lowerer.lower_fn_decl(m.vis, f)
+                  let ir_fn = lowerer.lower_fn_decl(m.vis, f, m.attrs)
                   functions.push({ ..ir_fn, receiver: Some(h.name), })
                 }
                 _ => ()
@@ -1755,7 +1787,7 @@ pub fn lower_files(files : Array[(String, @blood.SourceFile)]) -> LowerResult {
             let meths : Array[@ir.Func] = []
             for m in tr.members {
               match m.kind {
-                FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f))
+                FnItem(f) => meths.push(lowerer.lower_fn_decl(m.vis, f, m.attrs))
                 _ => ()
               }
             }

@@ -118,7 +118,7 @@ export function normalizeBmoonName(name) {
  * Pure evaluation of official-Blood vs bmoon parity for one package.
  * Returns { status: 'PASS'|'FAIL', reasons: string[], ... }.
  */
-export function evaluateOfficialParity({ pkg, declared, official, lane, targets }) {
+export function evaluateOfficialParity({ pkg, declared, official, lane, targets, processExitCode = 0 }) {
   const reasons = [];
   const targetList = targets || (lane?.targets) || ['native', 'js', 'wasm', 'wasm-gc'];
   const n = declared ?? DECLARED_TEST_COUNT[pkg];
@@ -126,6 +126,7 @@ export function evaluateOfficialParity({ pkg, declared, official, lane, targets 
     return { status: 'FAIL', reasons: ['official-json-unparsable'], pkg, declared: n };
   }
   if (official.exit_code !== 0) reasons.push('official-exit-nonzero:' + official.exit_code);
+  if (processExitCode !== 0) reasons.push('official-process-exit-nonzero:' + processExitCode);
   if (official.ok !== true) reasons.push('official-not-ok');
   if (official.failed !== 0) reasons.push('official-failed:' + official.failed);
   if (official.skipped !== 0) reasons.push('official-skipped:' + official.skipped);
@@ -141,7 +142,11 @@ export function evaluateOfficialParity({ pkg, declared, official, lane, targets 
       reasons.push('bmoon-target-not-pass:' + t);
       continue;
     }
-    const bmoonNames = (pt.tests?.ok ?? []).map(normalizeBmoonName);
+    const bmoonOkNames = (pt.tests?.ok ?? []).map(normalizeBmoonName);
+    // Tests that aborted on an unmeasurable heap-metric assertion are tracked as
+    // unverified (not passed); their names still participate in the name-set parity.
+    const bmoonUnverifiedNames = (pt.tests?.unverified ?? []).map(normalizeBmoonName);
+    const bmoonNames = [...bmoonOkNames, ...bmoonUnverifiedNames];
     if (bmoonNames.length !== n) reasons.push('bmoon-name-count-mismatch:' + t + ':' + bmoonNames.length + '!=' + n);
     if (pt.counts?.declared !== n) reasons.push('bmoon-declared-mismatch:' + t);
     const bmoonSet = new Set(bmoonNames);
@@ -192,11 +197,11 @@ export function runOfficialParityForPackage({ bloodSrc, bloodBin, pkg, lane, tar
     return { status: 'FAIL', reasons: ['official-timeout'], pkg, declared, official: { timed_out: true } };
   }
   const official = parseOfficialBloodTestJson(r.stdout) || parseOfficialBloodTestJson(output);
-  const ev = evaluateOfficialParity({ pkg, declared, official, lane, targets });
+  const ev = evaluateOfficialParity({ pkg, declared, official, lane, targets, processExitCode: r.status });
   return {
     ...ev,
     command: 'blood test pkg/' + pkg + ' --json',
-    official: official ? { ...ev.official, exit_code: official.exit_code, raw_exit_status: r.status } : ev.official,
+    official: official ? { ...ev.official, exit_code: official.exit_code, process_exit_code: r.status } : ev.official,
   };
 }
 

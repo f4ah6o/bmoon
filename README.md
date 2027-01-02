@@ -48,6 +48,7 @@ node scripts/bmoon.mjs test --differential tests/fixtures/general/single_file --
 | `BM2002` | `resolve` | Unresolved external module import (warning) |
 | `BM2003` | `plan` | Cyclic module dependency (Tarjan SCC) |
 | `BM2004` | `plan` | Package directory collision (e.g. `foo.bar` vs `foo_bar`) |
+| `BM2006` | `validate` | `std.json.decode<T>` conversion unsupported: only `std.json.decode<std.json.Value>` is decoded |
 | `BM3001` | `emit` | Skipped test warning |
 | `BM3002` | `audit` | Production-mode purity violation |
 | `BM4001` | `cli` | Invalid CLI arguments or missing `.blood` inputs |

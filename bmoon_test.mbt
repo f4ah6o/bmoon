@@ -22,6 +22,7 @@ test "pipeline smoke test" {
         type_param_bounds: [],
         params: [],
         ret_type: @ir.I32,
+        budget_max_heap_allocs: None,
         effects: [],
         errors: [],
         body: None,
