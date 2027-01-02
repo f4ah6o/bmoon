@@ -13,7 +13,7 @@
   ],
   "packages": {
     "cbor": {
-      "min_level": "L5_CROSS_TARGET_EXEC",
+      "min_level": "L6_OFFICIAL_PARITY",
       "min_production_files": 7,
       "min_production_functions": 275,
       "min_upstream_tests": 48,
@@ -25,7 +25,7 @@
       }
     },
     "toml": {
-      "min_level": "L5_CROSS_TARGET_EXEC",
+      "min_level": "L6_OFFICIAL_PARITY",
       "min_production_files": 17,
       "min_production_functions": 440,
       "min_upstream_tests": 81,
@@ -37,7 +37,7 @@
       }
     },
     "lz4": {
-      "min_level": "L5_CROSS_TARGET_EXEC",
+      "min_level": "L6_OFFICIAL_PARITY",
       "min_production_files": 4,
       "min_production_functions": 64,
       "min_upstream_tests": 104,

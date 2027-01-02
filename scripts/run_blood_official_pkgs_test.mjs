@@ -219,7 +219,7 @@ test('committed docs/blood-official-pkgs-baseline.json matches pinned v0.0.30 pa
   const baseline = JSON.parse(fs.readFileSync('docs/blood-official-pkgs-baseline.json', 'utf8'));
   assert.equal(baseline.pin, BLOOD_OFFICIAL_PKG_PIN);
   for (const pkg of PACKAGES) {
-    assert.equal(baseline.packages[pkg].min_level, 'L5_CROSS_TARGET_EXEC');
+    assert.equal(baseline.packages[pkg].min_level, 'L6_OFFICIAL_PARITY');
     assert.equal(baseline.packages[pkg].max_moon_check_errors.native, 0);
     for (const target of ['native', 'js', 'wasm', 'wasm-gc']) {
       assert.equal(baseline.packages[pkg].max_moon_check_errors[target], 0);
