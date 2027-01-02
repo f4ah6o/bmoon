@@ -32,7 +32,8 @@ echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  /tmp/blo
 tar -xzf /tmp/blood-official-bin.tar.gz -C /tmp/blood-official-bin
 
 # Unit tests for scope/error parsing and execution gate helpers
-node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs
+node --test scripts/run_blood_official_pkgs_test.mjs scripts/verify_blood_official_pkgs_exec_test.mjs \
+  scripts/run_blood_official_pkgs_upstream_tests_test.mjs scripts/run_blood_official_pkgs_parity_test.mjs
 
 # Re-measure production lane and collect the upstream-test lane separately
 node scripts/run_blood_official_pkgs.mjs \
@@ -98,7 +99,7 @@ four targets.
 
 `moon check --target <t>` reports **0 errors on all four targets** for the
 unmodified `pkg/cbor`, `pkg/toml`, and `pkg/lz4` (28 production files / 779
-functions). All three packages attain `L5_CROSS_TARGET_EXEC`: the 13 unmodified
+functions). All three packages attain `L6_OFFICIAL_PARITY`: the 13 unmodified
 upstream `*_tests.blood` files are copied byte-for-byte, transpiled with
 `--compat generic` as `demo/<pkg>_tests` and executed with `moon test -v <pkg>`
 on `native`, `js`, `wasm`, and `wasm-gc`. Every target runs exactly the declared
@@ -118,8 +119,9 @@ count and pass/fail outcome with the bmoon lane output. The official names
 and the count equals the declared count (48 / 81 / 104), with official
 `ok === true`, `failed === 0`, `skipped === 0`. The report records the binary
 `--version`, SHA-256, target and compiler hash. When `--blood-bin` is passed
-to the reproduction runner it automatically fills `official_parity` for every
-package (and `plan.official_bin`).
+to the reproduction runner (together with `--upstream-tests`) it automatically
+runs the parity lane and fills `official_parity` for every package (and
+`plan.official_bin`); parity FAIL/NOT_RUN keeps the attainment at L5 or below.
 
 The lane is available both standalone and integrated into the reproduction
 runner (which fills the `upstream_tests` lane of the JSON report and elevates the
@@ -187,13 +189,21 @@ four targets.
 
 Upstream-test inventory (separate lane, not part of the production totals):
 
-| Package | Test files | Declared tests | Status at baseline |
+| Package | Test files | Declared tests | Status |
 | --- | ---: | ---: | --- |
 | `pkg/cbor` | 3 | 48 | PASS (4/4 targets) |
 | `pkg/toml` | 4 | 81 | PASS (4/4 targets) |
 | `pkg/lz4` | 6 | 104 | PASS (4/4 targets) |
 | **Total** | **13** | **233** | PASS |
 
-Paired ABBA timing against the pinned official Blood binary and speed ratios
-remain `NOT_RUN` / `null` until L6 parity/benchmark work lands; they are not
-claimed here.
+Paired ABBA timing against the Mooncakes counterparts and speed ratios remain
+`NOT_RUN` / `null` (see `bench/mooncakes/README.md`); they are not claimed here.
+
+### Known follow-ups (out of scope for the official package ladder)
+
+- The `generated/js` engine's `js_regexp` wasm test stack overflow in the stage4c
+  cross-target job is a pre-existing, non-required (`continue-on-error`) failure
+  inherited from before this ladder; it is unrelated to the official packages.
+- `@derive(std.Show)` string interpolation and cross-module slice-parameter
+  function values are known gaps tracked for a follow-up PR; neither is needed
+  by the official package tests.

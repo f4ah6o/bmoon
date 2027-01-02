@@ -52,8 +52,8 @@ on all four targets.
 
 ## Compatibility gates
 
-- `moon test --target all`: 149/149 native, wasm, wasm-gc; 153/153 js.
-- `scripts/check_heme_compat.mjs`: PASS, unclassified diffs 0; runtime 11/11,
+- `moon test --target all`: 153/153 native, wasm, wasm-gc; 157/157 js.
+- `scripts/check_heme_compat.mjs`: PASS, unclassified diffs 0; runtime 13/13,
   engine 14/14, consumer 2/2.
 
 ## TOML residual fixes (PR⑤)
