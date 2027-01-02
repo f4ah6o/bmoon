@@ -34,6 +34,9 @@ env:
   BLOOD_BROWSER_PIN: b19ecb0e0e1c3501ef0f910569a9e6e826faf8fb
   BLOOD_REF_VERSION: 0.0.28
   BLOOD_REF_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+  BLOOD_OFFICIAL_PKG_VERSION: 0.0.30
+  BLOOD_OFFICIAL_PKG_SHA256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
+  BLOOD_OFFICIAL_PKG_COMMIT: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
 
 jobs:
   perf-transpile:
@@ -60,6 +63,16 @@ jobs:
           git -C /tmp/blood-browser-pin fetch -q --depth 1 origin "${BLOOD_BROWSER_PIN}"
           git -C /tmp/blood-browser-pin checkout -q FETCH_HEAD
           test "$(git -C /tmp/blood-browser-pin rev-parse HEAD)" = "${BLOOD_BROWSER_PIN}"
+
+      - name: Checkout pinned official Blood v0.0.30 source (for cbor/toml/lz4 ABBA pairs)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'abba') }}
+        run: |
+          set -euo pipefail
+          git init -q /tmp/blood-official
+          git -C /tmp/blood-official remote add origin "https://github.com/anomalyco/blood.git"
+          git -C /tmp/blood-official fetch -q --depth 1 origin "${BLOOD_OFFICIAL_PKG_COMMIT}"
+          git -C /tmp/blood-official checkout -q FETCH_HEAD
+          test "$(git -C /tmp/blood-official rev-parse HEAD)" = "${BLOOD_OFFICIAL_PKG_COMMIT}"
 
       - name: Checkout pinned heme, blood-browser, and pinned bmoon (full mode only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
@@ -139,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/perf-out
-          if node scripts/perf_mooncakes.mjs "${MC_MODE}" --blood-dir /tmp/blood-browser-pin --out /tmp/perf-out/mooncakes; then
+          if node scripts/perf_mooncakes.mjs "${MC_MODE}" --blood-dir /tmp/blood-browser-pin --blood-official-src /tmp/blood-official --out /tmp/perf-out/mooncakes; then
             echo "MOONCAKES_FAILED=0" >> /tmp/perf-out/status.env
           else
             echo "MOONCAKES_FAILED=1" >> /tmp/perf-out/status.env

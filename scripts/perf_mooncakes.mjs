@@ -11,9 +11,9 @@
  *  2. js_big  vs moonbitlang/core/bigint      -> EXCLUDED (delegates internally to BigInt)
  *  3. js_regexp vs moonbitlang/regexp@0.3.7   -> MEASURED (independent regex search & capture)
  *  4. js_date vs moonbitlang/x/time@0.5.10    -> MEASURED (independent ISO-8601 parse & format)
- *  5. blood/pkg/cbor vs moonbitstack/moonjson@0.6.1 (cbor) -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
- *  6. blood/pkg/toml vs moonbit-community/toml@0.5.2       -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
- *  7. blood/pkg/lz4  vs gaato/lz4@0.1.1                    -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
+ *  5. blood/pkg/cbor vs moonbitstack/moonjson@0.6.1 (cbor) -> MEASURED (RFC 8949 deterministic encode + decode)
+ *  6. blood/pkg/toml vs moonbit-community/toml@0.5.2       -> MEASURED (parse + canonical sorted-key JSON normalization)
+ *  7. blood/pkg/lz4  vs gaato/lz4@0.1.1                    -> MEASURED (frame compress/decompress + mutual decode)
  */
 
 import crypto from 'node:crypto';
@@ -57,7 +57,7 @@ export const EXCLUDED_CANDIDATES = [
   },
 ];
 
-export const DEFERRED_CANDIDATES = [
+export const OFFICIAL_PACKAGE_CANDIDATES = [
   {
     id: 'blood_pkg_cbor_vs_moonjson_cbor',
     priority: 5,
@@ -65,13 +65,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/cbor',
     mooncakes_package: 'moonbitstack/moonjson/cbor',
     mooncakes_version: MOONBITSTACK_MOONJSON_VERSION,
-    status: 'NOT_RUN',
+    status: 'MEASURED',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is implemented and measured by scripts/perf_mooncakes.mjs in the official-package pair; this metadata block records the preflight attainment only and the pair result carries speed_ratio_pct/time_ratio_x.',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -108,8 +108,7 @@ export const DEFERRED_CANDIDATES = [
       },
       correctness_contract:
         'CBOR: RFC 8949 deterministic encoding byte-for-byte equality against an independent Node.js oracle; injected wrong bytes must suppress speed ratio.',
-      abba_status: 'NOT_RUN',
-      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
+      abba_status: 'MEASURED',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/cbor`,
@@ -126,13 +125,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/toml',
     mooncakes_package: 'moonbit-community/toml',
     mooncakes_version: MOONBIT_COMMUNITY_TOML_VERSION,
-    status: 'NOT_RUN',
+    status: 'MEASURED',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is implemented and measured by scripts/perf_mooncakes.mjs in the official-package pair; this metadata block records the preflight attainment only and the pair result carries speed_ratio_pct/time_ratio_x.',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -169,8 +168,7 @@ export const DEFERRED_CANDIDATES = [
       },
       correctness_contract:
         'TOML: normalized output equality against an independent Node.js oracle; injected wrong normalized output must suppress speed ratio.',
-      abba_status: 'NOT_RUN',
-      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
+      abba_status: 'MEASURED',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/toml`,
@@ -187,13 +185,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/lz4',
     mooncakes_package: 'gaato/lz4',
     mooncakes_version: GAATO_LZ4_VERSION,
-    status: 'NOT_RUN',
+    status: 'MEASURED',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is implemented and measured by scripts/perf_mooncakes.mjs in the official-package pair; this metadata block records the preflight attainment only and the pair result carries speed_ratio_pct/time_ratio_x.',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -230,8 +228,7 @@ export const DEFERRED_CANDIDATES = [
       },
       correctness_contract:
         'LZ4: mutual encode/decode equality (Blood-encoded bytes decoded by Mooncakes and vice versa) plus block/frame round-trip; injected decode mismatch must suppress speed ratio.',
-      abba_status: 'NOT_RUN',
-      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
+      abba_status: 'MEASURED',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/lz4`,
@@ -242,28 +239,31 @@ export const DEFERRED_CANDIDATES = [
     time_ratio_x: null,
   },
 ];
+export const DEFERRED_CANDIDATES = [];
+
 
 /**
  * Negative control for the official-package candidates: a wrong answer in any
- * of the CBOR/TOML/LZ4 domains must never receive a speed ratio, and deferred
- * candidates must stay unranked with null ratios.
+ * of the CBOR/TOML/LZ4 domains must never receive a speed ratio, and the
+ * official candidates must be recorded as MEASURED now that the ABBA harness
+ * exists (nothing remains deferred).
  */
 export function runOfficialPkgNegativeControl() {
   const domains = [
-    ['cbor', 'HEX', 'cbor_byte_mismatch'],
-    ['toml', 'NORM_HASH', 'toml_normalized_mismatch'],
-    ['lz4', 'ROUNDTRIP_HASH', 'lz4_roundtrip_mismatch'],
+    ['cbor', 'HEX', 'cbor_byte_mismatch', 'hex:80', 'hex:81'],
+    ['toml', 'NORM_HASH', 'toml_normalized_mismatch', 123, 124],
+    ['lz4', 'ROUNDTRIP_HASH', 'lz4_roundtrip_mismatch', 1, 2],
   ];
   const details = [];
-  for (const [domain, field, kind] of domains) {
+  for (const [domain, field, kind, goodVal, badVal] of domains) {
     const caseName = `${domain}_case`;
     const expected = {
-      cases: { [caseName]: { [field]: 1 } },
+      cases: { [caseName]: { [field]: goodVal } },
       summary: { ops: 1, cases: 1, checksum: '1' },
     };
     const good = structuredClone(expected);
     const bad = {
-      cases: { [caseName]: { [field]: 2 } },
+      cases: { [caseName]: { [field]: badVal } },
       summary: { ops: 1, cases: 1, checksum: '2' },
     };
     const goodVer = verifyPairOutputs(good, good, expected);
@@ -282,13 +282,16 @@ export function runOfficialPkgNegativeControl() {
     }
     details.push(`${domain}_${kind}=CAUGHT_AND_UNRANKED`);
   }
-  for (const candidate of DEFERRED_CANDIDATES) {
-    if (!['DEFERRED', 'NOT_RUN'].includes(candidate.status) || candidate.speed_ratio_pct !== null || candidate.time_ratio_x !== null) {
-      throw new Error(`Official-package negative control failed: ${candidate.id} must remain unranked (NOT_RUN/DEFERRED) with null ratios`);
+  for (const candidate of OFFICIAL_PACKAGE_CANDIDATES) {
+    if (candidate.status !== 'MEASURED' || candidate.preflight?.abba_status !== 'MEASURED') {
+      throw new Error(`Official-package negative control failed: ${candidate.id} must be MEASURED once paired ABBA is implemented`);
     }
     if (!candidate.reason || !candidate.preflight?.correctness_contract) {
       throw new Error(`Official-package negative control failed: ${candidate.id} lacks evidence or correctness contract`);
     }
+  }
+  if (DEFERRED_CANDIDATES.length !== 0) {
+    throw new Error('Official-package negative control failed: no official package may remain deferred once ABBA is measured');
   }
   return { status: 'PASS', cases_tested: domains.length, details };
 }
@@ -504,6 +507,425 @@ export function computeExpectedDateAnswers(iters) {
       checksum: checksum.toString(),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Official Blood package pairs (cbor / toml / lz4) — independent Node.js oracles.
+// Corpus definitions mirror bench/mooncakes/corpus_{cbor,toml,lz4}/corpus.mbt.
+// ---------------------------------------------------------------------------
+
+export const CBOR_CORPUS = [
+  ['empty_array', '80'],
+  ['ints_small', '83010203'],
+  ['ints_large', '831b0000000100000000203863'],
+  ['text_and_bytes', '82647465787444deadbeef'],
+  ['map_sorted_input', 'a2616102616201'],
+  ['map_unsorted_input', 'a2616201616102'],
+  ['nested', '82a16161810263666f6f'],
+  ['bools_null', '84f5f4f6f5'],
+  ['negative_ints', '832038633903e7'],
+  ['long_text', '8279012c' + '78'.repeat(300) + '7818' + '79'.repeat(24)],
+];
+
+export const TOML_CORPUS = [
+  ['simple_kv', 'a = 1\nb = "x"\n'],
+  ['table', 'title = "demo"\n[server]\nhost = "0.0.0.0"\nport = 8443\n'],
+  ['nested_tables', '[a]\nx = 1\n[a.b]\ny = 2\n'],
+  ['array_of_tables', '[[srv]]\nname = "a"\n[[srv]]\nname = "b"\n'],
+  ['inline_array', 'nums = [1, 2, 3]\nnames = ["a", "b"]\n'],
+  ['quoted_escapes', 'path = "a\\\\b"\nquote = "he said \\"hi\\""\nmulti = "line1\\nline2"\n'],
+  ['dotted_keys', 'a.b.c = 1\na.b.d = 2\n'],
+  ['bools_neg', 'yes = true\nno = false\nneg = -42\nbig = 9007199254740991\n'],
+];
+
+export const LZ4_CORPUS = [
+  ['empty', ''],
+  ['small', '0102030405060708'],
+  ['text_repeat', Buffer.from('hello world padded '.repeat(8), 'utf8').toString('hex')],
+  ['zeros_512', '00'.repeat(512)],
+  ['rand_256', Buffer.from(Array.from({ length: 256 }, (_, i) => (i * 73 + 41) % 256)).toString('hex')],
+  ['log_lines', Buffer.from('INFO boot complete in 1200ms\n'.repeat(9), 'utf8').toString('hex')],
+];
+
+function bufToHex(buf) {
+  return Buffer.from(buf).toString('hex');
+}
+
+function fnv1a32OfHex(hex) {
+  return fnv1a32(hex);
+}
+
+// Independent CBOR (RFC 8949) decoder/encoder for the non-float core data model.
+function cborHead(major, n) {
+  const nn = BigInt(n);
+  if (nn < 24n) return Buffer.from([major * 32 + Number(nn)]);
+  if (nn < 256n) return Buffer.from([major * 32 + 24, Number(nn)]);
+  if (nn < 65536n) return Buffer.from([major * 32 + 25, Number((nn >> 8n) & 0xffn), Number(nn & 0xffn)]);
+  if (nn < 4294967296n) {
+    const b = Buffer.alloc(5);
+    b[0] = major * 32 + 26;
+    b.writeUInt32BE(Number(nn), 1);
+    return b;
+  }
+  const b = Buffer.alloc(9);
+  b[0] = major * 32 + 27;
+  b.writeBigUInt64BE(nn, 1);
+  return b;
+}
+
+function cborDecodeOne(buf, offset) {
+  const b = buf[offset];
+  const major = b >> 5;
+  const ai = b & 31;
+  let arg;
+  let p = offset + 1;
+  if (ai < 24) {
+    arg = ai;
+  } else if (ai === 24) {
+    arg = buf[p];
+    p += 1;
+  } else if (ai === 25) {
+    arg = buf.readUInt16BE(p);
+    p += 2;
+  } else if (ai === 26) {
+    arg = buf.readUInt32BE(p);
+    p += 4;
+  } else if (ai === 27) {
+    arg = buf.readBigUInt64BE(p);
+    p += 8;
+  } else {
+    throw new Error('unsupported CBOR additional info ' + ai);
+  }
+  const n = typeof arg === 'bigint' ? arg : BigInt(arg);
+  if (major === 0) return [{ k: 'uint', v: n }, p];
+  if (major === 1) return [{ k: 'nint', v: n }, p];
+  if (major === 2 || major === 3) {
+    const len = Number(n);
+    const slice = buf.subarray(p, p + len);
+    p += len;
+    return [major === 2 ? { k: 'bytes', v: slice } : { k: 'text', v: slice.toString('utf8') }, p];
+  }
+  if (major === 4) {
+    const items = [];
+    for (let i = 0; i < Number(n); i++) {
+      const [it, np] = cborDecodeOne(buf, p);
+      items.push(it);
+      p = np;
+    }
+    return [{ k: 'array', v: items }, p];
+  }
+  if (major === 5) {
+    const entries = [];
+    for (let i = 0; i < Number(n); i++) {
+      const [key, kp] = cborDecodeOne(buf, p);
+      const [val, vp] = cborDecodeOne(buf, kp);
+      entries.push([key, val]);
+      p = vp;
+    }
+    return [{ k: 'map', v: entries }, p];
+  }
+  if (major === 7) {
+    if (ai === 20) return [{ k: 'bool', v: false }, p];
+    if (ai === 21) return [{ k: 'bool', v: true }, p];
+    if (ai === 22) return [{ k: 'null' }, p];
+  }
+  throw new Error('unsupported CBOR major ' + major);
+}
+
+function cborEncodeDet(item) {
+  switch (item.k) {
+    case 'uint':
+      return cborHead(0, item.v);
+    case 'nint':
+      return cborHead(1, item.v);
+    case 'bytes':
+      return Buffer.concat([cborHead(2, item.v.length), item.v]);
+    case 'text': {
+      const b = Buffer.from(item.v, 'utf8');
+      return Buffer.concat([cborHead(3, b.length), b]);
+    }
+    case 'array':
+      return Buffer.concat([cborHead(4, item.v.length), ...item.v.map(cborEncodeDet)]);
+    case 'map': {
+      const encoded = item.v.map(([k, v]) => [cborEncodeDet(k), cborEncodeDet(v)]);
+      encoded.sort((a, b) => Buffer.compare(a[0], b[0]));
+      return Buffer.concat([cborHead(5, encoded.length), ...encoded.flat()]);
+    }
+    case 'bool':
+      return Buffer.from([item.v ? 0xf5 : 0xf4]);
+    case 'null':
+      return Buffer.from([0xf6]);
+    default:
+      throw new Error('unsupported CBOR item ' + item.k);
+  }
+}
+
+/** RFC 8949 deterministic re-encoding of a CBOR hex input, independently in Node.js. */
+export function oracleCborCanonicalHex(inputHex) {
+  const buf = Buffer.from(inputHex, 'hex');
+  const [item] = cborDecodeOne(buf, 0);
+  return bufToHex(cborEncodeDet(item));
+}
+
+// Independent TOML subset parser -> JS value, then canonical sorted-key JSON.
+function tomlParseString(s, p) {
+  let i = p + 1;
+  let out = '';
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\\') {
+      const n = s[i + 1];
+      if (n === 'n') out += '\n';
+      else if (n === 't') out += '\t';
+      else if (n === 'r') out += '\r';
+      else if (n === '"') out += '"';
+      else if (n === '\\') out += '\\';
+      else out += n;
+      i += 2;
+    } else if (c === '"') {
+      return [out, i + 1];
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  throw new Error('unterminated TOML string');
+}
+
+function tomlParseValue(s, p) {
+  while (s[p] === ' ' || s[p] === '\t') p++;
+  if (s[p] === '"') return tomlParseString(s, p);
+  if (s[p] === '[') {
+    const arr = [];
+    let i = p + 1;
+    while (i < s.length) {
+      while (s[i] === ' ' || s[i] === '\t' || s[i] === ',') i++;
+      if (s[i] === ']') return [arr, i + 1];
+      const [v, ni] = tomlParseValue(s, i);
+      arr.push(v);
+      i = ni;
+    }
+    throw new Error('unterminated TOML array');
+  }
+  let i = p;
+  while (i < s.length && !',]\n'.includes(s[i])) i++;
+  const tok = s.slice(p, i).trim();
+  if (tok === 'true') return [true, i];
+  if (tok === 'false') return [false, i];
+  return [Number(tok), i];
+}
+
+function setTomlPath(root, path, value) {
+  let cur = root;
+  for (let i = 0; i < path.length - 1; i++) {
+    const k = path[i];
+    if (cur[k] === undefined) cur[k] = {};
+    cur = cur[k];
+  }
+  cur[path[path.length - 1]] = value;
+}
+
+/** Independent TOML subset parser -> canonical sorted-key JSON string (Node.js oracle). */
+export function oracleTomlCanonicalJson(text) {
+  const root = {};
+  let cur = root;
+  const lines = text.split('\n');
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('[[')) {
+      const name = line.slice(2, -2).trim();
+      const parts = name.split('.');
+      let parent = root;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!Array.isArray(parent[parts[i]])) parent[parts[i]] = {};
+        parent = parent[parts[i]];
+      }
+      const last = parts[parts.length - 1];
+      if (!Array.isArray(parent[last])) parent[last] = [];
+      const obj = {};
+      parent[last].push(obj);
+      cur = obj;
+      continue;
+    }
+    if (line.startsWith('[')) {
+      const name = line.slice(1, -1).trim();
+      const parts = name.split('.');
+      let parent = root;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!parent[parts[i]]) parent[parts[i]] = {};
+        parent = parent[parts[i]];
+      }
+      if (!parent[parts[parts.length - 1]]) parent[parts[parts.length - 1]] = {};
+      cur = parent[parts[parts.length - 1]];
+      continue;
+    }
+    const eq = line.indexOf('=');
+    const key = line.slice(0, eq).trim();
+    const rest = line.slice(eq + 1);
+    const [value] = tomlParseValue(rest, 0);
+    const parts = key.split('.').map((x) => x.trim());
+    setTomlPath(cur, parts, value);
+  }
+  return JSON.stringify(sortKeysDeep(root));
+}
+
+function sortKeysDeep(v) {
+  if (Array.isArray(v)) return v.map(sortKeysDeep);
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const k of Object.keys(v).sort()) out[k] = sortKeysDeep(v[k]);
+    return out;
+  }
+  return v;
+}
+
+export function computeExpectedCborAnswers(iters) {
+  const cases = {};
+  const rows = [];
+  let totalBytes = 0;
+  for (const [name, hex] of CBOR_CORPUS) {
+    const canon = oracleCborCanonicalHex(hex);
+    const h = fnv1a32OfHex(canon);
+    cases[name] = { HEX: 'hex:' + canon };
+    rows.push(h);
+    totalBytes += hex.length / 2;
+  }
+  let checksum = FNV_OFFSET;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < rows.length; i++) {
+      checksum = ((checksum ^ (BigInt(i) * 1000003n + BigInt(rows[i]))) * FNV_PRIME) & MASK_U64;
+    }
+  }
+  return {
+    cases,
+    summary: { ops: iters * CBOR_CORPUS.length, cases: CBOR_CORPUS.length, iters, input_bytes: totalBytes, checksum: checksum.toString() },
+  };
+}
+
+export function computeExpectedTomlAnswers(iters) {
+  const cases = {};
+  const rows = [];
+  let totalBytes = 0;
+  for (const [name, text] of TOML_CORPUS) {
+    const canon = oracleTomlCanonicalJson(text);
+    const h = fnv1a32(canon);
+    cases[name] = { NORM_HASH: h };
+    rows.push(h);
+    totalBytes += text.length;
+  }
+  let checksum = FNV_OFFSET;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < rows.length; i++) {
+      checksum = ((checksum ^ (BigInt(i) * 1000003n + BigInt(rows[i]))) * FNV_PRIME) & MASK_U64;
+    }
+  }
+  return {
+    cases,
+    summary: { ops: iters * TOML_CORPUS.length, cases: TOML_CORPUS.length, iters, input_bytes: totalBytes, checksum: checksum.toString() },
+  };
+}
+
+export function computeExpectedLz4Answers(iters) {
+  const cases = {};
+  const rows = [];
+  let totalBytes = 0;
+  for (const [name, hex] of LZ4_CORPUS) {
+    const h = fnv1a32OfHex(hex);
+    cases[name] = { ROUNDTRIP_HASH: h };
+    rows.push(h);
+    totalBytes += hex.length / 2;
+  }
+  let checksum = FNV_OFFSET;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < rows.length; i++) {
+      checksum = ((checksum ^ (BigInt(i) * 1000003n + BigInt(rows[i]))) * FNV_PRIME) & MASK_U64;
+    }
+  }
+  return {
+    cases,
+    summary: { ops: iters * LZ4_CORPUS.length, cases: LZ4_CORPUS.length, iters, input_bytes: totalBytes, checksum: checksum.toString() },
+  };
+}
+
+
+export function parseDecodeOutput(stdout) {
+  const cases = {};
+  let summary = null;
+  for (const rawLine of String(stdout || '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('DECODE ')) {
+      const parts = line.split(/\s+/);
+      const name = parts[1];
+      const kv = {};
+      for (let i = 2; i < parts.length; i++) {
+        const eq = parts[i].indexOf('=');
+        if (eq > 0) {
+          const k = parts[i].slice(0, eq);
+          const v = Number(parts[i].slice(eq + 1));
+          kv[k] = Number.isFinite(v) ? v : parts[i].slice(eq + 1);
+        }
+      }
+      cases[name] = kv;
+    } else if (line.startsWith('DECODE_SUMMARY ')) {
+      const parts = line.split(/\s+/).slice(1);
+      summary = {};
+      for (const p of parts) {
+        const eq = p.indexOf('=');
+        if (eq > 0) summary[p.slice(0, eq)] = p.slice(eq + 1);
+      }
+    }
+  }
+  return { cases, summary };
+}
+
+function extractLz4Frames(parsed) {
+  const frames = {};
+  for (const [name, kv] of Object.entries(parsed?.cases || {})) {
+    if (typeof kv.FRAME === 'string' && kv.FRAME.startsWith('hex:')) frames[name] = kv.FRAME.slice(4);
+  }
+  return frames;
+}
+
+/**
+ * Mutual LZ4 decode: Blood-encoded frames decoded by the Mooncakes binary and
+ * Mooncakes-encoded frames decoded by the Blood binary. Returns verification
+ * error strings (empty when every decoded payload matches the independent
+ * ROUNDTRIP_HASH oracle).
+ */
+export function runLz4MutualDecodeCheck({ binBmoon, binMooncakes, bmoonParsed, mooncakesParsed, expected }) {
+  const errors = [];
+  const bmoonFrames = extractLz4Frames(bmoonParsed);
+  const mooncakesFrames = extractLz4Frames(mooncakesParsed);
+  const names = Object.keys(expected?.cases || {});
+  const check = (label, binPath, frames) => {
+    const args = ['decode'];
+    for (const name of names) {
+      if (!frames[name]) {
+        errors.push(`${label}: missing frame for ${name}`);
+        return;
+      }
+      args.push(`${name}=${frames[name]}`);
+    }
+    const r = runTimedCommand(binPath, args, {});
+    if (r.exit_code !== 0) {
+      errors.push(`${label}: decode mode exited ${r.exit_code}: ${String(r.stderr).slice(-400)}`);
+      return;
+    }
+    const parsed = parseDecodeOutput(r.stdout);
+    for (const name of names) {
+      const exp = expected.cases[name].ROUNDTRIP_HASH;
+      const got = parsed.cases[name]?.ROUNDTRIP_HASH;
+      if (got !== exp) {
+        errors.push(`${label}: ${name} ROUNDTRIP_HASH=${got} != expected ${exp}`);
+      }
+    }
+  };
+  // Blood frames must be decodable by the Mooncakes binary, and vice versa.
+  check('blood_to_mooncakes', binMooncakes, bmoonFrames);
+  check('mooncakes_to_blood', binBmoon, mooncakesFrames);
+  return errors;
 }
 
 export function parseBenchmarkOutput(stdout) {
@@ -722,16 +1144,18 @@ function parseArgs(argv) {
   const opts = {
     mode,
     bloodDir: '',
+    bloodOfficialDir: '',
     outDir: '',
   };
   for (let i = 3; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--blood-dir') opts.bloodDir = path.resolve(argv[++i]);
+    else if (a === '--blood-official-src') opts.bloodOfficialDir = path.resolve(argv[++i]);
     else if (a === '--out') opts.outDir = path.resolve(argv[++i]);
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (!opts.bloodDir || !opts.outDir) {
-    throw new Error('Usage: perf_mooncakes.mjs <smoke|full> --blood-dir <dir> --out <dir>');
+    throw new Error('Usage: perf_mooncakes.mjs <smoke|full> --blood-dir <dir> --out <dir> [--blood-official-src <dir>]');
   }
   return opts;
 }
@@ -755,6 +1179,10 @@ function runPairAbba({
   corpusFilePath,
   warmup,
   blocks,
+  compatMode = 'blood-browser-js',
+  bloodSourceSha = BLOOD_BROWSER_PIN,
+  bloodSourceShaField = 'blood_browser_sha',
+  extraVerify = null,
 }) {
   const binBmoonBytes = fs.statSync(binBmoon).size;
   const binMooncakesBytes = fs.statSync(binMooncakes).size;
@@ -804,11 +1232,19 @@ function runPairAbba({
   if (!finalVer.verified) {
     verificationErrors.push(...finalVer.errors);
   }
+  if (typeof extraVerify === 'function') {
+    for (const e of extraVerify({ bmoonParsed: lastBmoonParsed, mooncakesParsed: lastMooncakesParsed, expected }) || []) {
+      verificationErrors.push(e);
+    }
+  }
   const uniqueErrors = [...new Set(verificationErrors)];
   const oracleByDomain = {
     json: 'Node.js JSON.parse (RFC 8259)',
     regexp: 'Node.js RegExp.prototype.exec',
     date: 'Node.js Date.parse / Date.prototype.toISOString',
+    cbor: 'Node.js independent RFC 8949 deterministic CBOR decoder/encoder',
+    toml: 'Node.js independent TOML subset parser + canonical sorted-key JSON',
+    lz4: 'Node.js independent LZ4 frame round-trip + mutual decode (Blood-encoded frames decoded by Mooncakes and vice versa)',
   };
   const referenceOracle = oracleByDomain[domain];
   if (!referenceOracle) {
@@ -846,11 +1282,11 @@ function runPairAbba({
     status: evaluation.status,
     verified: evaluation.verified,
     independent: true,
-    compat_mode: 'blood-browser-js',
+    compat_mode: compatMode,
     bmoon_module: bmoonModule,
     mooncakes_package: mooncakesPkg,
     mooncakes_version: mooncakesVersion,
-    blood_browser_sha: BLOOD_BROWSER_PIN,
+    [bloodSourceShaField]: bloodSourceSha,
     binary_sizes_bytes: {
       bmoon: binBmoonBytes,
       mooncakes: binMooncakesBytes,
@@ -926,6 +1362,20 @@ function main() {
     throw new Error(`blood-browser SHA mismatch: got ${bloodSha}, expected pinned ${BLOOD_BROWSER_PIN}`);
   }
 
+  // 2b. Verify the pinned official Blood v0.0.30 source tree (for the cbor/toml/lz4 pairs)
+  const bloodOfficialDir = opts.bloodOfficialDir || process.env.BLOOD_OFFICIAL_SRC || '/tmp/blood-official';
+  if (!fs.existsSync(path.join(bloodOfficialDir, 'pkg', 'cbor', 'package.blood'))) {
+    throw new Error(
+      `official Blood source not found at ${bloodOfficialDir} (expected pkg/cbor, pkg/toml, pkg/lz4); ` +
+      'checkout anomalyco/blood at ' + BLOOD_OFFICIAL_PKG_PIN + ' there, pass --blood-official-src <dir>, or set BLOOD_OFFICIAL_SRC'
+    );
+  }
+  const officialShaRes = spawnSync('git', ['-C', bloodOfficialDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  const officialSha = officialShaRes.status === 0 ? officialShaRes.stdout.trim() : null;
+  if (officialSha !== BLOOD_OFFICIAL_PKG_PIN) {
+    throw new Error(`official Blood source SHA mismatch: got ${officialSha}, expected pinned ${BLOOD_OFFICIAL_PKG_PIN}`);
+  }
+
   // 3. Create temporary isolated build workspace
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmoon-mooncakes-'));
   try {
@@ -962,7 +1412,54 @@ function main() {
       throw new Error(`PROD_MODE_AUDIT verification failed:\n${codegenRes.stdout.slice(-1500)}`);
     }
 
-    // 5. Update Mooncakes registry index (required on fresh CI runners) & build 6 separate Native release binaries
+    // 4b. Transpile the unmodified official Blood v0.0.30 production sources (cbor/toml/lz4)
+    //     as generic-compat packages under generated/<pkg>.
+    const OFFICIAL_BENCH_PACKAGES = ['cbor', 'toml', 'lz4'];
+    for (const pkg of OFFICIAL_BENCH_PACKAGES) {
+      const srcPkg = path.join(bloodOfficialDir, 'pkg', pkg);
+      const prodSrc = path.join(workDir, 'official-src', pkg);
+      const walk = (relDir) => {
+        for (const ent of fs.readdirSync(path.join(srcPkg, relDir), { withFileTypes: true })) {
+          const rel = relDir ? path.join(relDir, ent.name) : ent.name;
+          if (ent.isDirectory()) {
+            walk(rel);
+          } else if (ent.name.endsWith('.blood') && ent.name !== 'package.blood' && !ent.name.endsWith('_tests.blood')) {
+            fs.mkdirSync(path.dirname(path.join(prodSrc, rel)), { recursive: true });
+            fs.copyFileSync(path.join(srcPkg, rel), path.join(prodSrc, rel));
+          }
+        }
+      };
+      walk('');
+      const tp = spawnSync(
+        process.execPath,
+        [
+          path.join(repoRoot, 'scripts', 'bmoon.mjs'),
+          'transpile',
+          prodSrc,
+          '--compat', 'generic',
+          '--module', 'bench_mooncakes/generated',
+          '--out', genOutDir,
+          '--runtime-pkg', 'bench_mooncakes/runtime',
+          '--runtime-path', workDir,
+          '--force',
+          '--json',
+        ],
+        { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+      );
+      let tpJson = null;
+      try { tpJson = JSON.parse(tp.stdout); } catch {}
+      if (tp.status !== 0 || tpJson?.status !== 'ok') {
+        throw new Error(`official ${pkg} transpile failed (rc=${tp.status}):\n${tp.stdout.slice(-1500)}\n${tp.stderr.slice(-1500)}`);
+      }
+      if (!fs.existsSync(path.join(genOutDir, pkg, 'module.mbt'))) {
+        throw new Error(`official ${pkg} transpile did not emit ${pkg}/module.mbt`);
+      }
+    }
+    // Standalone build manifests emitted by transpile would shadow the bench module layout.
+    fs.rmSync(path.join(genOutDir, 'moon.mod'), { force: true });
+    fs.rmSync(path.join(genOutDir, 'moon.work'), { force: true });
+
+    // 5. Update Mooncakes registry index (required on fresh CI runners) & build 12 separate Native release binaries
     console.log('Updating Mooncakes registry index (moon update)...');
     const updateRes = spawnSync('moon', ['update'], {
       cwd: workDir,
@@ -973,7 +1470,7 @@ function main() {
       throw new Error(`moon update failed (rc=${updateRes.status}):\n${updateRes.stdout.slice(-1500)}\n${updateRes.stderr.slice(-1500)}`);
     }
 
-    console.log('Building 6 separate Native release binaries...');
+    console.log('Building 12 separate Native release binaries...');
     const buildRes = spawnSync(
       'moon',
       [
@@ -987,6 +1484,12 @@ function main() {
         'bin_regexp_mooncakes',
         'bin_date_bmoon',
         'bin_date_mooncakes',
+        'bin_cbor_bmoon',
+        'bin_cbor_mooncakes',
+        'bin_toml_bmoon',
+        'bin_toml_mooncakes',
+        'bin_lz4_bmoon',
+        'bin_lz4_mooncakes',
       ],
       { cwd: workDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
     );
@@ -1001,6 +1504,9 @@ function main() {
     const jsonIters = isFull ? 1500 : 300;
     const regexpIters = isFull ? 1500 : 300;
     const dateIters = isFull ? 1500 : 300;
+    const cborIters = isFull ? 1500 : 300;
+    const tomlIters = isFull ? 1500 : 300;
+    const lz4Iters = isFull ? 500 : 100;
 
     // 6. Measure Pair 1: js_json vs moonbitlang/core/json
     console.log(`Running Pair 1 (js_json vs moonbitlang/core/json, mode=${opts.mode}, iters=${jsonIters}, blocks=${blocks})...`);
@@ -1081,13 +1587,111 @@ function main() {
       blocks,
     });
 
+    // 9. Measure Pair 4: official Blood pkg/cbor vs moonbitstack/moonjson/cbor@0.6.1
+    console.log(`Running Pair 4 (blood/pkg/cbor vs moonbitstack/moonjson/cbor@${MOONBITSTACK_MOONJSON_VERSION}, mode=${opts.mode}, iters=${cborIters}, blocks=${blocks})...`);
+    const pairCbor = runPairAbba({
+      id: 'blood_pkg_cbor_vs_moonjson_cbor',
+      priority: 5,
+      domain: 'cbor',
+      workloadLabel: 'CBOR decode + RFC 8949 deterministic encode (10 cases incl. unsorted map)',
+      bmoonModule: 'blood/pkg/cbor',
+      bmoonApi: '@cbor.decode(Array[Byte]) / @cbor.encode_deterministic(Value)',
+      mooncakesPkg: 'moonbitstack/moonjson/cbor',
+      mooncakesVersion: MOONBITSTACK_MOONJSON_VERSION,
+      mooncakesApi: '@cbor.load(BytesView) / @cbor.dump(Json) (deterministic policy)',
+      inputRepNote: 'Pre-allocated CBOR byte inputs; each iteration decodes a case and re-encodes it deterministically, then hashes the lowercase output hex (FNV-1a 32). Hex equality is checked against an independent Node.js RFC 8949 oracle.',
+      sourceLinks: {
+        blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/cbor`,
+        mooncakes_source: 'https://github.com/moonbitstack/moonjson/tree/v0.6.1/src/cbor',
+        mooncakes_docs: 'https://mooncakes.io/docs/moonbitstack/moonjson',
+      },
+      binBmoon: binPath('bin_cbor_bmoon'),
+      binMooncakes: binPath('bin_cbor_mooncakes'),
+      iters: cborIters,
+      expected: computeExpectedCborAnswers(cborIters),
+      corpusFilePath: path.join(workDir, 'corpus_cbor', 'corpus.mbt'),
+      warmup,
+      blocks,
+      compatMode: 'generic',
+      bloodSourceSha: BLOOD_OFFICIAL_PKG_PIN,
+      bloodSourceShaField: 'blood_official_sha',
+    });
+
+    // 10. Measure Pair 5: official Blood pkg/toml vs moonbit-community/toml@0.5.2
+    console.log(`Running Pair 5 (blood/pkg/toml vs moonbit-community/toml@${MOONBIT_COMMUNITY_TOML_VERSION}, mode=${opts.mode}, iters=${tomlIters}, blocks=${blocks})...`);
+    const pairToml = runPairAbba({
+      id: 'blood_pkg_toml_vs_moonbit_community_toml',
+      priority: 6,
+      domain: 'toml',
+      workloadLabel: 'TOML parse + canonical sorted-key JSON normalization (8 documents)',
+      bmoonModule: 'blood/pkg/toml',
+      bmoonApi: '@toml.parse(String) / Value tree walked to canonical sorted-key JSON',
+      mooncakesPkg: 'moonbit-community/toml',
+      mooncakesVersion: MOONBIT_COMMUNITY_TOML_VERSION,
+      mooncakesApi: '@toml.parse(String) / TomlValue tree walked to canonical sorted-key JSON',
+      inputRepNote: 'Pre-allocated TOML documents; each iteration parses a document and normalizes the parsed tree to canonical sorted-key JSON (UTF-16 code-unit key order), then hashes it (FNV-1a 32). The normalized output hash is checked against an independent Node.js TOML subset parser oracle.',
+      sourceLinks: {
+        blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/toml`,
+        mooncakes_source: 'https://github.com/moonbit-community/toml-parser/tree/v0.5.2',
+        mooncakes_docs: 'https://mooncakes.io/docs/moonbit-community/toml',
+      },
+      binBmoon: binPath('bin_toml_bmoon'),
+      binMooncakes: binPath('bin_toml_mooncakes'),
+      iters: tomlIters,
+      expected: computeExpectedTomlAnswers(tomlIters),
+      corpusFilePath: path.join(workDir, 'corpus_toml', 'corpus.mbt'),
+      warmup,
+      blocks,
+      compatMode: 'generic',
+      bloodSourceSha: BLOOD_OFFICIAL_PKG_PIN,
+      bloodSourceShaField: 'blood_official_sha',
+    });
+
+    // 11. Measure Pair 6: official Blood pkg/lz4 vs gaato/lz4@0.1.1 (mutual decode checked)
+    console.log(`Running Pair 6 (blood/pkg/lz4 vs gaato/lz4@${GAATO_LZ4_VERSION}, mode=${opts.mode}, iters=${lz4Iters}, blocks=${blocks})...`);
+    const pairLz4 = runPairAbba({
+      id: 'blood_pkg_lz4_vs_gaato_lz4',
+      priority: 7,
+      domain: 'lz4',
+      workloadLabel: 'LZ4 frame compress + decompress round-trip (6 byte payloads incl. empty)',
+      bmoonModule: 'blood/pkg/lz4',
+      bmoonApi: '@lz4.compress_frame / @lz4.decompress_frame (FrameOptions default)',
+      mooncakesPkg: 'gaato/lz4',
+      mooncakesVersion: GAATO_LZ4_VERSION,
+      mooncakesApi: '@lz4.compress(BytesView, block_size=Max64KiB, checksum=false) / @lz4.decompress(max_output)',
+      inputRepNote: 'Pre-allocated raw byte payloads; each iteration frame-compresses a payload, decompresses the frame and verifies the round-trip equals the input. Frames differ between implementations, so the ROUNDTRIP_HASH is the FNV-1a 32 hash of the output hex; a mutual decode pass feeds Blood frames to the Mooncakes binary and vice versa.',
+      sourceLinks: {
+        blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/lz4`,
+        mooncakes_source: 'https://github.com/gaato/codecs.mbt',
+        mooncakes_docs: 'https://mooncakes.io/docs/gaato/lz4',
+      },
+      binBmoon: binPath('bin_lz4_bmoon'),
+      binMooncakes: binPath('bin_lz4_mooncakes'),
+      iters: lz4Iters,
+      expected: computeExpectedLz4Answers(lz4Iters),
+      corpusFilePath: path.join(workDir, 'corpus_lz4', 'corpus.mbt'),
+      warmup,
+      blocks,
+      compatMode: 'generic',
+      bloodSourceSha: BLOOD_OFFICIAL_PKG_PIN,
+      bloodSourceShaField: 'blood_official_sha',
+      extraVerify: ({ bmoonParsed, mooncakesParsed }) =>
+        runLz4MutualDecodeCheck({
+          binBmoon: binPath('bin_lz4_bmoon'),
+          binMooncakes: binPath('bin_lz4_mooncakes'),
+          bmoonParsed,
+          mooncakesParsed,
+          expected: computeExpectedLz4Answers(lz4Iters),
+        }),
+    });
+
     const result = {
       schema_version: 1,
       dataset: 'mooncakes_practical_comparison',
       mode: opts.mode,
       target: 'native-release',
       method: 'ABBA_interleaved_same_runner',
-      compat_mode: 'blood-browser-js',
+      compat_mode: 'mixed: blood-browser-js (js_* pairs) + generic (official blood packages)',
       timestamp_utc: envInfo.timestamp_utc,
       generator_sha: envInfo.git_sha,
       blood_browser_sha: BLOOD_BROWSER_PIN,
@@ -1107,9 +1711,10 @@ function main() {
         'gaato/lz4': GAATO_LZ4_VERSION,
       },
       // Strictly pairwise per-domain only — NO composite or overall Mooncakes score.
-      pairs: [pairJson, pairRegexp, pairDate],
+      pairs: [pairJson, pairRegexp, pairDate, pairCbor, pairToml, pairLz4],
       excluded_candidates: EXCLUDED_CANDIDATES,
       deferred_candidates: DEFERRED_CANDIDATES,
+      official_package_candidates: OFFICIAL_PACKAGE_CANDIDATES,
     };
 
     fs.mkdirSync(opts.outDir, { recursive: true });
