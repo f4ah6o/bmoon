@@ -1,0 +1,8 @@
+import {
+  "bench_mooncakes/corpus_cbor",
+  "bench_mooncakes/generated/cbor",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

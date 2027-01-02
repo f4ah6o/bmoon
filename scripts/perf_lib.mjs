@@ -4,8 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+let usrBinTimeSupport = null;
+
 export function hasUsrBinTime() {
-  return fs.existsSync('/usr/bin/time');
+  if (usrBinTimeSupport !== null) return usrBinTimeSupport;
+  if (!fs.existsSync('/usr/bin/time')) {
+    usrBinTimeSupport = false;
+    return usrBinTimeSupport;
+  }
+  // /usr/bin/time exists on macOS/BSD too, but only GNU time supports `-v`
+  // (the output parsed for peak RSS). Probe it once so non-Linux hosts fall
+  // back to plain wall-clock timing instead of failing every child process.
+  const probe = spawnSync('/usr/bin/time', ['-v', process.execPath, '-e', '0'], { encoding: 'utf8' });
+  usrBinTimeSupport = probe.status === 0;
+  return usrBinTimeSupport;
 }
 
 export function runTimedCommand(cmd, args, opts = {}) {

@@ -1,0 +1,7 @@
+import {
+  "bench_mooncakes/corpus_toml",
+  "moonbit-community/toml",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

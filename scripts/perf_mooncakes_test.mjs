@@ -5,17 +5,28 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   BLOOD_OFFICIAL_PKG_PIN,
+  CBOR_CORPUS,
   DATE_CORPUS,
   DEFERRED_CANDIDATES,
   EXCLUDED_CANDIDATES,
   GAATO_LZ4_VERSION,
+  LZ4_CORPUS,
   MOONBITSTACK_MOONJSON_VERSION,
   MOONBIT_COMMUNITY_TOML_VERSION,
+  OFFICIAL_PACKAGE_CANDIDATES,
+  TOML_CORPUS,
+  computeExpectedCborAnswers,
   computeExpectedDateAnswers,
   computeExpectedJsonAnswers,
+  computeExpectedLz4Answers,
   computeExpectedRegexpAnswers,
+  computeExpectedTomlAnswers,
   evaluateMooncakesPair,
+  fnv1a32,
+  oracleCborCanonicalHex,
+  oracleTomlCanonicalJson,
   parseBenchmarkOutput,
+  parseDecodeOutput,
   runComparatorNegativeControl,
   runOfficialPkgNegativeControl,
   verifyPairOutputs,
@@ -96,17 +107,18 @@ test('Date pair verification rejects wrong epoch or wrong format hash and suppre
   }
 });
 
-test('js_date is promoted out of DEFERRED_CANDIDATES', () => {
+test('no candidate remains deferred: official Blood packages are promoted to MEASURED metadata', () => {
+  assert.equal(DEFERRED_CANDIDATES.length, 0);
   assert.equal(DEFERRED_CANDIDATES.some((c) => c.bmoon_module === 'js_date'), false);
+  assert.equal(OFFICIAL_PACKAGE_CANDIDATES.length, 3);
   assert.deepEqual(
-    DEFERRED_CANDIDATES.map((c) => c.bmoon_module),
+    OFFICIAL_PACKAGE_CANDIDATES.map((c) => c.bmoon_module),
     ['blood/pkg/cbor', 'blood/pkg/toml', 'blood/pkg/lz4'],
   );
 });
 
-test('official Blood packages are recorded as NOT_RUN with current L3-L6 evidence and null ratios', () => {
-  assert.equal(DEFERRED_CANDIDATES.length, 3);
-  const byModule = Object.fromEntries(DEFERRED_CANDIDATES.map((c) => [c.bmoon_module, c]));
+test('official Blood packages record MEASURED metadata with L3-L6 evidence and correctness contracts', () => {
+  const byModule = Object.fromEntries(OFFICIAL_PACKAGE_CANDIDATES.map((c) => [c.bmoon_module, c]));
   const cbor = byModule['blood/pkg/cbor'];
   const toml = byModule['blood/pkg/toml'];
   const lz4 = byModule['blood/pkg/lz4'];
@@ -116,8 +128,8 @@ test('official Blood packages are recorded as NOT_RUN with current L3-L6 evidenc
   assert.equal(toml.mooncakes_version, MOONBIT_COMMUNITY_TOML_VERSION);
   assert.equal(lz4.mooncakes_package, 'gaato/lz4');
   assert.equal(lz4.mooncakes_version, GAATO_LZ4_VERSION);
-  for (const c of DEFERRED_CANDIDATES) {
-    assert.equal(c.status, 'NOT_RUN');
+  for (const c of OFFICIAL_PACKAGE_CANDIDATES) {
+    assert.equal(c.status, 'MEASURED');
     assert.equal(c.independent, true);
     assert.equal(c.compat_mode, 'generic');
     assert.equal(c.blood_official_sha, BLOOD_OFFICIAL_PKG_PIN);
@@ -133,14 +145,123 @@ test('official Blood packages are recorded as NOT_RUN with current L3-L6 evidenc
     assert.match(c.preflight.cross_target_exec.upstream_tests, /^PASS/);
     assert.match(c.preflight.cross_target_exec.official_parity, /^PASS/);
     assert.equal(c.preflight.cross_target_exec.attainment, 'L6_OFFICIAL_PARITY');
-    assert.equal(c.preflight.abba_status, 'NOT_RUN');
-    assert.match(c.reason, /no speed ratio is emitted/);
+    assert.equal(c.preflight.abba_status, 'MEASURED');
+    assert.match(c.reason, /implemented and measured/);
     assert.ok(c.preflight.correctness_contract.length > 20);
     assert.ok(c.source_links.blood_source.includes(BLOOD_OFFICIAL_PKG_PIN));
   }
   assert.match(cbor.preflight.correctness_contract, /CBOR: RFC 8949 deterministic encoding byte-for-byte/);
   assert.match(toml.preflight.correctness_contract, /TOML: normalized output equality/);
   assert.match(lz4.preflight.correctness_contract, /LZ4: mutual encode\/decode equality/);
+});
+
+test('independent CBOR oracle re-encodes RFC 8949 deterministic bytes and matches the corpus contract', () => {
+  const exp = computeExpectedCborAnswers(2);
+  assert.equal(exp.summary.cases, CBOR_CORPUS.length);
+  assert.equal(exp.summary.iters, 2);
+  assert.deepEqual(exp.cases.ints_small, { HEX: 'hex:83010203' });
+  assert.deepEqual(exp.cases.map_unsorted_input, { HEX: 'hex:a2616102616201' });
+  assert.deepEqual(exp.cases.text_and_bytes, { HEX: 'hex:82647465787444deadbeef' });
+  assert.deepEqual(exp.cases.bools_null, { HEX: 'hex:84f5f4f6f5' });
+  assert.equal(oracleCborCanonicalHex('a2616201616102'), 'a2616102616201');
+  assert.equal(fnv1a32("83010203"), 1521951676);
+});
+
+test('independent TOML oracle normalizes parsed documents to canonical sorted-key JSON', () => {
+  const exp = computeExpectedTomlAnswers(2);
+  assert.equal(exp.summary.cases, TOML_CORPUS.length);
+  assert.equal(oracleTomlCanonicalJson('a = 1\n[t]\nb = "x"\n'), '{"a":1,"t":{"b":"x"}}');
+  assert.equal(exp.cases.simple_kv.NORM_HASH, fnv1a32('{"a":1,"b":"x"}'));
+  assert.equal(exp.cases.table.NORM_HASH, fnv1a32('{"server":{"host":"0.0.0.0","port":8443},"title":"demo"}'));
+  assert.equal(exp.cases.bools_neg.NORM_HASH, fnv1a32('{"big":9007199254740991,"neg":-42,"no":false,"yes":true}'));
+});
+
+test('independent LZ4 oracle uses FNV-1a 32 of the round-trip output hex', () => {
+  const exp = computeExpectedLz4Answers(2);
+  assert.equal(exp.summary.cases, LZ4_CORPUS.length);
+  assert.equal(exp.cases.empty.ROUNDTRIP_HASH, fnv1a32(''));
+  assert.equal(exp.cases.small.ROUNDTRIP_HASH, fnv1a32('0102030405060708'));
+  assert.equal(exp.cases.log_lines.ROUNDTRIP_HASH, fnv1a32(LZ4_CORPUS.find((c) => c[0] === 'log_lines')[1]));
+});
+
+test('CBOR, TOML and LZ4 verification rejects wrong hashes and suppresses speed ratios', () => {
+  const checks = [
+    [computeExpectedCborAnswers(2), (exp) => ({ cases: { ...structuredClone(exp.cases), ints_small: { HEX: 'hex:83010204' } }, summary: { ...exp.summary, checksum: '1' } })],
+    [computeExpectedTomlAnswers(2), (exp) => ({ cases: { ...structuredClone(exp.cases), table: { NORM_HASH: exp.cases.table.NORM_HASH + 1 } }, summary: { ...exp.summary, checksum: '1' } })],
+    [computeExpectedLz4Answers(2), (exp) => ({ cases: { ...structuredClone(exp.cases), small: { ROUNDTRIP_HASH: exp.cases.small.ROUNDTRIP_HASH + 1 } }, summary: { ...exp.summary, checksum: '1' } })],
+  ];
+  for (const [exp, makeBad] of checks) {
+    const good = { cases: structuredClone(exp.cases), summary: exp.summary };
+    const bad = makeBad(exp);
+    assert.equal(verifyPairOutputs(good, good, exp).verified, true);
+    const ver = verifyPairOutputs(good, bad, exp);
+    assert.equal(ver.verified, false);
+    const ev = evaluateMooncakesPair({ bmoonStats: { median: 5 }, mooncakesStats: { median: 9 }, verification: ver, opsPerBatch: exp.summary.ops });
+    assert.equal(ev.status, 'MISMATCH');
+    assert.equal(ev.speed_ratio_pct, null);
+    assert.equal(ev.time_ratio_x, null);
+  }
+});
+
+test('CBOR, TOML and LZ4 corpus definitions in MoonBit match the independent JS corpus definitions', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const readSource = (name) => fs.readFileSync(path.join(repoRoot, 'bench', 'mooncakes', name, 'corpus.mbt'), 'utf8');
+  const cborPairs = [];
+  for (const m of readSource('corpus_cbor').matchAll(/\(\s*"([^"]+)",\s*"([^"]+)"\s*\)/g)) cborPairs.push([m[1], m[2]]);
+  assert.deepEqual(cborPairs, CBOR_CORPUS);
+  const lz4Pairs = [];
+  for (const m of readSource('corpus_lz4').matchAll(/\(\s*"([^"]+)",\s*"([^"]*)"\s*\)/g)) lz4Pairs.push([m[1], m[2]]);
+  assert.deepEqual(lz4Pairs, LZ4_CORPUS);
+  const tomlSource = readSource('corpus_toml');
+  // Decode each MoonBit string literal pair (name, document) in the corpus source and
+  // compare the decoded text with the independent JS TOML corpus definition.
+  const decodeMbtString = (lit) => {
+    let out = '';
+    for (let i = 0; i < lit.length; i++) {
+      const c = lit[i];
+      if (c !== '\\') {
+        out += c;
+        continue;
+      }
+      const n = lit[i + 1];
+      if (n === 'n') { out += '\n'; i++; }
+      else if (n === 't') { out += '\t'; i++; }
+      else if (n === 'r') { out += '\r'; i++; }
+      else if (n === '\"') { out += '\"'; i++; }
+      else if (n === '\\') { out += '\\'; i++; }
+      else { out += n; i++; }
+    }
+    return out;
+  };
+  // Tokenize MoonBit string literals (with escapes) inside the corpus source.
+  const readMbtLiterals = (src) => {
+    const out = [];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] !== '"') continue;
+      let raw = '';
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') {
+        if (src[j] === '\\') { raw += src[j] + src[j + 1]; j += 2; }
+        else { raw += src[j]; j++; }
+      }
+      out.push(decodeMbtString(raw));
+      i = j;
+    }
+    return out;
+  };
+  // Each corpus entry appears as ("name", "doc"), plus the doc comment text before it.
+  const lits = readMbtLiterals(tomlSource);
+  const tomlPairs = [];
+  for (let k = 0; k + 1 < lits.length; k++) {
+    const name = lits[k];
+    if (TOML_CORPUS.some(([n]) => n === name) && lits[k + 1] !== undefined) {
+      const doc = lits[k + 1];
+      if (TOML_CORPUS.some(([n, text]) => n === name && text === doc)) tomlPairs.push([name, doc]);
+    }
+  }
+  tomlPairs.sort((a, b) => a[0].localeCompare(b[0]));
+  const expectedTomlPairs = [...TOML_CORPUS].sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(tomlPairs, expectedTomlPairs);
 });
 
 test('official-package negative control suppresses injected wrong CBOR/TOML/LZ4 answers and unranked deferred ratios', () => {
@@ -162,6 +283,19 @@ test('Date corpus in MoonBit matches the independent JS DATE_CORPUS definition',
     pairs.push([m[1], m[2]]);
   }
   assert.deepEqual(pairs, DATE_CORPUS);
+});
+
+test('parseDecodeOutput parses LZ4 mutual decode lines and summary', () => {
+  const sample = [
+    'DECODE empty ROUNDTRIP_HASH=2166136261',
+    'DECODE small ROUNDTRIP_HASH=359942557',
+    'DECODE_SUMMARY decoded=2 checksum=999',
+  ].join('\n');
+  const parsed = parseDecodeOutput(sample);
+  assert.equal(parsed.cases.empty.ROUNDTRIP_HASH, 2166136261);
+  assert.equal(parsed.cases.small.ROUNDTRIP_HASH, 359942557);
+  assert.equal(parsed.summary.decoded, '2');
+  assert.equal(parsed.summary.checksum, '999');
 });
 
 test('parseBenchmarkOutput parses CASE and SUMMARY lines faithfully', () => {

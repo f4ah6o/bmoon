@@ -196,8 +196,13 @@ Upstream-test inventory (separate lane, not part of the production totals):
 | `pkg/lz4` | 6 | 104 | PASS (4/4 targets) |
 | **Total** | **13** | **233** | PASS |
 
-Paired ABBA timing against the Mooncakes counterparts and speed ratios remain
-`NOT_RUN` / `null` (see `bench/mooncakes/README.md`); they are not claimed here.
+Paired ABBA timing against the Mooncakes counterparts is measured by
+`scripts/perf_mooncakes.mjs` as three pairs (`blood_pkg_cbor_vs_moonjson_cbor`,
+`blood_pkg_toml_vs_moonbit_community_toml`, `blood_pkg_lz4_vs_gaato_lz4`) with
+independent Node.js oracles (CBOR RFC 8949 deterministic hex, TOML canonical
+sorted-key JSON hash, LZ4 round-trip hash plus mutual decode); see
+`bench/mooncakes/README.md` and the `pairs` array in the benchmark results.
+This document only covers the package reproduction and parity lanes.
 
 ### Known follow-ups (out of scope for the official package ladder)
 

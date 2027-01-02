@@ -1,0 +1,8 @@
+import {
+  "bench_mooncakes/corpus_lz4",
+  "bench_mooncakes/generated/lz4",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
