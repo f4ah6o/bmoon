@@ -1422,6 +1422,7 @@ pub fn compile_project(
           pkg_imports,
           all_renamed_consts,
           lowered.modules,
+          emit_unverified_wrapper=false,
         )
         let mbt_code = emitted.code
         let lines = count_lines(mbt_code)

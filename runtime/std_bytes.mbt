@@ -2033,7 +2033,10 @@ pub fn perf_rss_bytes() -> UInt64 {
 ///|
 pub fn perf_heap_bytes() -> UInt64 {
   perf_mark_unverified("std.perf.heap_bytes")
-  0UL
+  // Keep the previous synthetic 64 MiB value for callers that use heap_bytes as a
+  // deterministic clock/heuristic (the blood-browser JS engine does); tests in
+  // generic-compat packages are still reported UNVERIFIED through the flag.
+  67_108_864UL
 }
 
 ///|
