@@ -38,17 +38,30 @@ pub fn num_parse_i64(s : String) -> Int64? {
   if i >= n {
     return None
   }
-  let mut acc : Int64 = 0L
+  let mut acc : UInt64 = 0UL
   while i < n {
     let c = chars[i]
     if c < '0' || c > '9' {
       return None
     }
-    let d = (c.to_int() - '0'.to_int()).to_int64()
-    acc = acc * 10L + d
+    let d = (c.to_int() - '0'.to_int()).to_uint64()
+    if acc > (18446744073709551615UL - d) / 10UL {
+      return None
+    }
+    acc = acc * 10UL + d
     i = i + 1
   }
-  Some(if neg { -acc } else { acc })
+  if neg {
+    if acc > 9223372036854775808UL {
+      return None
+    }
+    Some(0L - acc.reinterpret_as_int64())
+  } else {
+    if acc > 9223372036854775807UL {
+      return None
+    }
+    Some(acc.reinterpret_as_int64())
+  }
 }
 
 ///|
@@ -65,6 +78,9 @@ pub fn num_parse_u64(s : String) -> UInt64? {
       return None
     }
     let d = (c.to_int() - '0'.to_int()).to_uint64()
+    if acc > (0xffff_ffff_ffff_ffffUL - d) / 10UL {
+      return None
+    }
     acc = acc * 10UL + d
   }
   Some(acc)
@@ -135,8 +151,124 @@ pub fn u64_mul_wide(a : UInt64, b : UInt64) -> U64Wide {
 
 ///|
 pub fn f64_to_shortest_compact(x : Double) -> String {
-  x.to_string()
+  f64_format_blood_shortest(x, false)
 }
+
+///|
+/// Blood `push_f64_shortest`: shortest decimal keeping a trailing `.0` for
+/// integral values (`PointZero` layout); `-0.0` prints `-0.0`.
+pub fn f64_to_shortest_point_zero(x : Double) -> String {
+  f64_format_blood_shortest(x, true)
+}
+
+///|
+/// Re-layout MoonBit's shortest decimal for `x` in Blood's ryu layout: plain
+/// decimal when the decimal point is in `1..=16` digits or up to 3 leading
+/// fractional zeros, otherwise scientific `d.ddde[-]N` without a `+` sign or
+/// zero-padded exponent. `point_zero` keeps `.0` for integral values.
+fn f64_format_blood_shortest(x : Double, point_zero : Bool) -> String {
+  let bits = x.reinterpret_as_uint64()
+  if bits == 0x8000_0000_0000_0000UL {
+    return if point_zero { "-0.0" } else { "-0" }
+  }
+  let neg = (bits >> 63) != 0UL
+  let s = x.to_string()
+  if s == "inf" || s == "-inf" || s == "NaN" || s == "nan" {
+    return s
+  }
+  let chars = s.to_array()
+  let digits = StringBuilder()
+  let mut frac_digits = 0
+  let mut seen_dot = false
+  let mut exp_part = 0
+  let mut i = 0
+  if i < chars.length() && (chars[i] == '-' || chars[i] == '+') {
+    i = i + 1
+  }
+  let mut evaluating_exp = false
+  let mut exp_neg = false
+  while i < chars.length() {
+    let c = chars[i]
+    if evaluating_exp {
+      if c == '-' {
+        exp_neg = true
+      } else if c == '+' {
+        ()
+      } else {
+        exp_part = exp_part * 10 + (c.to_int() - 48)
+      }
+    } else if c == 'e' || c == 'E' {
+      evaluating_exp = true
+    } else if c == '.' {
+      seen_dot = true
+    } else {
+      digits.write_char(c)
+      if seen_dot {
+        frac_digits = frac_digits + 1
+      }
+    }
+    i = i + 1
+  }
+  let exp10 = if exp_neg { -exp_part } else { exp_part }
+  let mut dg = digits.to_string()
+  let mut lead = 0
+  while lead + 1 < dg.length() && dg.code_unit_at(lead) == '0'.to_int().to_uint16() {
+    lead = lead + 1
+  }
+  dg = dg[lead:].to_owned()
+  let point = dg.length() - frac_digits + exp10
+  let mut klen = dg.length()
+  while klen > 1 && dg.code_unit_at(klen - 1) == '0'.to_int().to_uint16() {
+    klen = klen - 1
+  }
+  let sig = dg[:klen].to_owned()
+  let out = StringBuilder()
+  if neg {
+    out.write_char('-')
+  }
+  let n = sig.length()
+  if point >= 1 && point <= 16 {
+    if n <= point {
+      out.write_string(sig)
+      let mut z = n
+      while z < point {
+        out.write_char('0')
+        z = z + 1
+      }
+      if point_zero {
+        out.write_string(".0")
+      }
+    } else {
+      out.write_string(sig[:point].to_owned())
+      out.write_char('.')
+      out.write_string(sig[point:].to_owned())
+    }
+  } else if point <= 0 && -point <= 3 {
+    out.write_string("0.")
+    let mut z = 0
+    while z < -point {
+      out.write_char('0')
+      z = z + 1
+    }
+    out.write_string(sig)
+  } else {
+    out.write_char(sig.code_unit_at(0).unsafe_to_char())
+    if n > 1 {
+      out.write_char('.')
+      out.write_string(sig[1:].to_owned())
+    }
+    out.write_char('e')
+    let e = point - 1
+    if e < 0 {
+      out.write_char('-')
+      out.write_string((-e).to_string())
+    } else {
+      out.write_string(e.to_string())
+    }
+  }
+  out.to_string()
+}
+
 
 ///|
 pub trait BloodInt {
@@ -359,7 +491,41 @@ pub fn[T : ToByteArray] num_parse_f64_bytes(b : T) -> Double raise Malformed {
   try {
     @string.parse_double(s_clean)
   } catch {
-    _ => raise Malformed(at=0UL)
+    _ => {
+    // Fall back to a canonical scientific spelling: MoonBit's parser rejects
+    // some bare mantissas that still fit binary64 (e.g. 17976931348623157e+308).
+    let sb = StringBuilder()
+    let mut j = 0
+    if bs[j] == b'-' || bs[j] == b'+' {
+      if bs[j] == b'-' {
+        sb.write_char('-')
+      }
+      j = j + 1
+    }
+    let mut first = true
+    let mut written = false
+    while j < n && bs[j] != b'e' && bs[j] != b'E' {
+      if bs[j] != b'.' {
+        if first {
+          sb.write_char(bs[j].to_char())
+          first = false
+        } else {
+          if !written {
+            sb.write_char('.')
+            written = true
+          }
+          sb.write_char(bs[j].to_char())
+        }
+      }
+      j = j + 1
+    }
+    let norm = sb.to_string() + "e" + exp10.to_string()
+    try {
+      @string.parse_double(norm)
+    } catch {
+      _ => raise Malformed(at=0UL)
+    }
+    }
   }
 }
 

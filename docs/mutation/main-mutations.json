@@ -38,8 +38,8 @@
       "base_sha": "f4acff93acff68ca4b5ea4cf9298d822c34a151a",
       "path": "codegen/moonbit/emit_expr.mbt",
       "function": "emit_expr (Index Range)",
-      "old_text": "              if inc {\n                buf.write_string(\" + 1\")\n              }\n              buf.write_char(')')",
-      "new_text": "              if false && inc {\n                buf.write_string(\" + 1\")\n              }\n              buf.write_char(')')",
+      "old_text": "                if inc {\n                  buf.write_string(\" + 1\")\n                }\n                buf.write_char(')')",
+      "new_text": "                if false && inc {\n                  buf.write_string(\" + 1\")\n                }\n                buf.write_char(')')",
       "expected_semantic_change": "Inclusive slice arr[s..=e] silently excludes element at index e (off-by-one).",
       "command": "node scripts/mutation_bench.mjs --catalog docs/mutation/main-mutations.json --suite main --id EM-03"
     },

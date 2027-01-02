@@ -49,6 +49,7 @@ node scripts/run_blood_official_pkgs.mjs \
   --out-json /tmp/blood-official.json \
   --baseline docs/blood-official-pkgs-baseline.json \
   --blood-bin /tmp/blood-official-bin/blood \
+  --upstream-tests --test-timeout-ms 3600000 \
   --mode require
 
 # Release-build the generated packages and run the external consumer on all four targets
@@ -79,27 +80,64 @@ unverified parity are never promoted as PASS:
 | `L1_PARSE` | `bmoon check --compat generic` PASS | PASS / PASS / PASS |
 | `L2_TRANSPILE` | `L1_PARSE` + `bmoon transpile --compat generic` PASS | PASS / PASS / PASS |
 | `L3_MOON_CHECK` | `L2_TRANSPILE` + `moon check --target <t>` 0 errors on all 4 targets | PASS (0 / 0 / 0) |
-| `L4_MOON_TEST` | `L3_MOON_CHECK` + upstream `*_tests.blood` executed & PASS | `NOT_RUN` (`COLLECTED_NOT_RUN`) |
-| `L5_CROSS_TARGET_EXEC` | `L4_MOON_TEST` across `native`, `js`, `wasm`, `wasm-gc` | `NOT_RUN` |
+| `L4_MOON_TEST` | `L3_MOON_CHECK` + unmodified upstream `*_tests.blood` transpiled with `--compat generic` and executed & PASS | PASS (48 + 81 + 104 = 233 declarations == executions) |
+| `L5_CROSS_TARGET_EXEC` | `L4_MOON_TEST` across `native`, `js`, `wasm`, `wasm-gc` | PASS (12/12 package targets; failed 0, skipped 0 on every target) |
 | `L6_OFFICIAL_PARITY` | `L5_CROSS_TARGET_EXEC` + differential parity vs pinned official Blood binary | `NOT_RUN` |
 
 CI enforces `docs/blood-official-pkgs-baseline.json` via `--baseline --mode require`
-so attained levels (`L3_MOON_CHECK`), parsed/lowered production file & function
-counts (`28` files / `779` functions), upstream test inventory (`233` tests),
-and per-target `moon check` error ceilings (0) cannot regress. The same CI job
+(adding `--upstream-tests`) so attained levels (`L5_CROSS_TARGET_EXEC`),
+parsed/lowered production file & function counts (`28` files / `779` functions),
+upstream test inventory (`233` tests), and per-target `moon check` error ceilings
+(0) cannot regress. The same CI job
 also runs `scripts/verify_blood_official_pkgs_exec.mjs`: every generated package
 module is release-built on all four targets, and an external consumer module that
 imports only the generated package APIs passes its cbor/toml/lz4 tests on all
 four targets.
 
-## Current status at bmoon `6f52d1e` (PR⑤ + PR⑥)
+## Current status (PR A: upstream-test lane, L4/L5)
 
 `moon check --target <t>` reports **0 errors on all four targets** for the
 unmodified `pkg/cbor`, `pkg/toml`, and `pkg/lz4` (28 production files / 779
-functions). `OFFICIAL_TOTALS production_errors_sum_across_targets=0`
-(native warnings 121, js 124, wasm 121, wasm-gc 121). All three packages attain
-`L3_MOON_CHECK`; `L4_MOON_TEST` through `L6_OFFICIAL_PARITY` remain
-`COLLECTED_NOT_RUN` / `NOT_RUN`.
+functions). All three packages attain `L5_CROSS_TARGET_EXEC`: the 13 unmodified
+upstream `*_tests.blood` files are copied byte-for-byte, transpiled with
+`--compat generic` as `demo/<pkg>_tests` and executed with `moon test -v <pkg>`
+on `native`, `js`, `wasm`, and `wasm-gc`. Every target runs exactly the declared
+number of tests (cbor 48, toml 81, lz4 104 = 233), with failed 0 and skipped 0:
+
+| Package | Declared | native | js | wasm | wasm-gc |
+| --- | ---: | --- | --- | --- | --- |
+| `pkg/cbor` | 48 | PASS 48/48 | PASS 48/48 | PASS 48/48 | PASS 48/48 |
+| `pkg/toml` | 81 | PASS 81/81 | PASS 81/81 | PASS 81/81 | PASS 81/81 |
+| `pkg/lz4` | 104 | PASS 104/104 | PASS 104/104 | PASS 104/104 | PASS 104/104 |
+
+`L6_OFFICIAL_PARITY` remains `NOT_RUN`.
+
+The lane is available both standalone and integrated into the reproduction
+runner (which fills the `upstream_tests` lane of the JSON report and elevates the
+attainment level):
+
+```sh
+node scripts/run_blood_official_pkgs_upstream_tests.mjs \
+  --blood-src /tmp/blood-official \
+  --out-dir /tmp/blood-official-upstream-out \
+  --out-json /tmp/blood-official-upstream-tests.json \
+  --timeout-ms 1200000
+
+node scripts/run_blood_official_pkgs.mjs \
+  --blood-src /tmp/blood-official \
+  --out-dir /tmp/blood-official-out \
+  --out-json /tmp/blood-official.json \
+  --baseline docs/blood-official-pkgs-baseline.json \
+  --blood-bin /tmp/blood-official-bin/blood \
+  --upstream-tests \
+  --mode require
+```
+
+The upstream-test lane treats a target as PASS only when the transpile succeeds,
+`moon test` exits 0 without timing out, the number of
+`[demo/<pkg>_tests] test ... ok` lines equals the declared count, and the moon
+test summary reports failed 0 and skipped 0. Zero tests, skipped tests, a
+count mismatch, a timeout or a missing summary are FAIL.
 
 Release builds: `moon build --target <t> --release` passes for all three
 generated package modules on `native`, `js`, `wasm`, and `wasm-gc` (12/12).
@@ -136,11 +174,11 @@ Upstream-test inventory (separate lane, not part of the production totals):
 
 | Package | Test files | Declared tests | Status at baseline |
 | --- | ---: | ---: | --- |
-| `pkg/cbor` | 3 | 48 | `COLLECTED_NOT_RUN` |
-| `pkg/toml` | 4 | 81 | `COLLECTED_NOT_RUN` |
-| `pkg/lz4` | 6 | 104 | `COLLECTED_NOT_RUN` |
-| **Total** | **13** | **233** | `COLLECTED_NOT_RUN` |
+| `pkg/cbor` | 3 | 48 | PASS (4/4 targets) |
+| `pkg/toml` | 4 | 81 | PASS (4/4 targets) |
+| `pkg/lz4` | 6 | 104 | PASS (4/4 targets) |
+| **Total** | **13** | **233** | PASS |
 
 Paired ABBA timing against the pinned official Blood binary and speed ratios
-remain `NOT_RUN` / `null` until L4–L6 execution is implemented; they are not
+remain `NOT_RUN` / `null` until L6 parity/benchmark work lands; they are not
 claimed here.

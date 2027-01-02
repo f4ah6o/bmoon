@@ -188,6 +188,9 @@ fn extract_derives(attrs : Array[@blood.Attribute]) -> Array[String] {
   for a in attrs {
     if a.name == "derive" {
       out.push("derive")
+      for n in a.arg_names {
+        out.push(n)
+      }
     }
   }
   out
@@ -547,9 +550,13 @@ fn collect_mutated_vars_expr(
       collect_mutated_vars_expr(c, out)
       collect_mutated_vars_block(b, out)
     }
-    ForExpr(_, _, iter, b, _) => {
+    ForExpr(_, _, iter, b, eb, _) => {
       collect_mutated_vars_expr(iter, out)
       collect_mutated_vars_block(b, out)
+      match eb {
+        Some(eblk) => collect_mutated_vars_block(eblk, out)
+        None => ()
+      }
     }
     LoopExpr(_, bindings, b, _) => {
       for bd in bindings {
@@ -1114,6 +1121,94 @@ fn Lowerer::lower_expr(
         Some(parts) => self.symtab.fn_ref_params.get(join_path(parts))
         None => None
       }
+      // Blood: `f(a, x: 1, y: 2)` fills one trailing struct parameter when the
+      // labels name fields of that struct rather than parameters.
+      let has_label = {
+        let mut hl = false
+        for a in args {
+          if a.label is Some(_) {
+            hl = true
+          }
+        }
+        hl
+      }
+      let trailing_struct : String? = if has_label {
+        match expr_chain_parts(callee) {
+          Some(parts) => {
+            let k = join_path(parts)
+            match self.symtab.fn_last_param_struct.get(k) {
+              Some(sn) => Some(sn)
+              None =>
+                self.symtab.fn_last_param_struct.get(parts[parts.length() - 1])
+            }
+          }
+          None => None
+        }
+      } else {
+        None
+      }
+      match trailing_struct {
+        Some(struct_name) => {
+          let positional : Array[@blood.CallArg] = []
+          let labeled : Array[@blood.CallArg] = []
+          for a in args {
+            if a.label is Some(_) {
+              labeled.push(a)
+            } else {
+              positional.push(a)
+            }
+          }
+          if labeled.length() > 0 {
+            let ir_args : Array[@ir.CallArg] = []
+            for i = 0; i < positional.length(); i = i + 1 {
+              let a = positional[i]
+              let by_ref = if a.is_mut {
+                match callee_ref_flags {
+                  Some(flags) => i < flags.length() && flags[i]
+                  None => false
+                }
+              } else {
+                false
+              }
+              ir_args.push({
+                is_mut: a.is_mut,
+                by_ref,
+                label: None,
+                value: self.lower_expr(a.value, None),
+              })
+            }
+            let ir_fields : Array[(String, @ir.Expr?)] = []
+            for a in labeled {
+              let fname = match a.label {
+                Some(l) => l
+                None => ""
+              }
+              ir_fields.push(
+                (
+                  fname,
+                  Some(
+                    self.lower_expr(
+                      a.value,
+                      self.symtab.field_enum_hints.get(
+                        struct_name + "." + fname,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            }
+            ir_args.push({
+              is_mut: false,
+              by_ref: false,
+              label: None,
+              value: @ir.StructLit(struct_name, ir_fields, None),
+            })
+            return @ir.Call(ir_callee, ir_targs, ir_args)
+          }
+          () // fallthrough handled below
+        }
+        None => ()
+      }
       let ir_args : Array[@ir.CallArg] = []
       for i = 0; i < args.length(); i = i + 1 {
         let a = args[i]
@@ -1213,14 +1308,13 @@ fn Lowerer::lower_expr(
           (
             f.name,
             match f.value {
-              Some(v) => Some(
-                self.lower_expr(
-                  v,
-                  self.symtab.field_enum_hints.get(
-                    struct_name + "." + f.name,
+              Some(v) =>
+                Some(
+                  self.lower_expr(
+                    v,
+                    self.symtab.field_enum_hints.get(struct_name + "." + f.name),
                   ),
-                ),
-              )
+                )
               None => None
             },
           ),
@@ -1364,7 +1458,7 @@ fn Lowerer::lower_expr(
       let _ = self.loop_param_stack.pop()
       @ir.WhileExpr(lbl, lc, lb)
     }
-    ForExpr(lbl, pat, iter, b, _) => {
+    ForExpr(lbl, pat, iter, b, eb, _) => {
       let (pat2, iter2) = match iter {
         Unary("mut", inner, _) => (mark_mut_pattern(pat), inner)
         _ => (pat, iter)
@@ -1374,7 +1468,11 @@ fn Lowerer::lower_expr(
       self.loop_param_stack.push((lbl, []))
       let lb = self.lower_block(b, None)
       let _ = self.loop_param_stack.pop()
-      @ir.ForExpr(lbl, lp, li, lb)
+      let leb : @ir.Block? = match eb {
+        Some(eblk) => Some(self.lower_block(eblk, None))
+        None => None
+      }
+      @ir.ForExpr(lbl, lp, li, lb, leb)
     }
     LoopExpr(lbl, bindings, b, _) =>
       if bindings.length() == 0 {

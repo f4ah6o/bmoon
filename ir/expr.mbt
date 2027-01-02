@@ -94,7 +94,7 @@ pub(all) enum Expr {
   BreakExpr(String?, Expr?)
   ContinueExpr(String?)
   WhileExpr(String?, Expr, Block)
-  ForExpr(String?, Pattern, Expr, Block)
+  ForExpr(String?, Pattern, Expr, Block, Block?)
   LoopExpr(String?, Block)
 }
 

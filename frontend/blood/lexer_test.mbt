@@ -205,3 +205,34 @@ test "tokenize triple-quoted multiline string dedent and escapes" {
   assert_eq(strings[0], "line1\\neval(\\\"ok\\\")\\nout.join('\\\\n')")
   assert_eq(strings[1], "single")
 }
+
+///|
+test "tokenize raw identifiers without disturbing raw strings" {
+  let src = "priv fn f() needs { std.r#test.Asserts } { let x = r#test }"
+  let toks = @blood.tokenize(src)
+  let idents : Array[String] = []
+  for t in toks {
+    match t.kind {
+      Ident(n) => idents.push(n)
+      _ => ()
+    }
+  }
+  assert_eq(idents.filter(fn(n) { n == "test" }).length(), 2)
+  let parsed = @blood.parse(src)
+  assert_eq(parsed.errors.length(), 0)
+}
+
+///|
+test "raw string literals still lex as strings after raw identifiers" {
+  let src = "let s = r" + "#\"a b\"#"
+  let toks = @blood.tokenize(src)
+  let strings : Array[String] = []
+  for t in toks {
+    match t.kind {
+      StringLit(v) => strings.push(v)
+      _ => ()
+    }
+  }
+  assert_eq(strings.length(), 1)
+  assert_eq(strings[0], "a b")
+}
