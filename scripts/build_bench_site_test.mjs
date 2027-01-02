@@ -14,6 +14,8 @@ import {
   hasOptimizationOnOffData,
   isHistoryComparable,
   summarizeOfficialBlood,
+  summarizeMooncakes,
+  evaluateMooncakesPairRow,
 } from '../bench/site/metrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -567,4 +569,23 @@ test('Pair 3 date comparison publishes through the site builder and renders in t
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('summarizeMooncakes computes geomean speed/time ratios and counts only verified PASS pairs', () => {
+  const mc = {
+    pairs: [
+      { id: 'a', domain: 'json', status: 'PASS', verified: true, speed_ratio_pct: 80, time_ratio_x: 1.25, iters: 300, cases: [{ name: 'json work', verified: true, bmoon_median_ms: 20, mooncakes_median_ms: 16, speed_ratio_pct: 80, time_ratio_x: 1.25, samples_per_side: 6 }] },
+      { id: 'b', domain: 'cbor', status: 'PASS', verified: true, speed_ratio_pct: 200, time_ratio_x: 0.5, iters: 300, cases: [{ name: 'cbor work', verified: true, bmoon_median_ms: 10, mooncakes_median_ms: 20, speed_ratio_pct: 200, time_ratio_x: 0.5, samples_per_side: 6 }] },
+      { id: 'c', domain: 'toml', status: 'MISMATCH', verified: false, speed_ratio_pct: 999, time_ratio_x: 999, cases: [{ name: 'toml work', verified: false, bmoon_median_ms: 5, mooncakes_median_ms: 1 }] },
+    ],
+  };
+  const s = summarizeMooncakes(mc);
+  assert.equal(s.total_count, 3);
+  assert.equal(s.verified_count, 2);
+  assert.equal(s.bmoon_faster_count, 1);
+  assert.equal(s.bmoon_slower_count, 1);
+  assert.ok(Math.abs(s.geomean_speed_ratio_pct - Math.sqrt(80 * 200)) < 1e-9);
+  assert.ok(Math.abs(s.geomean_time_ratio_x - Math.sqrt(1.25 * 0.5)) < 1e-9);
+  assert.equal(s.rows[2].verified, false);
+  assert.equal(evaluateMooncakesPairRow(mc.pairs[2]).speed_ratio_pct, null);
 });

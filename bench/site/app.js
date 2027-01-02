@@ -5,6 +5,7 @@ import {
   hasOptimizationOnOffData,
   isPosNum,
   summarizeOfficialBlood,
+  summarizeMooncakes,
 } from './metrics.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -123,6 +124,27 @@ const I18N = {
     empty_hist_msg: 'No historical Official Blood speed ratio points yet.',
     latest_prefix: 'Latest',
     mooncakes_no_aggregate_note: 'Each domain pair is evaluated independently. No overall or composite Mooncakes score is computed.',
+    mc_overview_title: 'Mooncakes vs bmoon — Speed Ratio (ABBA Paired)',
+    mc_overview_hint: 'Speed Ratio (%) = Mooncakes median ÷ bmoon median × 100. Dashed line = 100% parity; right of 100% = bmoon faster. Verified PASS pairs only.',
+    mc_bars_title: 'Execution Median ms (shorter = faster)',
+    mc_bars_hint: 'Per-domain median batch time for each implementation (native, release, interleaved ABBA).',
+    mc_table_title: 'Overview — All Measured Pairs',
+    mc_table_hint: 'Correctness is verified separately; MISMATCH rows are never ranked.',
+    mc_detail_title: 'Per-Pair Details',
+    mc_col_bmoon_ms: 'bmoon (ms)',
+    mc_col_mooncakes_ms: 'Mooncakes (ms)',
+    mc_col_workload_case: 'Workload',
+    mc_bmoon_label: 'bmoon',
+    mc_mooncakes_label: 'Mooncakes',
+    mc_kpi_speed: 'Mooncakes Speed Ratio (Geomean)',
+    mc_kpi_speed_sub: 'Mooncakes ÷ bmoon × 100 (>100% = bmoon faster)',
+    mc_kpi_time: 'Mooncakes Time Ratio (Geomean)',
+    mc_kpi_time_sub: 'bmoon ÷ Mooncakes (<1.00× = bmoon faster)',
+    mc_kpi_faster: 'bmoon Faster Workloads',
+    mc_kpi_faster_sub: 'of verified pairs',
+    mc_kpi_verified: 'Correctness Verified',
+    mc_kpi_verified_sub: 'PASS / measured pairs',
+    mc_col_workload: 'Domain',
     footer: 'Generated automatically by scripts/build_bench_site.mjs in f4ah6o/bmoon. Zero external CDN dependencies.',
     method_formulas_h: 'Formulas & Metrics',
     method_abba_h: 'ABBA Interleaved Measurement',
@@ -241,6 +263,27 @@ const I18N = {
     empty_hist_msg: '公式 Blood 速度比の履歴ポイントがまだありません。',
     latest_prefix: '最新',
     mooncakes_no_aggregate_note: '各用途ペアを個別に比較します。Mooncakes 全体比や総合点は作成しません。',
+    mc_overview_title: 'Mooncakes vs bmoon — 速度比 (ABBA 交互測定)',
+    mc_overview_hint: '速度比 (%) = Mooncakes 中央値 ÷ bmoon 中央値 × 100。破線 = 100%（同速）、右が bmoon 高速。検証済み PASS ペアのみ。',
+    mc_bars_title: '実行中央値 (ms) — 短いほど高速',
+    mc_bars_hint: '各ドメインの中央値バッチ時間（native・release・ABBA 交互測定）。',
+    mc_table_title: '概況 — 計測済み全ペア',
+    mc_table_hint: '正しさは別途検証。MISMATCH 行は順位付けしません。',
+    mc_detail_title: 'ペアごとの詳細',
+    mc_col_bmoon_ms: 'bmoon (ms)',
+    mc_col_mooncakes_ms: 'Mooncakes (ms)',
+    mc_col_workload_case: 'ワークロード',
+    mc_bmoon_label: 'bmoon',
+    mc_mooncakes_label: 'Mooncakes',
+    mc_kpi_speed: 'Mooncakes 速度比（幾何平均）',
+    mc_kpi_speed_sub: 'Mooncakes ÷ bmoon × 100（>100% で bmoon 高速）',
+    mc_kpi_time: 'Mooncakes 時間比（幾何平均）',
+    mc_kpi_time_sub: 'bmoon ÷ Mooncakes（<1.00× で bmoon 高速）',
+    mc_kpi_faster: 'bmoon が高速なワークロード',
+    mc_kpi_faster_sub: '検証済みペアのうち',
+    mc_kpi_verified: '正しさの検証',
+    mc_kpi_verified_sub: 'PASS / 計測ペア数',
+    mc_col_workload: 'ドメイン',
     footer: 'f4ah6o/bmoon の scripts/build_bench_site.mjs により自動生成。外部 CDN 依存なし。',
     method_formulas_h: '計算式と単位の分離',
     method_abba_h: 'ABBA 交互測定の定義',
@@ -750,6 +793,163 @@ export function renderMooncakesView() {
   const excluded = [...(Array.isArray(mc.excluded_candidates) ? mc.excluded_candidates : []), ...(Array.isArray(mc.deferred_candidates) ? mc.deferred_candidates : [])];
   strip.textContent = t('mooncakes_summary', mc.pairs.length, excluded.length, sha, date);
 
+  const sum = summarizeMooncakes(mc);
+  const verifiedRows = sum.rows
+    .filter((r) => r.verified && isPosNum(r.speed_ratio_pct))
+    .sort((a, b) => b.speed_ratio_pct - a.speed_ratio_pct);
+
+  // 1. KPI strip (lmoon-style overview)
+  const kpiGrid = el('section', { class: 'kpi-grid', 'aria-label': t('mc_overview_title') });
+  const kpis = [
+    {
+      label: t('mc_kpi_speed'),
+      value: fmtNum(sum.geomean_speed_ratio_pct, 1, '%'),
+      sub: t('mc_kpi_speed_sub'),
+    },
+    {
+      label: t('mc_kpi_time'),
+      value: fmtNum(sum.geomean_time_ratio_x, 2, '×'),
+      sub: t('mc_kpi_time_sub'),
+    },
+    {
+      label: t('mc_kpi_faster'),
+      value: `${sum.bmoon_faster_count} / ${sum.verified_count}`,
+      sub: t('mc_kpi_faster_sub'),
+    },
+    {
+      label: t('mc_kpi_verified'),
+      value: `${sum.verified_count} / ${sum.total_count}`,
+      sub: t('mc_kpi_verified_sub'),
+    },
+  ];
+  for (const c of kpis) {
+    const card = el('div', { class: 'kpi' });
+    card.append(
+      el('div', { class: 'kpi-label' }, c.label),
+      el('div', { class: 'kpi-value' }, c.value),
+      el('div', { class: 'kpi-sub' }, c.sub),
+    );
+    kpiGrid.append(card);
+  }
+  container.append(kpiGrid);
+
+  // 2. Unified Speed Ratio dot plot across all verified pairs
+  if (verifiedRows.length > 0) {
+    const plotCard = el('section', { class: 'card' });
+    const plotHead = el('div', { class: 'card-head' });
+    const plotTitle = el('div', {});
+    plotTitle.append(
+      el('h2', {}, t('mc_overview_title')),
+      el('p', { class: 'hint' }, t('mc_overview_hint')),
+    );
+    plotHead.append(plotTitle);
+    const legend = el('div', { class: 'legend' });
+    for (const item of [
+      { color: 'var(--ok)', label: t('legend_faster') },
+      { color: 'var(--c-blood)', label: t('legend_slower') },
+    ]) {
+      const span = el('span', { class: 'legend-item' });
+      span.append(el('span', { class: 'legend-dot', style: `background:${item.color}` }), el('span', {}, item.label));
+      legend.append(span);
+    }
+    plotHead.append(legend);
+    plotCard.append(plotHead);
+
+    const plotDiv = el('div', { class: 'chart-wrap' });
+    const srDiv = el('div', { class: 'sr-only' });
+    renderHorizontalDotPlot(plotDiv, srDiv, {
+      rows: verifiedRows,
+      referenceValue: 100,
+      formatValue: (v) => `${v.toFixed(1)}%`,
+      ariaLabel: t('mc_overview_title'),
+      getLabel: (r) => r.label,
+      getValue: (r) => r.speed_ratio_pct,
+      getColor: (r) => (r.speed_ratio_pct >= 100 ? 'var(--ok)' : 'var(--c-blood)'),
+      getTooltip: (r) =>
+        `${r.label}: ${r.speed_ratio_pct.toFixed(1)}% (Mooncakes ${fmtNum(r.mooncakes_ms, 3)} ms / bmoon ${fmtNum(r.bmoon_ms, 3)} ms)`,
+    });
+    plotCard.append(plotDiv, srDiv);
+    container.append(plotCard);
+
+    // 3. Per-workload horizontal comparison bars (shorter bar = faster)
+    const barsCard = el('section', { class: 'card' });
+    barsCard.append(
+      el('h2', {}, t('mc_bars_title')),
+      el('p', { class: 'hint' }, t('mc_bars_hint')),
+    );
+    const barsWrap = el('div', { class: 'mc-bars' });
+    for (const r of sum.rows.filter((row) => row.verified)) {
+      const rowEl = el('div', { class: 'mc-bar-row' });
+      rowEl.append(el('div', { class: 'mc-bar-name' }, `${r.label} ${r.workload}`));
+      const maxMs = Math.max(r.bmoon_ms || 0, r.mooncakes_ms || 0, 1);
+      for (const [label, val, color, cls] of [
+        [t('mc_bmoon_label'), r.bmoon_ms, 'var(--c-bmoon-native)', 'bmoon'],
+        [t('mc_mooncakes_label'), r.mooncakes_ms, 'var(--ok)', 'mooncakes'],
+      ]) {
+        const row = el('div', { class: 'mc-bar-line' });
+        const track = el('div', { class: 'mc-bar-track' });
+        track.append(el('div', { class: `mc-bar-fill ${cls}`, style: `width:${Math.max(2, ((val || 0) / maxMs) * 100).toFixed(1)}%;background:${color}` }));
+        row.append(
+          el('span', { class: 'mc-bar-label' }, label),
+          track,
+          el('span', { class: 'mc-bar-val' }, fmtNum(val, 3, ' ms')),
+        );
+        rowEl.append(row);
+      }
+      barsWrap.append(rowEl);
+    }
+    barsCard.append(barsWrap);
+    container.append(barsCard);
+
+    // 4. Combined overview table
+    const tableCard = el('section', { class: 'card' });
+    tableCard.append(
+      el('h2', {}, t('mc_table_title')),
+      el('p', { class: 'hint' }, t('mc_table_hint')),
+    );
+    const tw = el('div', { class: 'table-wrap' });
+    const table = el('table');
+    const thead = el('thead');
+    const htr = el('tr');
+    for (const [label, isNum] of [
+      [t('mc_col_workload'), false],
+      [t('col_correctness'), false],
+      [t('mc_col_bmoon_ms'), true],
+      [t('mc_col_mooncakes_ms'), true],
+      [t('col_speed_pct'), true],
+      [t('col_time_x'), true],
+      [t('mooncakes_col_samples'), true],
+      [t('mc_col_workload_case'), false],
+    ]) {
+      htr.append(el('th', isNum ? { class: 'num' } : {}, label));
+    }
+    thead.append(htr);
+    const tbody = el('tbody');
+    for (const r of sum.rows) {
+      const tr = el('tr');
+      const tdVer = el('td');
+      tdVer.append(statusBadge(r.status || (r.verified ? 'PASS' : 'MISMATCH')));
+      tr.append(
+        el('td', {}, r.label),
+        tdVer,
+        el('td', { class: 'num' }, r.verified ? fmtNum(r.bmoon_ms, 3) : '—'),
+        el('td', { class: 'num' }, r.verified ? fmtNum(r.mooncakes_ms, 3) : '—'),
+        el('td', { class: 'num', style: r.verified ? `color:${r.speed_ratio_pct >= 100 ? 'var(--ok)' : 'var(--c-blood)'};font-weight:600` : '' }, r.verified ? fmtNum(r.speed_ratio_pct, 1, '%') : '—'),
+        el('td', { class: 'num' }, r.verified ? fmtNum(r.time_ratio_x, 2, '×') : '—'),
+        el('td', { class: 'num' }, r.samples_per_side != null ? `${r.samples_per_side}/side` : '—'),
+        el('td', {}, r.workload),
+      );
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    tw.append(table);
+    tableCard.append(tw);
+    container.append(tableCard);
+  }
+
+  // 5. Detailed per-pair cards
+  const detailHead = el('h2', { class: 'mc-section-head' }, t('mc_detail_title'));
+  container.append(detailHead);
   for (const pair of mc.pairs) {
     const card = el('section', { class: 'card mc-pair-card' });
     const head = el('div', { class: 'card-head' });
