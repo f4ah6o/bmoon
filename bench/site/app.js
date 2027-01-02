@@ -283,7 +283,7 @@ function statusBadge(status) {
   const cls =
     s === 'PASS' || s === 'READY' || s === 'MATCH' || s === 'OK'
       ? 'badge pass'
-      : s === 'BLOCKED' || s === 'EXCLUDED' || s === 'DEFERRED' || s === 'WARN' || s === 'LEGACY'
+      : s === 'BLOCKED' || s === 'EXCLUDED' || s === 'DEFERRED' || s === 'NOT_RUN' || s === 'WARN' || s === 'LEGACY'
         ? 'badge warn'
         : 'badge fail';
   return el('span', { class: cls }, s);

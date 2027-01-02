@@ -11,9 +11,9 @@
  *  2. js_big  vs moonbitlang/core/bigint      -> EXCLUDED (delegates internally to BigInt)
  *  3. js_regexp vs moonbitlang/regexp@0.3.7   -> MEASURED (independent regex search & capture)
  *  4. js_date vs moonbitlang/x/time@0.5.10    -> MEASURED (independent ISO-8601 parse & format)
- *  5. blood/pkg/cbor vs moonbitstack/moonjson@0.6.1 (cbor) -> DEFERRED (generated MoonBit compile fails)
- *  6. blood/pkg/toml vs moonbit-community/toml@0.5.2       -> DEFERRED (generated MoonBit compile fails)
- *  7. blood/pkg/lz4  vs gaato/lz4@0.1.1                    -> DEFERRED (generated MoonBit compile fails)
+ *  5. blood/pkg/cbor vs moonbitstack/moonjson@0.6.1 (cbor) -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
+ *  6. blood/pkg/toml vs moonbit-community/toml@0.5.2       -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
+ *  7. blood/pkg/lz4  vs gaato/lz4@0.1.1                    -> NOT_RUN (L3 compile/L4-L5 tests/L6 parity pass; ABBA harness not implemented)
  */
 
 import crypto from 'node:crypto';
@@ -65,13 +65,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/cbor',
     mooncakes_package: 'moonbitstack/moonjson/cbor',
     mooncakes_version: MOONBITSTACK_MOONJSON_VERSION,
-    status: 'DEFERRED',
+    status: 'NOT_RUN',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Production sources (7 files, 275 fns) pass bmoon check --compat generic (parse_ok 7/7, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 391 errors (130 unbound Blood std namespaces such as std.bytes/std.slice, 82 unsupported buf[T]/type spellings, 47 missing buffer methods, 35 type mismatches, plus error/result codegen). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -93,33 +93,23 @@ export const DEFERRED_CANDIDATES = [
         warnings: 0,
       },
       generated_compile: {
-        command: 'moon check --target native (unmodified generated module + runtime)',
-        status: 'error',
-        errors: 391,
-        codes: {
-          '0015': 6,
-          '3002': 82,
-          '3011': 1,
-          '4010': 1,
-          '4014': 35,
-          '4015': 47,
-          '4018': 24,
-          '4021': 130,
-          '4023': 1,
-          '4032': 1,
-          '4051': 7,
-          '4074': 38,
-          '4080': 1,
-          '4087': 3,
-          '4109': 3,
-          '4122': 5,
-          '4139': 6,
-        },
+        command: 'moon check --target native,js,wasm,wasm-gc (unmodified generated module + runtime)',
+        status: 'ok',
+        errors: 0,
+        codes: {},
+      },
+      cross_target_exec: {
+        targets: ['native', 'js', 'wasm', 'wasm-gc'],
+        release_builds: 'PASS (12/12)',
+        external_consumer: 'PASS (4/4 targets)',
+        upstream_tests: 'PASS (declared == executed, failed 0, skipped 0 on all four targets)',
+        official_parity: 'PASS (pinned Blood v0.0.30 names/counts/all-pass parity)',
+        attainment: 'L6_OFFICIAL_PARITY',
       },
       correctness_contract:
         'CBOR: RFC 8949 deterministic encoding byte-for-byte equality against an independent Node.js oracle; injected wrong bytes must suppress speed ratio.',
       abba_status: 'NOT_RUN',
-      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/cbor`,
@@ -136,13 +126,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/toml',
     mooncakes_package: 'moonbit-community/toml',
     mooncakes_version: MOONBIT_COMMUNITY_TOML_VERSION,
-    status: 'DEFERRED',
+    status: 'NOT_RUN',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Production sources (17 files, 440 fns) pass bmoon check --compat generic (parse_ok 17/17, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 1303 errors (281 unsupported buf[T]/type spellings, 230 unbound Blood std namespaces, 171 named-field enum codegen failures, 152 trait/impl mismatches, 107 constructor/arity errors, plus missing buffer methods). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -164,36 +154,23 @@ export const DEFERRED_CANDIDATES = [
         warnings: 0,
       },
       generated_compile: {
-        command: 'moon check --target native (unmodified generated module + runtime)',
-        status: 'error',
-        errors: 1303,
-        codes: {
-          '0015': 1,
-          '3002': 171,
-          '3800': 1,
-          '4014': 88,
-          '4015': 58,
-          '4018': 152,
-          '4021': 230,
-          '4028': 281,
-          '4029': 2,
-          '4031': 1,
-          '4051': 7,
-          '4074': 20,
-          '4080': 171,
-          '4086': 107,
-          '4095': 1,
-          '4102': 2,
-          '4108': 2,
-          '4122': 1,
-          '4124': 2,
-          '4139': 5,
-        },
+        command: 'moon check --target native,js,wasm,wasm-gc (unmodified generated module + runtime)',
+        status: 'ok',
+        errors: 0,
+        codes: {},
+      },
+      cross_target_exec: {
+        targets: ['native', 'js', 'wasm', 'wasm-gc'],
+        release_builds: 'PASS (12/12)',
+        external_consumer: 'PASS (4/4 targets)',
+        upstream_tests: 'PASS (declared == executed, failed 0, skipped 0 on all four targets)',
+        official_parity: 'PASS (pinned Blood v0.0.30 names/counts/all-pass parity)',
+        attainment: 'L6_OFFICIAL_PARITY',
       },
       correctness_contract:
         'TOML: normalized output equality against an independent Node.js oracle; injected wrong normalized output must suppress speed ratio.',
       abba_status: 'NOT_RUN',
-      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/toml`,
@@ -210,13 +187,13 @@ export const DEFERRED_CANDIDATES = [
     bmoon_module: 'blood/pkg/lz4',
     mooncakes_package: 'gaato/lz4',
     mooncakes_version: GAATO_LZ4_VERSION,
-    status: 'DEFERRED',
+    status: 'NOT_RUN',
     independent: true,
     compat_mode: 'generic',
     blood_official_sha: BLOOD_OFFICIAL_PKG_PIN,
     blood_official_ref: BLOOD_OFFICIAL_PKG_REF,
     reason:
-      'Production sources (4 files, 64 fns) pass bmoon check --compat generic (parse_ok 4/4, errors 0) and contain no extern/FFI/unsafe or moonbitlang/core references, but the unmodified generated MoonBit fails moon check --target native with 155 errors (52 abstract Error enum constructions, 44 unbound Blood std namespaces such as std.simd/std.bytes, 23 type mismatches from buf[T]/Byte codegen, 10 missing buffer methods, 8 type-spelling errors, plus mutability and error-closure codegen). Separate binaries cannot be built, so ABBA, correctness verification, and ratio suppression are NOT_RUN and no speed ratio is emitted.',
+      'Official Blood v0.0.30 package now transpiles with --compat generic, compiles with 0 errors on all four MoonBit targets, release-builds and passes its external consumer, and passes the unmodified upstream *_tests.blood lane and official parity (L6_OFFICIAL_PARITY). Paired ABBA measurement against the independent Mooncakes counterpart is NOT_RUN in this benchmark so no speed ratio is emitted (speed_ratio_pct/time_ratio_x stay null).',
     preflight: {
       scope:
         'production .blood files only (package.blood and *_tests.blood excluded); tests are not part of the release benchmark build',
@@ -238,26 +215,23 @@ export const DEFERRED_CANDIDATES = [
         warnings: 0,
       },
       generated_compile: {
-        command: 'moon check --target native (unmodified generated module + runtime)',
-        status: 'error',
-        errors: 155,
-        codes: {
-          '3002': 8,
-          '4014': 23,
-          '4015': 10,
-          '4018': 8,
-          '4021': 44,
-          '4028': 5,
-          '4029': 52,
-          '4087': 2,
-          '4122': 2,
-          '4124': 1,
-        },
+        command: 'moon check --target native,js,wasm,wasm-gc (unmodified generated module + runtime)',
+        status: 'ok',
+        errors: 0,
+        codes: {},
+      },
+      cross_target_exec: {
+        targets: ['native', 'js', 'wasm', 'wasm-gc'],
+        release_builds: 'PASS (12/12)',
+        external_consumer: 'PASS (4/4 targets)',
+        upstream_tests: 'PASS (declared == executed, failed 0, skipped 0 on all four targets)',
+        official_parity: 'PASS (pinned Blood v0.0.30 names/counts/all-pass parity)',
+        attainment: 'L6_OFFICIAL_PARITY',
       },
       correctness_contract:
         'LZ4: mutual encode/decode equality (Blood-encoded bytes decoded by Mooncakes and vice versa) plus block/frame round-trip; injected decode mismatch must suppress speed ratio.',
       abba_status: 'NOT_RUN',
-      blocked_by: 'generic MoonBit codegen cannot compile the official Blood package',
+      blocked_by: 'the paired ABBA harness against the independent Mooncakes counterparts is not implemented yet; compilation/execution are no longer blockers (all four targets compile with 0 errors and L4/L5/L6 pass)',
     },
     source_links: {
       blood_source: `https://github.com/anomalyco/blood/tree/${BLOOD_OFFICIAL_PKG_PIN}/pkg/lz4`,
@@ -309,8 +283,8 @@ export function runOfficialPkgNegativeControl() {
     details.push(`${domain}_${kind}=CAUGHT_AND_UNRANKED`);
   }
   for (const candidate of DEFERRED_CANDIDATES) {
-    if (candidate.status !== 'DEFERRED' || candidate.speed_ratio_pct !== null || candidate.time_ratio_x !== null) {
-      throw new Error(`Official-package negative control failed: ${candidate.id} must remain DEFERRED with null ratios`);
+    if (!['DEFERRED', 'NOT_RUN'].includes(candidate.status) || candidate.speed_ratio_pct !== null || candidate.time_ratio_x !== null) {
+      throw new Error(`Official-package negative control failed: ${candidate.id} must remain unranked (NOT_RUN/DEFERRED) with null ratios`);
     }
     if (!candidate.reason || !candidate.preflight?.correctness_contract) {
       throw new Error(`Official-package negative control failed: ${candidate.id} lacks evidence or correctness contract`);
