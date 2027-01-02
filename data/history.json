@@ -773,5 +773,30 @@
       "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
       "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
     }
+  },
+  {
+    "run_id": "53286869211",
+    "run_url": "https://github.com/f4ah6o/bmoon/actions/runs/53286869211",
+    "branch": "main",
+    "git_sha": "6d819080f2fe1945b9b32b3fc1c1b67e4b89171f",
+    "short_sha": "6d819080",
+    "timestamp_utc": "2027-01-02T10:52:55.605Z",
+    "mode": "full",
+    "overall_status": "PASS",
+    "workloads_passed": 6,
+    "workloads_total": 6,
+    "geomean_blood_over_bmoon_native_pct": 96.04029681281575,
+    "geomean_handwritten_over_bmoon_native_pct": 128.02817646999847,
+    "geomean_wasm_gc_over_bmoon_native_x": 6.512380205608995,
+    "geomean_js_over_bmoon_native_x": 13.765155322288832,
+    "condition": {
+      "comparison_target": "official_blood_v0_0_28",
+      "input_hash": "27f0004195974d161659fa0abea4cd611adfc21dc422d44dd80f2e0d0dac97f0",
+      "target": "bmoon_native",
+      "mode": "full",
+      "method": "abba_paired",
+      "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+      "toolchain_version": "moon 0.1.20261218 (6ec65ea 2026-12-18) ~/.moon/bin/moon | blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+    }
   }
 ]
