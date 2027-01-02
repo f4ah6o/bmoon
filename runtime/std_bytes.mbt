@@ -4156,8 +4156,6 @@ pub fn[A : ToByteArray] json_decode_value(s : A) -> JsonValue raise Malformed {
 }
 
 ///|
-/// Raw output-slice helper used by the JSON parser (byte array slice by indices).
-///|
 pub let f32_max : Float = Float::from_double(3.4028234663852886e38)
 
 ///|
