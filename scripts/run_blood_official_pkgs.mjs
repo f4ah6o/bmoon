@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runUpstreamTestsForPackage } from './run_blood_official_pkgs_upstream_tests.mjs';
+import { runOfficialParityForPackage, officialBinaryInfo } from './run_blood_official_pkgs_parity.mjs';
 
 export const BLOOD_OFFICIAL_PKG_PIN = 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309';
 export const BLOOD_OFFICIAL_PKG_REF = 'v0.0.30';
@@ -248,7 +249,7 @@ export function evaluateBaselineRatchet(plan, baseline, packages = PACKAGES, tar
   return { ok: failures.length === 0, failures, improvements };
 }
 
-export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, targets = DEFAULT_TARGETS, keepWork = false, allowUnpinned = false, upstreamTests = false, testTimeoutMs = 600000 }) {
+export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, targets = DEFAULT_TARGETS, keepWork = false, allowUnpinned = false, upstreamTests = false, testTimeoutMs = 600000, bloodBin = '', officialParity = false }) {
   const pin = verifySourcePin(bloodSrc, allowUnpinned);
   const plan = {
     schema_version: '1.0.0',
@@ -347,6 +348,9 @@ export function buildPlan({ bloodSrc, outDir, workRoot, packages = PACKAGES, tar
       const lane = runUpstreamTestsForPackage({ bloodSrc, workRoot, outDir: path.join(outDir, 'upstream-tests'), targets, timeoutMs: testTimeoutMs, packageName: pkg, logDir: path.join(outDir, 'logs') });
       rec.upstream_tests = lane;
     }
+    if (officialParity && bloodBin) {
+      rec.official_parity = runOfficialParityForPackage({ bloodSrc, bloodBin, pkg, lane: rec.upstream_tests, targets, timeoutMs: 300000, logDir: path.join(outDir, 'logs') });
+    }
     rec.attainment = classifyAttainmentLevel(rec, targets);
     plan.packages[pkg] = rec;
     plan.totals.production_files += inputs.production.length;
@@ -400,7 +404,7 @@ export function evaluateGate(plan, mode, packages = PACKAGES, targets = DEFAULT_
 }
 
 function parseArgs(argv) {
-  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', baseline: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '', upstreamTests: false, testTimeoutMs: 600000 };
+  const opts = { bloodSrc: process.env.BLOOD_SRC || '', outDir: '', workRoot: '', outJson: '', baseline: '', packages: PACKAGES, targets: DEFAULT_TARGETS, keepWork: false, allowUnpinned: false, mode: 'report', bloodBin: process.env.BLOOD_BIN || '', upstreamTests: false, testTimeoutMs: 600000, officialParity: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new Error('missing value for ' + a); return v; };
@@ -416,12 +420,13 @@ function parseArgs(argv) {
     else if (a === '--mode') opts.mode = val();
     else if (a === '--blood-bin') opts.bloodBin = val();
     else if (a === '--upstream-tests') opts.upstreamTests = true;
+    else if (a === '--official-parity') opts.officialParity = true;
     else if (a === '--test-timeout-ms') {
       const ms = Number(val());
       if (!Number.isFinite(ms) || ms <= 0) throw new Error('--test-timeout-ms must be a positive number');
       opts.testTimeoutMs = ms;
     }
-    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>] [--upstream-tests] [--test-timeout-ms <ms>]'); process.exit(0); }
+    else if (a === '-h' || a === '--help') { console.log('usage: node scripts/run_blood_official_pkgs.mjs --blood-src <checkout> [--out-dir <dir>] [--out-json <file>] [--baseline <file>] [--packages cbor,toml,lz4] [--targets native,js,wasm,wasm-gc] [--mode report|check|require] [--blood-bin <blood>] [--upstream-tests] [--test-timeout-ms <ms>] [--official-parity]'); process.exit(0); }
     else throw new Error('unknown argument: ' + a);
   }
   if (!opts.bloodSrc) throw new Error('--blood-src or BLOOD_SRC is required');
@@ -435,12 +440,13 @@ function main() {
   const outDir = path.resolve(opts.outDir || path.join(temp, 'generated'));
   const workRoot = path.resolve(opts.workRoot || temp);
   try {
-    const plan = buildPlan({ bloodSrc: opts.bloodSrc, outDir, workRoot, packages: opts.packages, targets: opts.targets, keepWork: opts.keepWork, allowUnpinned: opts.allowUnpinned, upstreamTests: opts.upstreamTests, testTimeoutMs: opts.testTimeoutMs });
+    const plan = buildPlan({ bloodSrc: opts.bloodSrc, outDir, workRoot, packages: opts.packages, targets: opts.targets, keepWork: opts.keepWork, allowUnpinned: opts.allowUnpinned, upstreamTests: opts.upstreamTests, testTimeoutMs: opts.testTimeoutMs, bloodBin: opts.bloodBin, officialParity: opts.officialParity || Boolean(opts.bloodBin) });
     plan.work_root_removed = !opts.keepWork && workRoot === temp;
     plan.moon_version = (run('moon', ['version', '--all'], { timeoutMs: 30000 }).stdout || '').trim();
     plan.blood_bin = opts.bloodBin || null;
     plan.blood_bin_sha256 = opts.bloodBin && fs.existsSync(opts.bloodBin) ? sha256File(opts.bloodBin) : null;
     plan.blood_bin_version = packageVersion(opts.bloodBin);
+    plan.official_bin = officialBinaryInfo(opts.bloodBin);
     plan.verification_commands = {
       check: 'node scripts/bmoon.mjs check <prod-dir> --compat generic --json',
       transpile: 'node scripts/bmoon.mjs transpile <prod-dir> --compat generic --module demo/<pkg> --out <gen> --json',

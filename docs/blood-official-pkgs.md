@@ -82,10 +82,10 @@ unverified parity are never promoted as PASS:
 | `L3_MOON_CHECK` | `L2_TRANSPILE` + `moon check --target <t>` 0 errors on all 4 targets | PASS (0 / 0 / 0) |
 | `L4_MOON_TEST` | `L3_MOON_CHECK` + unmodified upstream `*_tests.blood` transpiled with `--compat generic` and executed & PASS | PASS (48 + 81 + 104 = 233 declarations == executions) |
 | `L5_CROSS_TARGET_EXEC` | `L4_MOON_TEST` across `native`, `js`, `wasm`, `wasm-gc` | PASS (12/12 package targets; failed 0, skipped 0 on every target) |
-| `L6_OFFICIAL_PARITY` | `L5_CROSS_TARGET_EXEC` + differential parity vs pinned official Blood binary | `NOT_RUN` |
+| `L6_OFFICIAL_PARITY` | `L5_CROSS_TARGET_EXEC` + differential parity vs pinned official Blood binary | PASS (official `blood test --json` names == bmoon ok names on all 4 targets, 233/233) |
 
 CI enforces `docs/blood-official-pkgs-baseline.json` via `--baseline --mode require`
-(adding `--upstream-tests`) so attained levels (`L5_CROSS_TARGET_EXEC`),
+(adding `--upstream-tests`; `--blood-bin` enables the parity lane) so attained levels (`L6_OFFICIAL_PARITY`),
 parsed/lowered production file & function counts (`28` files / `779` functions),
 upstream test inventory (`233` tests), and per-target `moon check` error ceilings
 (0) cannot regress. The same CI job
@@ -94,7 +94,7 @@ module is release-built on all four targets, and an external consumer module tha
 imports only the generated package APIs passes its cbor/toml/lz4 tests on all
 four targets.
 
-## Current status (PR A: upstream-test lane, L4/L5)
+## Current status (upstream-test lane + official parity: L4/L5/L6)
 
 `moon check --target <t>` reports **0 errors on all four targets** for the
 unmodified `pkg/cbor`, `pkg/toml`, and `pkg/lz4` (28 production files / 779
@@ -110,7 +110,16 @@ number of tests (cbor 48, toml 81, lz4 104 = 233), with failed 0 and skipped 0:
 | `pkg/toml` | 81 | PASS 81/81 | PASS 81/81 | PASS 81/81 | PASS 81/81 |
 | `pkg/lz4` | 104 | PASS 104/104 | PASS 104/104 | PASS 104/104 | PASS 104/104 |
 
-`L6_OFFICIAL_PARITY` remains `NOT_RUN`.
+`L6_OFFICIAL_PARITY` is PASS: `scripts/run_blood_official_pkgs_parity.mjs`
+runs the pinned official Blood v0.0.30 binary's own test runner
+(`blood test pkg/<pkg> --json`) for each package and compares the result names,
+count and pass/fail outcome with the bmoon lane output. The official names
+(after stripping the `<pkg>.` prefix) equal the bmoon ok names on every target
+and the count equals the declared count (48 / 81 / 104), with official
+`ok === true`, `failed === 0`, `skipped === 0`. The report records the binary
+`--version`, SHA-256, target and compiler hash. When `--blood-bin` is passed
+to the reproduction runner it automatically fills `official_parity` for every
+package (and `plan.official_bin`).
 
 The lane is available both standalone and integrated into the reproduction
 runner (which fills the `upstream_tests` lane of the JSON report and elevates the
@@ -131,6 +140,12 @@ node scripts/run_blood_official_pkgs.mjs \
   --blood-bin /tmp/blood-official-bin/blood \
   --upstream-tests \
   --mode require
+
+# Standalone parity lane (uses a lane report from the upstream-test lane)
+node scripts/run_blood_official_pkgs_parity.mjs \
+  --blood-src /tmp/blood-official \
+  --blood-bin /tmp/blood-official-bin/blood \
+  --upstream-json /tmp/blood-official-upstream-tests.json
 ```
 
 The upstream-test lane treats a target as PASS only when the transpile succeeds,
