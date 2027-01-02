@@ -601,3 +601,65 @@ details[open] > summary .ref-title::before {
     padding: 12px;
   }
 }
+
+/* Mooncakes overview (lmoon-style comparison bars) */
+.mc-section-head {
+  margin: 26px 0 10px;
+}
+
+.mc-bars {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.mc-bar-row {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.mc-bar-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.mc-bar-line {
+  display: grid;
+  grid-template-columns: 88px 1fr 96px;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0;
+}
+
+.mc-bar-label {
+  font-size: 0.76rem;
+  color: var(--muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.mc-bar-track {
+  background: var(--grid-line);
+  border-radius: 5px;
+  height: 12px;
+  overflow: hidden;
+}
+
+.mc-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+}
+
+.mc-bar-val {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .mc-bar-line {
+    grid-template-columns: 70px 1fr 82px;
+  }
+}

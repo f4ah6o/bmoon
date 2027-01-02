@@ -401,3 +401,63 @@ export function buildHistorySegments(history, valueExtractor) {
 
   return { points, segments, breaks };
 }
+
+/**
+ * One verified pair row for the Mooncakes overview table/plot.
+ * Speed Ratio (%) = Mooncakes median / bmoon median * 100 (>100% = bmoon faster).
+ * Time Ratio (x) = bmoon median / Mooncakes median (<1.00x = bmoon faster).
+ */
+export function evaluateMooncakesPairRow(pair) {
+  const p = pair && typeof pair === 'object' ? pair : {};
+  const c = Array.isArray(p.cases) && p.cases[0] ? p.cases[0] : null;
+  const verified = Boolean(p.verified) && String(p.status || '').toUpperCase() === 'PASS' && c !== null && Boolean(c.verified);
+  const bmoonMs = verified ? (isPosNum(c.bmoon_median_ms) ? c.bmoon_median_ms : null) : null;
+  const mooncakesMs = verified ? (isPosNum(c.mooncakes_median_ms) ? c.mooncakes_median_ms : null) : null;
+  const speed = verified && isPosNum(p.speed_ratio_pct) ? p.speed_ratio_pct : (verified && isPosNum(c.speed_ratio_pct) ? c.speed_ratio_pct : null);
+  const time = verified && isPosNum(p.time_ratio_x) ? p.time_ratio_x : (verified && isPosNum(c.time_ratio_x) ? c.time_ratio_x : null);
+  return {
+    id: p.id || c?.name || 'unknown',
+    domain: p.domain || '',
+    label: p.domain || p.bmoon_module || p.id || 'unknown',
+    bmoon_package: p.bmoon_module || '',
+    mooncakes_package: p.mooncakes_package || '',
+    version: p.mooncakes_version || '',
+    status: String(p.status || (verified ? 'PASS' : 'MISMATCH')),
+    verified,
+    speed_ratio_pct: speed,
+    time_ratio_x: time,
+    bmoon_ms: bmoonMs,
+    mooncakes_ms: mooncakesMs,
+    samples_per_side: c?.samples_per_side ?? p.samples_per_side ?? null,
+    iters: p.iters ?? null,
+    workload: c?.name || p.workload_label || p.id || '',
+  };
+}
+
+/**
+ * Aggregate summary for the Mooncakes overview KPIs. Only verified PASS rows contribute
+ * to geomean ratios; excluded/mismatched rows are counted separately and never ranked.
+ */
+export function summarizeMooncakes(mc) {
+  const pairs = Array.isArray(mc?.pairs) ? mc.pairs : [];
+  const rows = pairs.map(evaluateMooncakesPairRow);
+  const verifiedRows = rows.filter((r) => r.verified && isPosNum(r.speed_ratio_pct));
+  const speedValues = verifiedRows.map((r) => r.speed_ratio_pct);
+  const timeValues = verifiedRows.map((r) => r.time_ratio_x).filter(isPosNum);
+  const faster = speedValues.filter((v) => v > 100).length;
+  const slower = speedValues.filter((v) => v < 100).length;
+  const equal = speedValues.filter((v) => v === 100).length;
+  return {
+    rows,
+    total_count: rows.length,
+    verified_count: verifiedRows.length,
+    excluded_count: rows.length - verifiedRows.length,
+    bmoon_faster_count: faster,
+    bmoon_slower_count: slower,
+    equal_count: equal,
+    geomean_speed_ratio_pct: geomean(speedValues),
+    geomean_time_ratio_x: geomean(timeValues),
+    min_speed_ratio_pct: speedValues.length ? Math.min(...speedValues) : null,
+    max_speed_ratio_pct: speedValues.length ? Math.max(...speedValues) : null,
+  };
+}
