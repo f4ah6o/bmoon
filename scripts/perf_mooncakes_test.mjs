@@ -213,9 +213,55 @@ test('CBOR, TOML and LZ4 corpus definitions in MoonBit match the independent JS 
   for (const m of readSource('corpus_lz4').matchAll(/\(\s*"([^"]+)",\s*"([^"]*)"\s*\)/g)) lz4Pairs.push([m[1], m[2]]);
   assert.deepEqual(lz4Pairs, LZ4_CORPUS);
   const tomlSource = readSource('corpus_toml');
-  for (const [name] of TOML_CORPUS) {
-    assert.ok(tomlSource.includes(`("${name}"`), `toml corpus missing ${name}`);
+  // Decode each MoonBit string literal pair (name, document) in the corpus source and
+  // compare the decoded text with the independent JS TOML corpus definition.
+  const decodeMbtString = (lit) => {
+    let out = '';
+    for (let i = 0; i < lit.length; i++) {
+      const c = lit[i];
+      if (c !== '\\') {
+        out += c;
+        continue;
+      }
+      const n = lit[i + 1];
+      if (n === 'n') { out += '\n'; i++; }
+      else if (n === 't') { out += '\t'; i++; }
+      else if (n === 'r') { out += '\r'; i++; }
+      else if (n === '\"') { out += '\"'; i++; }
+      else if (n === '\\') { out += '\\'; i++; }
+      else { out += n; i++; }
+    }
+    return out;
+  };
+  // Tokenize MoonBit string literals (with escapes) inside the corpus source.
+  const readMbtLiterals = (src) => {
+    const out = [];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] !== '"') continue;
+      let raw = '';
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') {
+        if (src[j] === '\\') { raw += src[j] + src[j + 1]; j += 2; }
+        else { raw += src[j]; j++; }
+      }
+      out.push(decodeMbtString(raw));
+      i = j;
+    }
+    return out;
+  };
+  // Each corpus entry appears as ("name", "doc"), plus the doc comment text before it.
+  const lits = readMbtLiterals(tomlSource);
+  const tomlPairs = [];
+  for (let k = 0; k + 1 < lits.length; k++) {
+    const name = lits[k];
+    if (TOML_CORPUS.some(([n]) => n === name) && lits[k + 1] !== undefined) {
+      const doc = lits[k + 1];
+      if (TOML_CORPUS.some(([n, text]) => n === name && text === doc)) tomlPairs.push([name, doc]);
+    }
   }
+  tomlPairs.sort((a, b) => a[0].localeCompare(b[0]));
+  const expectedTomlPairs = [...TOML_CORPUS].sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(tomlPairs, expectedTomlPairs);
 });
 
 test('official-package negative control suppresses injected wrong CBOR/TOML/LZ4 answers and unranked deferred ratios', () => {
